@@ -125,6 +125,7 @@ on:
           - item-links
           - discountmarkt-probe
           - discountmarkt
+          - claude-auth-check
       limit:
         description: 'Cap items for a *-resolver-only smoke run (blank = no cap)'
         required: false
@@ -882,6 +883,25 @@ jobs:
           PHOTO_REJECT: dm-work/photo-reject.json
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
+  claude-auth-check:
+    # One cheap Claude Code call with CLAUDE_CODE_OAUTH_TOKEN (the owner's
+    # subscription) — proves the secret works before a leaflet needs it.
+    if: github.event.inputs.chain == 'claude-auth-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Ask Claude for one word
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          npm install -g @anthropic-ai/claude-code@latest
+          out=$(claude -p "Reply with the single word OK and nothing else." --model sonnet --max-turns 1)
+          echo "Claude replied: $out"
+          echo "$out" | grep -q "OK"
 
   discountmarkt-probe:
     # READ-ONLY (2026-11-25): how well a free Groq vision model reads the
