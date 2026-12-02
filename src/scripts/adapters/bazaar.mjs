@@ -95,6 +95,8 @@ function extractItems(html) {
 
     let imageUrl = $card.find('img').first().attr('src') || $card.find('img').first().attr('data-src') || null;
     if (imageUrl && imageUrl.startsWith('//')) imageUrl = 'https:' + imageUrl;
+    // The shop's «no photo» picture is not a product photo (51 products showed it, 2026-12-02).
+    if (imageUrl && /no[-_ ]?image|noimage|placeholder/i.test(imageUrl)) imageUrl = null;
 
     items.push({
       name,

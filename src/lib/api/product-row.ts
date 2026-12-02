@@ -54,6 +54,21 @@ const clean = (s: string | null) => {
   return t && t !== '-' && t !== '—' ? t : null;
 };
 
+const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
+
+// The grey line under the name: no brand the name already starts with or
+// contains («ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Τυρί Φέτα» + «ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ Β…»), and
+// no store-written price per kilo («12.40€/κιλ» — our own unit prices are
+// formatted «12,40 €/κιλό»; a stale copy of theirs would contradict them).
+function metaFor(name: string, brand: string | null, unitInfo: string | null) {
+  const b = clean(brand);
+  const u = clean(unitInfo);
+  return {
+    brand: b && !fold(name).includes(fold(b)) ? b : null,
+    unitInfo: u && !/€|eur/i.test(u) ? u : null,
+  };
+}
+
 // null for a product with no store item: nothing to open.
 export function toProductRow(p: CatalogLike): ProductRow | null {
   if (!p.item) return null;
@@ -67,11 +82,11 @@ export function toProductRow(p: CatalogLike): ProductRow | null {
     // points offer: its price IS today's regular price
     : o && o.supermarket ? { value: o.discountedPrice, chain: o.supermarket, kind: 'shelf' as const, offerId: null, originalPrice: null, recordedAt: null }
     : null;
+  const name = o?.productName || p.name;
   return {
     productId: p.id,
-    name: o?.productName || p.name,
-    brand: clean(p.brand),
-    unitInfo: clean(p.unitInfo),
+    name,
+    ...metaFor(name, p.brand, p.unitInfo),
     imageUrl: resolveImage({ imageUrl: o?.imageUrl ?? null, product: { imageUrl: p.imageUrl } }),
     item: p.item,
     price: offerPrice ?? shelfPrice,

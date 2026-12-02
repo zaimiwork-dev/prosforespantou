@@ -15,7 +15,7 @@
 // (like Μασούτης' two feeds). Dates are the shop's own. The item code is the
 // barcode (EAN-13), so offers link to products by barcode.
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
-import { loadProducts, athensToday, topCategory } from '../lib/galaxias-api.mjs';
+import { loadProducts, athensToday, topCategory, imageOf } from '../lib/galaxias-api.mjs';
 import { galaxiasPrice } from '../lib/galaxias-promos.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -47,7 +47,7 @@ async function run() {
       chainItemcode: String(p.sku),
       barcode: String(p.sku),
       category: topCategory(p) ?? 'Άλλο',
-      imageUrl: p.image?.url ?? null,
+      imageUrl: imageOf(p),
       validFrom: startOf(offer.validFrom),
       validUntil: endOf(offer.validUntil),
       description: offer.label,

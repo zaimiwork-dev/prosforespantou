@@ -45,7 +45,10 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
         {price ? (
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatPrice(price.value)}</Text>
-            <Text style={[styles.chain, { color: chain?.color ?? C.ink2 }]} numberOfLines={1}>{chain?.name ?? price.chain}</Text>
+            {/* The store's colour as a dot, the name in ink: olive or navy text
+                on the dark background was unreadable (checked 2026-12-02). */}
+            <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+            <Text style={styles.chain} numberOfLines={1}>{chain?.name ?? price.chain}</Text>
           </View>
         ) : null}
         {price?.kind === 'offer' ? (
@@ -84,7 +87,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     meta: { ...T.text.caption, color: C.ink3Text },
     priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: Space[2], marginTop: Space[1] },
     price: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, fontSize: T.text.title.fontSize + 2, color: C.ink, fontVariant: ['tabular-nums'] },
-    chain: { ...T.text.caption, fontFamily: Fonts.sans700, flexShrink: 1 },
+    dot: { width: 10, height: 10, borderRadius: 5, alignSelf: 'center' },
+    chain: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.ink2, flexShrink: 1 },
     offer: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
     note: { ...T.text.caption, color: C.ink3Text },
     chevron: { ...T.text.h2, color: C.ink4 },

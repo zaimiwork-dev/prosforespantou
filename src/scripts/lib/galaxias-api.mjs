@@ -87,3 +87,11 @@ export function athensToday(now = new Date()) {
 
 // The department-level category (level 2), as the shop names it.
 export const topCategory = (p) => (p.categories ?? []).filter((c) => c.level === 2).map((c) => c.name?.trim()).find(Boolean) ?? null;
+
+// The product photo, or null for Magento's «no photo» placeholder
+// (…/placeholder/default/default_image_rise.png): 1,865 products and 181 live
+// offers showed that grey picture as if it were the product (2026-12-02).
+export const imageOf = (p) => {
+  const url = p.image?.url ?? null;
+  return url && !/\/placeholder\//.test(url) ? url : null;
+};

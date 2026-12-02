@@ -17,7 +17,7 @@ const DRY_RUN = process.env.DRY_RUN === '1';
 
 async function run() {
   const { ingestCatalog } = await import('./lib/ingest-catalog.mjs');
-  const { loadProducts, athensToday } = await import('./lib/galaxias-api.mjs');
+  const { loadProducts, athensToday, imageOf } = await import('./lib/galaxias-api.mjs');
   const { galaxiasPrice } = await import('./lib/galaxias-promos.mjs');
   console.log(`🗂️ Γαλαξίας catalogue${DRY_RUN ? ' (DRY_RUN)' : ''}`);
   const { products, partial, total } = await loadProducts({ cachePath: process.env.GALAXIAS_CACHE });
@@ -31,7 +31,7 @@ async function run() {
       name: String(p.name ?? '').replace(/\s+/g, ' ').trim(),
       // Magento's regular price; the promotions are never part of it.
       price: regular,
-      imageUrl: p.image?.url ?? null,
+      imageUrl: imageOf(p),
       unitInfo: p.unit_measurement ?? null,
       // An item on a price-cut offer still has its regular price here, so the
       // snapshot is a real shelf price either way.

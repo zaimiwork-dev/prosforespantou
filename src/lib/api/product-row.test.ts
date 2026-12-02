@@ -26,6 +26,15 @@ describe('toProductRow', () => {
     expect(r.price).toMatchObject({ value: 7.99, kind: 'offer', offerId: 'o1', originalPrice: null });
   });
 
+  it('the grey line drops a brand already in the name and store-written prices', () => {
+    const a = toProductRow({ ...base, name: 'ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Τυρί Φέτα', brand: 'Μικρές Φάρμες του Βουνού', unitInfo: '1kg' })!;
+    expect(a.brand).toBeNull();
+    expect(a.unitInfo).toBe('1kg');
+    const b = toProductRow({ ...base, name: 'Φέτα ΠΟΠ Καστοριάς', brand: 'EUROFOOD', unitInfo: '12.40€/κιλ' })!;
+    expect(b.brand).toBe('EUROFOOD');
+    expect(b.unitInfo).toBeNull();
+  });
+
   it('a points offer shows its price as the regular one', () => {
     const offer = { id: 'o2', supermarket: 'galaxias', discountedPrice: 5.02, originalPrice: null, productName: 'X', imageUrl: null, offerType: 'points' };
     expect(toProductRow({ ...base, offer })!.price).toEqual({ value: 5.02, chain: 'galaxias', kind: 'shelf', offerId: null, originalPrice: null, recordedAt: null });
