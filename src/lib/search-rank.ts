@@ -154,12 +154,34 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const B = '[^a-z0-9α-ωϊϋΐΰς]'; // not-a-word-char (normalized text)
 const SHORT_SUBSTRING_MIN = 5;
 
+// «Μελιτζάνες Ιμάμ με φέτα», «Πρωτεΐνη ορού γάλακτος με γάλα»: after «με» /
+// «και» / «&» the word names an INGREDIENT, not the product; after «χωρίς»
+// («Κέτσαπ χωρίς ζάχαρη») even less. Searching «φέτα» must show feta first
+// (owner's catalogue, 2026-12-02: the dishes came first). Such a match loses
+// this much — below the product itself even with the department boost and an
+// offer's popularity tiebreak on top. (Text is normalized: «χωρίς» → «χωρισ».)
+export const INGREDIENT_PENALTY = 45;
+const INGREDIENT_BEFORE = /(^|[^a-z0-9α-ωϊϋΐΰς])(με|και|&|with|χωρισ|without)[^a-z0-9α-ωϊϋΐΰς]*$/;
+
+// Every place `re` (global) matches in `name` is right after an ingredient word.
+function onlyAsIngredient(re: RegExp, name: string): boolean {
+  let any = false;
+  re.lastIndex = 0; // the caller's .test() moved it; matchAll starts from it
+  for (const m of name.matchAll(re)) {
+    any = true;
+    if (!INGREDIENT_BEFORE.test(name.slice(0, m.index + m[1].length))) return false;
+  }
+  return any;
+}
+
 // How strongly one term matches one deal. 0 = no match.
 function termScore(term: string, name: string, rest: string): number {
   if (!term || term.length < 2) return 0;
   const t = escapeRe(term);
-  if (new RegExp(`(^|${B})${t}(${B}|$)`).test(name)) return 100; // whole word in name
-  if (new RegExp(`(^|${B})${t}`).test(name)) return 70;          // word-prefix in name
+  const whole = new RegExp(`(^|${B})${t}(?=${B}|$)`, 'g');
+  if (whole.test(name)) return onlyAsIngredient(whole, name) ? 100 - INGREDIENT_PENALTY : 100; // whole word in name
+  const prefix = new RegExp(`(^|${B})${t}`, 'g');
+  if (prefix.test(name)) return onlyAsIngredient(prefix, name) ? 70 - INGREDIENT_PENALTY : 70; // word-prefix in name
   // Very short bare substrings are usually false positives in Greek search:
   // "gala" should not match "μεγάλα". Prefixes still match ("γάλακτος").
   if (name.includes(term)) return term.length >= SHORT_SUBSTRING_MIN ? 35 : 0;

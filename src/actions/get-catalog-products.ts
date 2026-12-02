@@ -4,7 +4,7 @@ import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
-import { expandSearch, scoreSearchResult, searchIntentDepartment } from '@/lib/search-rank';
+import { expandSearch, normalizeSearchText, scoreSearchResult, searchIntentDepartment } from '@/lib/search-rank';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 
@@ -224,6 +224,12 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           ? Prisma.sql`AND p.supermarket = ${supermarket}`
           : Prisma.empty;
         const candidateLimit = Math.min(Math.max(offset + limit + 500, 700), 1800);
+        // Which candidates reach the ranking: names where a WORD starts with
+        // the query first («Γάλα …», «… Γάλα …»), then the rest. Ordered by
+        // updated_at alone, «γάλα» (thousands of matches: «γάλακτος» in every
+        // chocolate) kept an arbitrary 700 and real milks could miss the cut.
+        const head = normalizeSearchText(q);
+        const nameNorm = Prisma.sql`translate(unaccent(lower(p.name)), 'ς', 'σ')`;
         const idRows = await prisma.$queryRaw<{ id: string }[]>`
           SELECT p.id
           FROM products p
@@ -231,7 +237,8 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
             ${imageClause}
             ${productSupermarketClause}
             AND (${Prisma.join(conditions, ' OR ')})
-          ORDER BY p.updated_at DESC
+          ORDER BY (${nameNorm} LIKE unaccent(lower(${head + '%'})) OR ${nameNorm} LIKE unaccent(lower(${'% ' + head + '%'}))) DESC,
+            p.updated_at DESC
           LIMIT ${candidateLimit}
         `;
 
@@ -262,11 +269,14 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
             return { p, score };
           })
           .filter((x) => x.score > 0)
+          // How well it matches first, THEN on offer: «offers first» put
+          // «Μελιτζάνες Ιμάμ με φέτα» above every feta cheese (2026-12-02).
+          // An offer still wins a tie (and its hotScore adds a little to score).
           .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
             const aOffer = a.p.discounts.length > 0;
             const bOffer = b.p.discounts.length > 0;
             if (aOffer !== bOffer) return aOffer ? -1 : 1;
-            if (b.score !== a.score) return b.score - a.score;
             return new Date(b.p.updatedAt).getTime() - new Date(a.p.updatedAt).getTime();
           });
 

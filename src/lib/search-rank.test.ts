@@ -86,3 +86,30 @@ describe('expandSearch', () => {
     expect(rankSearchResults('μπύρα', [lager])).toHaveLength(1);
   });
 });
+
+// Owner's catalogue 2026-12-02: «φέτα» listed dishes «με φέτα» above every feta.
+describe('rankSearchResults — a word after «με» is an ingredient', () => {
+  const imam = { productName: 'Παλίρροια Σπιτικά Μελιτζάνες Ιμάμ Με Φέτα 350γρ.', category: 'Τυριά & Αλλαντικά', hotScore: 60 };
+  const bougatsa = { productName: 'Alfa Μπουγάτσα Θεσσαλονίκης Με Μυζήθρα & Φέτα 450γρ.', category: 'Κατεψυγμένα', hotScore: 40 };
+  const feta = { productName: 'Eurofood Φέτα ΠΟΠ Καστοριάς', category: null, hotScore: 0 };
+  const fetaWith = { productName: 'Φέτα ΠΟΠ σε άλμη με ρίγανη 400γρ', category: null, hotScore: 0 };
+
+  it('feta itself outranks dishes with feta, even on offer', () => {
+    const ranked = rankSearchResults('φέτα', [imam, bougatsa, feta, fetaWith]);
+    expect(ranked.slice(0, 2)).toEqual(expect.arrayContaining([feta, fetaWith]));
+    expect(ranked).toHaveLength(4); // the dishes are still found, just lower
+  });
+
+  it('a product whose name STARTS with the word is not an ingredient match', () => {
+    const cocoaMilk = { productName: 'ΡΟΔΟΠΑΚΙ Γάλα με Κακάο 3x250ml', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 20 };
+    const whey = { productName: 'ΒΙΟΛΟΓΟΣ Πρωτεΐνη Ορού Γάλακτος με Γάλα 500γρ', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 0 };
+    expect(rankSearchResults('γάλα', [whey, cocoaMilk])[0]).toBe(cocoaMilk);
+    expect(rankSearchResults('κακάο', [cocoaMilk])).toHaveLength(1);
+  });
+
+  it('«χωρίς ζάχαρη» is not sugar', () => {
+    const ketchup = { productName: 'Κύκνος Κέτσαπ Χωρίς Ζάχαρη Top Down 360γρ.', category: null, hotScore: 30 };
+    const sugar = { productName: 'ΩΜΕΓΑ Ζάχαρη Άχνη 400g', category: null, hotScore: 0 };
+    expect(rankSearchResults('ζάχαρη', [ketchup, sugar])[0]).toBe(sugar);
+  });
+});
