@@ -83,8 +83,9 @@ async function run() {
   for (const d of alerts) {
     const { title, body } = alertText(d.w.name, d.alert, formatPrice, (c) => atChain(c, nameOf(c)));
     d.text = { title, body };
-    // Open the offer when there is one, else the search for the product.
-    d.url = d.alert.offerId ? `${SITE}/offer/${d.alert.offerId}` : `${SITE}/search?q=${encodeURIComponent(d.w.name)}`;
+    // Open the offer when there is one, else the item's page (/item, 2026-12-02:
+    // prices at each store — the alert may be about another store's price).
+    d.url = d.alert.offerId ? `${SITE}/offer/${d.alert.offerId}` : `${SITE}/item/${d.w.chain}/${encodeURIComponent(d.w.chainItemcode)}`;
     if (DRY_RUN) console.log(`     ${d.alert.reason.padEnd(6)} ${title} — ${body}`);
     const dev = d.w.device;
     if (dev?.pushToken && !dev.disabledAt) {
