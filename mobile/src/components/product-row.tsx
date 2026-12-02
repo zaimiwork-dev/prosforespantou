@@ -21,7 +21,7 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
   const price = p.price;
   const chain = price ? chains.find((c) => c.id === price.chain) : undefined;
   const meta = [p.brand, p.unitInfo].filter(Boolean).join(' · ');
-  const when = price?.kind === 'shelf' && price.recordedAt ? ` · ${formatShortDate(price.recordedAt)}` : '';
+  const when = price?.kind === 'shelf' && price.recordedAt ? ` · τιμή της ${formatShortDate(price.recordedAt)}` : '';
   const label = [
     p.name,
     price ? `${formatPrice(price.value)} ${chain?.name ?? price.chain}` : 'χωρίς σημερινή τιμή',
@@ -56,7 +56,7 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
             Σε προσφορά{price.originalPrice ? ` · αντί ${formatPrice(price.originalPrice)}` : ''}
           </Text>
         ) : price ? (
-          <Text style={styles.note}>Κανονική τιμή{when}</Text>
+          <Text style={styles.note}>Δεν είναι σε προσφορά{when}</Text>
         ) : (
           <Text style={styles.note}>Δεν έχουμε σημερινή τιμή</Text>
         )}

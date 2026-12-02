@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { correctQuery, correctWord, parseQuery } from './search-query';
+import { rankSearchResults } from './search-rank';
+
+describe('parseQuery', () => {
+  it('splits words and sizes, drops filler words', () => {
+    const p = parseQuery('Ελαιόλαδο 5 λίτρα');
+    expect(p.words.map((w) => w.text)).toEqual(['ελαιολαδο']);
+    expect(p.numbers).toEqual([{ value: '5', unit: 'l' }]);
+    expect(parseQuery('φαγε total 2%').numbers).toEqual([{ value: '2%', unit: null }]);
+    expect(parseQuery('γάλα 1,5 lt').numbers).toEqual([{ value: '1.5', unit: 'l' }]);
+    expect(parseQuery('κέτσαπ με 500gr').numbers).toEqual([{ value: '500', unit: 'g' }]);
+    expect(parseQuery('πάνες για το μωρό').words.map((w) => w.text)).toEqual(['πανεσ', 'μωρο']);
+  });
+
+  it('a brand with a number in it stays a word', () => {
+    expect(parseQuery('7up').words.map((w) => w.text)).toEqual(['7up']);
+  });
+
+  it('finds the other number of a Greek word', () => {
+    expect(parseQuery('ντομάτες').words[0].variants).toContain('ντοματ');
+    expect(parseQuery('πάνες').words[0].variants).not.toContain('παν'); // too short to stem
+  });
+});
+
+describe('several words, any order (persona test 2026-12-02)', () => {
+  const p5 = { productName: 'Pampers Active Baby Πάνες Νο5 (11-16kg) 50τεμ', category: 'Βρεφικά Είδη', hotScore: 5 };
+  const p4 = { productName: 'Pampers Active Baby Πάνες Νο4 (9-14kg) 58τεμ', category: 'Βρεφικά Είδη', hotScore: 30 };
+  const wipes = { productName: 'Pampers Μωρομάντηλα Sensitive 52τεμ', category: 'Βρεφικά Είδη', hotScore: 40 };
+
+  it('«pampers 5» puts size 5 first and still lists the rest', () => {
+    const r = rankSearchResults('pampers 5', [p4, wipes, p5]);
+    expect(r[0]).toBe(p5);
+    expect(r).toHaveLength(3);
+  });
+
+  it('«πανες pampers» = «pampers πανες»: nappies before wipes', () => {
+    for (const q of ['πανες pampers', 'pampers πάνες']) {
+      const r = rankSearchResults(q, [wipes, p4, p5]);
+      expect(r.slice(0, 2)).toEqual(expect.arrayContaining([p4, p5]));
+      expect(r[2]).toBe(wipes);
+    }
+  });
+
+  it('«ελαιολαδο 5 λιτρα» prefers the 5-litre tin', () => {
+    const tin = { productName: 'Μινέρβα Χωριό Ελαιόλαδο 5lt', category: 'Είδη Παντοπωλείου', hotScore: 0 };
+    const bottle = { productName: 'Μινέρβα Χωριό Ελαιόλαδο 1lt', category: 'Είδη Παντοπωλείου', hotScore: 50 };
+    expect(rankSearchResults('ελαιολαδο 5 λιτρα', [bottle, tin])[0]).toBe(tin);
+  });
+
+  it('«λαδι» means cooking oil before hair oil', () => {
+    const hair = { productName: 'Wella Deluxe Rich Λάδι Λάμψης Μαλλιών 100ml', category: 'Προσωπική Φροντίδα', hotScore: 40 };
+    const olive = { productName: 'Άλτις Κλασικό Ελαιόλαδο 1lt', category: 'Είδη Παντοπωλείου', hotScore: 0 };
+    expect(rankSearchResults('λαδι', [hair, olive])[0]).toBe(olive);
+  });
+});
+
+describe('typo correction against the words of today\'s offers', () => {
+  const vocab = new Map([['nescafe', 120], ['nestle', 80], ['απορρυπαντικο', 900], ['απορυπαντικο', 2], ['γαλα', 700]]);
+  it('fixes a missing letter and a single-for-double consonant', () => {
+    expect(correctWord('nescfe', vocab)).toBe('nescafe');
+    expect(correctWord('απορρυπαντκο', vocab)).toBe('απορρυπαντικο');
+  });
+  it('leaves known and short words alone', () => {
+    expect(correctWord('γαλα', vocab)).toBeNull();
+    expect(correctWord('γλα', vocab)).toBeNull();
+  });
+  it('rewrites only the unknown word', () => {
+    expect(correctQuery(parseQuery('nescfe 200 gr'), vocab)).toBe('nescafe 200 g');
+    expect(correctQuery(parseQuery('γάλα'), vocab)).toBeNull();
+  });
+});

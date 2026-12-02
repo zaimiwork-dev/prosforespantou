@@ -16,6 +16,7 @@
 // components and server actions alike.
 
 import { categorize } from './categories';
+import { isSimpleQuery, parseQuery, UNIT_PATTERNS, type ParsedQuery, type QueryNumber } from './search-query.ts';
 
 const GREEKLISH_MAP: Record<string, string> = {
   th: 'θ', ch: 'χ', ps: 'ψ', ou: 'ου', mp: 'μπ',
@@ -59,6 +60,15 @@ const SYNONYMS = [
   ['σοκολατα', 'chocolate'], // 508 / 38
   ['τοστ', 'toast'], // 88 / 5
 ];
+
+// One-way: the shopper's everyday word → how product names say it. Not the
+// other way round — «ελαιόλαδο» must not bring sunflower oil.
+// «λάδι»: product names say «Ελαιόλαδο» / «Ηλιέλαιο», so the search found only
+// hair and truffle oil (persona test 2026-12-02); the department boost then
+// puts the olive oils first.
+const ONE_WAY: Record<string, string[]> = {
+  λαδι: ['ελαιολαδο', 'ηλιελαιο'],
+};
 
 export function normalizeSearchText(s: string | null | undefined): string {
   // Final-sigma folding is load-bearing: JS lowercases a trailing Σ to «ς»
@@ -138,6 +148,9 @@ export function expandSearch(query: string): string[] {
           for (const s of group) expanded.add(term.replace(syn, s));
         }
       }
+    }
+    for (const [word, names] of Object.entries(ONE_WAY)) {
+      if (term === word) for (const n of names) expanded.add(n);
     }
   }
   return Array.from(expanded);
@@ -227,20 +240,76 @@ export function scoreSearchResult<T extends SearchableDeal>(
 }
 
 // Rank a candidate list for a query. Returns matches only, best first.
-export function rankSearchResults<T extends SearchableDeal>(query: string, deals: T[]): T[] {
-  const terms = expandSearch(query);
-  if (terms.length === 0) return [];
-
-  // What department does this query "mean"? Reuses the catalog categorizer, so
-  // searching a staple boosts the rows that live where the staple lives.
-  const intentDept = searchIntentDepartment(query, terms);
-
+export function rankSearchResults<T extends SearchableDeal>(query: string | string[], deals: T[]): T[] {
+  // Several queries (the typed one and its spelling correction): a row scores
+  // its best under any of them.
+  const scorers = (Array.isArray(query) ? query : [query]).map(makeScorer).filter((x): x is NonNullable<typeof x> => x !== null);
+  if (scorers.length === 0) return [];
+  const score = (deal: SearchableDeal) => Math.max(...scorers.map((f) => f(deal)));
   const scored: { deal: T; score: number }[] = [];
   for (const deal of deals) {
-    const score = scoreSearchResult(query, deal, terms, intentDept);
-    if (score === 0) continue;
-    scored.push({ deal, score });
+    const s = score(deal);
+    if (s === 0) continue;
+    scored.push({ deal, score: s });
   }
-
   return scored.sort((a, b) => b.score - a.score).map((x) => x.deal);
+}
+
+// ── Several words, sizes, numbers (lib/search-query, 2026-12-02) ──────────
+// One plain word keeps the original scoring above exactly. Otherwise each word
+// scores on its own (any order), a missing word costs, the words written
+// together in the name earn a little, and every size/number the shopper typed
+// that the name states («Νο5», «5lt», «2%») ranks the product higher — sizes
+// never exclude anything.
+const NUMBER_HIT = 12;
+const NUMBER_WITH_UNIT_HIT = 25;
+const MISSING_WORD = 30;
+const PHRASE_HIT = 10;
+
+function numberScore(n: QueryNumber, name: string): number {
+  if (n.value.endsWith('%')) return name.includes(n.value) ? NUMBER_HIT : 0;
+  const v = escapeRe(n.value).replace('\\.', '[.,]');
+  const bare = new RegExp(`(^|[^0-9.,])${v}(?![0-9])`);
+  if (!bare.test(name)) return 0;
+  if (n.unit && new RegExp(`(^|[^0-9.,])${v}\\s*${UNIT_PATTERNS[n.unit]}(?![a-zα-ω])`).test(name)) return NUMBER_WITH_UNIT_HIT;
+  return NUMBER_HIT;
+}
+
+export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDept: string): number {
+  if (p.words.length === 0) return 0;
+  const name = normalizeSearchText(deal.productName);
+  const rest = `${normalizeSearchText(deal.description)} ${normalizeSearchText(deal.category)}`;
+  let sum = 0;
+  let missing = 0;
+  for (const w of p.words) {
+    let best = 0;
+    for (const v of w.variants) best = Math.max(best, termScore(v, name, rest));
+    if (best === 0) missing++;
+    sum += best;
+  }
+  if (missing === p.words.length) return 0;
+  let score = sum / p.words.length - missing * MISSING_WORD;
+  if (missing === 0 && p.words.length > 1 && name.includes(p.words.map((w) => w.text).join(' '))) score += PHRASE_HIT;
+  for (const n of p.numbers) score += numberScore(n, name);
+  const candidateDept = deal.category || categorize(deal.productName);
+  if (intentDept !== 'Άλλο' && candidateDept === intentDept) score += CATEGORY_INTENT_BOOST;
+  score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
+  // Found but weak (a word missing): stays in the list, below the full matches.
+  return Math.max(score, 0.5);
+}
+
+// The scorer for a query: the original one-word scoring, or the several-words
+// one. null for an empty query. Used by the offers search and the catalogue.
+export function makeScorer(query: string): ((deal: SearchableDeal) => number) | null {
+  const terms = expandSearch(query);
+  if (terms.length === 0) return null;
+  const parsed = parseQuery(query);
+  // What department does this query "mean"? Reuses the catalog categorizer, so
+  // searching a staple boosts the rows that live where the staple lives.
+  const intentDept = searchIntentDepartment(query, isSimpleQuery(parsed) ? terms : parsed.words.flatMap((w) => w.variants));
+  if (isSimpleQuery(parsed) && parsed.words.length === 1 && parsed.words[0].text === parsed.raw) {
+    return (deal) => scoreSearchResult(query, deal, terms, intentDept);
+  }
+  if (parsed.words.length === 0) return (deal) => scoreSearchResult(query, deal, terms, intentDept);
+  return (deal) => scoreParsedQuery(parsed, deal, intentDept);
 }

@@ -10,7 +10,8 @@ import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View, useWi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { api, ApiError, type DealCard, type SuggestResponse } from '@/lib/api';
+import { api, ApiError, type DealCard, type ProductRow, type SuggestResponse } from '@/lib/api';
+import { ProductRowView } from '@/components/product-row';
 import { track } from '@/lib/analytics';
 import { useChains, useMeta } from '@/lib/chains';
 import { useImpressionTracker } from '@/lib/impressions';
@@ -54,6 +55,10 @@ export default function SearchScreen() {
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
   const [sort, setSort] = useState<SortKey>('relevance');
   const [sugg, setSugg] = useState<SuggestResponse | null>(null);
+  // No offer for the search: the products themselves, on offer or not
+  // (persona test 2026-12-02 — «Καμία προσφορά» and a small link left people
+  // thinking the shop does not sell it). null = not asked / still loading.
+  const [catalog, setCatalog] = useState<{ q: string; rows: ProductRow[]; total: number } | null>(null);
   const recent = useRecentSearches();
   // Set by the favourites list (Λίστα tab) to open a search for a product name.
   const { q: incoming, t: incomingStamp, focus: focusParam } = useLocalSearchParams<{ q?: string; t?: string; focus?: string }>();
@@ -135,7 +140,13 @@ export default function SearchScreen() {
         if (c.signal.aborted || current.current !== q) return;
         const found = dedupeCards(res.deals);
         setResults(found);
+        setCatalog(null);
         setStatus('done');
+        if (found.length === 0) {
+          api.products(q, 0, c.signal)
+            .then((p) => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: p.products.slice(0, 12), total: p.total }); })
+            .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
+        }
         if (lastTracked.current !== q) {
           lastTracked.current = q;
           track('search', { query: q, resultCount: found.length });
@@ -250,7 +261,7 @@ export default function SearchScreen() {
           </Pressable>
         ) : null}
       </View>
-      {done ? <AllProductsLink query={searched} /> : null}
+      {done && results.length > 0 ? <AllProductsLink query={searched} /> : null}
       {done && results.length > 0 ? (
         <View style={styles.resultsHead}>
           <Text style={styles.count} accessibilityLiveRegion="polite">
@@ -347,9 +358,22 @@ export default function SearchScreen() {
             </View>
           ) : results.length === 0 ? (
             <View>
-              <View style={styles.state}>
-                <Text style={styles.stateText}>Καμία προσφορά για «{searched}» αυτή τη στιγμή. Δες παραπάνω όλα τα προϊόντα, και όσα δεν είναι σε προσφορά.</Text>
-              </View>
+              {catalog === null || catalog.q !== searched ? (
+                <View style={styles.skeleton}>
+                  <GridSkeleton rows={1} />
+                </View>
+              ) : catalog.rows.length > 0 ? (
+                <View style={styles.noOffer}>
+                  <Text style={styles.noOfferTitle}>Δεν είναι σε προσφορά αυτή τη στιγμή</Text>
+                  <Text style={styles.noOfferSub}>Οι τιμές τους στα καταστήματα. Πάτησε ένα για σύγκριση και «Ειδοποίησέ με».</Text>
+                  {catalog.rows.map((p) => <ProductRowView key={p.productId} p={p} />)}
+                  {catalog.total > catalog.rows.length ? <AllProductsLink query={searched} /> : null}
+                </View>
+              ) : (
+                <View style={styles.state}>
+                  <Text style={styles.stateText}>Δεν βρήκαμε «{searched}». Δοκίμασε μια πιο γενική λέξη.</Text>
+                </View>
+              )}
               <AisleGrid categories={meta?.categories} onPick={(c) => openAisle(c.id)} title="Ή ψάξε ανά διάδρομο" />
             </View>
           ) : (
@@ -391,6 +415,9 @@ function AllProductsLink({ query }: { query: string }) {
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
+    noOffer: { gap: Space[2], marginTop: Space[3] },
+    noOfferTitle: { ...T.text.bodyStrong, fontSize: T.text.title.fontSize, color: C.ink },
+    noOfferSub: { ...T.text.secondary, color: C.ink2, marginBottom: Space[1] },
     allLink: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -4,7 +4,9 @@ import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
-import { expandSearch, normalizeSearchText, scoreSearchResult, searchIntentDepartment } from '@/lib/search-rank';
+import { expandSearch, makeScorer, normalizeSearchText } from '@/lib/search-rank';
+import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
+import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 
@@ -208,15 +210,6 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
       };
 
       if (q) {
-        const terms = expandSearch(q).slice(0, 12);
-        // Final-sigma folding — see search-deals.ts / normalizeSearchText.
-        const conditions = terms.map((term) => Prisma.sql`
-          (translate(unaccent(lower(p.name)), 'ς', 'σ') LIKE unaccent(lower(${'%' + term + '%'}))
-          OR translate(unaccent(lower(COALESCE(p.brand, ''))), 'ς', 'σ') LIKE unaccent(lower(${'%' + term + '%'}))
-          OR COALESCE(p.barcode, '') LIKE ${'%' + term + '%'})
-        `);
-        if (conditions.length === 0) return { products: [], total: 0 };
-
         const imageClause = scope === 'withImage'
           ? Prisma.sql`AND p.image_url IS NOT NULL`
           : Prisma.empty;
@@ -224,48 +217,77 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           ? Prisma.sql`AND p.supermarket = ${supermarket}`
           : Prisma.empty;
         const candidateLimit = Math.min(Math.max(offset + limit + 500, 700), 1800);
-        // Which candidates reach the ranking: names where a WORD starts with
-        // the query first («Γάλα …», «… Γάλα …»), then the rest. Ordered by
-        // updated_at alone, «γάλα» (thousands of matches: «γάλακτος» in every
-        // chocolate) kept an arbitrary 700 and real milks could miss the cut.
-        const head = normalizeSearchText(q);
+        // Final-sigma folding — see search-deals.ts / normalizeSearchText. The
+        // spellings are already normalized (lib/search-query).
         const nameNorm = Prisma.sql`translate(unaccent(lower(p.name)), 'ς', 'σ')`;
-        const idRows = await prisma.$queryRaw<{ id: string }[]>`
-          SELECT p.id
-          FROM products p
-          WHERE 1 = 1
-            ${imageClause}
-            ${productSupermarketClause}
-            AND (${Prisma.join(conditions, ' OR ')})
-          ORDER BY (${nameNorm} LIKE unaccent(lower(${head + '%'})) OR ${nameNorm} LIKE unaccent(lower(${'% ' + head + '%'}))) DESC,
-            p.updated_at DESC
-          LIMIT ${candidateLimit}
-        `;
+        const brandNorm = Prisma.sql`translate(unaccent(lower(COALESCE(p.brand, ''))), 'ς', 'σ')`;
+        const likeAny = (variants: string[]) => variants.slice(0, 12).map((v) => `%${v}%`);
+        const barcode = /^\d{6,14}$/.test(q) ? Prisma.sql` OR COALESCE(p.barcode, '') LIKE ${'%' + q + '%'}` : Prisma.empty;
 
-        if (idRows.length === 0) return { products: [], total: 0 };
+        // Several words, any order (lib/search-query, persona test 2026-12-02):
+        // every word somewhere in the name or brand ('all'), or any word as the
+        // fallback; a query of only numbers keeps the old one-phrase match.
+        const findIds = async (query: string, parsed: ParsedQuery, how: 'all' | 'any') => {
+          const parts = parsed.words.length > 0
+            ? parsed.words.map((w) => Prisma.sql`(${nameNorm} LIKE ANY (${likeAny(w.variants)}::text[]) OR ${brandNorm} LIKE ANY (${likeAny(w.variants)}::text[]))`)
+            : [Prisma.sql`(${nameNorm} LIKE ANY (${likeAny(expandSearch(query))}::text[]) OR ${brandNorm} LIKE ANY (${likeAny(expandSearch(query))}::text[]))`];
+          // Which candidates reach the ranking: names where a WORD starts with
+          // the (first) query word first («Γάλα …», «… Γάλα …»), then the rest.
+          // Ordered by updated_at alone, «γάλα» (thousands of matches:
+          // «γάλακτος» in every chocolate) kept an arbitrary 700.
+          const head = parsed.words[0]?.text ?? normalizeSearchText(query);
+          const rows = await prisma.$queryRaw<{ id: string }[]>`
+            SELECT p.id
+            FROM products p
+            WHERE 1 = 1
+              ${imageClause}
+              ${productSupermarketClause}
+              AND (${Prisma.join(parts, how === 'all' ? ' AND ' : ' OR ')}${barcode})
+            ORDER BY (${nameNorm} LIKE ${head + '%'} OR ${nameNorm} LIKE ${'% ' + head + '%'}) DESC,
+              p.updated_at DESC
+            LIMIT ${candidateLimit}
+          `;
+          return rows.map((r) => r.id);
+        };
+        const findBoth = async (query: string, parsed: ParsedQuery) => {
+          const ids = await findIds(query, parsed, 'all');
+          if (ids.length >= 8 || parsed.words.length < 2) return ids;
+          return [...new Set([...ids, ...(await findIds(query, parsed, 'any'))])];
+        };
+
+        const parsed = parseQuery(q);
+        const queries = [q];
+        let ids = await findBoth(q, parsed);
+        // Little or nothing: a typo («nescfe», «απορυπαντικο»)? Corrected
+        // against today's offer words; both spellings' results are ranked.
+        if (ids.length < 8 && parsed.words.length > 0) {
+          const fixed = correctQuery(parsed, vocabularyOf((await getSuggestIndex()).terms));
+          if (fixed) {
+            queries.push(fixed);
+            ids = [...new Set([...ids, ...(await findBoth(fixed, parseQuery(fixed)))])];
+          }
+        }
+        if (ids.length === 0) return { products: [], total: 0 };
 
         const rows = await prisma.product.findMany({
           where: {
-            id: { in: idRows.map((r) => r.id) },
+            id: { in: ids },
             ...(filteredToOffers ? { discounts: { some: currentOfferWhere } } : {}),
           },
           select,
         });
-        const intentDept = searchIntentDepartment(q, terms);
+        const scorers = queries.map(makeScorer).filter((f): f is NonNullable<typeof f> => f !== null);
+        if (scorers.length === 0) return { products: [], total: 0 };
+        const scoreOf = (d: Parameters<(typeof scorers)[number]>[0]) => Math.max(...scorers.map((f) => f(d)));
         const scored = rows
           .map((p: any) => {
             const offer = p.discounts[0] ?? null;
-            const score = scoreSearchResult(
-              q,
-              {
-                productName: p.name,
-                description: [p.brand, p.unitInfo, offer?.description].filter(Boolean).join(' '),
-                category: offer?.category ?? null,
-                hotScore: offer?.hotScore ?? 0,
-              },
-              terms,
-              intentDept
-            );
+            const score = scoreOf({
+              productName: p.name,
+              description: [p.brand, p.unitInfo, offer?.description].filter(Boolean).join(' '),
+              category: offer?.category ?? null,
+              hotScore: offer?.hotScore ?? 0,
+            });
             return { p, score };
           })
           .filter((x) => x.score > 0)

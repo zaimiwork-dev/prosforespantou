@@ -4,63 +4,99 @@ import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import * as Sentry from "@sentry/nextjs";
 import { expandSearch, rankSearchResults } from '@/lib/search-rank';
+import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
+import { getSuggestIndex } from '@/actions/get-suggest-index';
+
+type LightRow = { id: string; productName: string | null; description: string | null; category: string | null; hotScore: number | null };
+
+// Stage 1 — broad candidate recall in SQL (substring LIKE across all
+// spellings). Deliberately over-fetches and orders by hotScore: the old
+// version capped at 50 ordered by EXPIRY, so near-expiring soaps could
+// crowd actual milk out of the window before ranking ever happened.
+//
+// Each row is normalised ONCE: name, description and category joined
+// with a separator no search term can contain, one f_unaccent(lower()),
+// LIKE ANY over the spellings. That exact expression is indexed
+// (GIN trigram `discounts_search_trgm`, src/scripts/ensure-search-index.mjs),
+// so Postgres reads only the rows that contain the word: ~100 ms → 2–15 ms
+// (2026-11-22). The expression here and in the script must stay
+// identical, or the index is silently not used. f_unaccent is an
+// IMMUTABLE wrapper of unaccent (indexes refuse STABLE functions).
+//
+// The spellings come from expandSearch()/parseQuery(), already lower-case,
+// without accents and with «ς» as «σ» (normalizeSearchText), so they are
+// passed as they are; translate(…,'ς','σ') gives the row side the same fold —
+// Postgres lower('Σ') = 'σ' but stored names keep a final «ς».
+const ROW_TEXT = Prisma.sql`translate(public.f_unaccent(lower(product_name || ' ¦ ' || COALESCE(description, '') || ' ¦ ' || COALESCE(category, ''))), 'ς', 'σ')`;
+
+// Several words (persona test 2026-12-02): each word must appear somewhere, in
+// any order ('all'); 'any' is the fallback when that finds too little. A query
+// of only numbers keeps the old one-phrase match.
+function matchClause(query: string, parsed: ParsedQuery, mode: 'all' | 'any') {
+  if (parsed.words.length === 0) {
+    return Prisma.sql`${ROW_TEXT} LIKE ANY (${expandSearch(query).map((t) => `%${t}%`)}::text[])`;
+  }
+  const parts = parsed.words.map((w) => Prisma.sql`${ROW_TEXT} LIKE ANY (${w.variants.map((v) => `%${v}%`)}::text[])`);
+  return Prisma.join(parts, mode === 'all' ? ' AND ' : ' OR ');
+}
+
+async function recall(query: string, parsed: ParsedQuery, supermarket: string | undefined, mode: 'all' | 'any'): Promise<LightRow[]> {
+  const supermarketClause = supermarket ? Prisma.sql`AND supermarket = ${supermarket}` : Prisma.empty;
+  const idLimit = supermarket ? 400 : 300;
+  // Only what the ranking reads comes back here (SearchableDeal).
+  return prisma.$queryRaw<LightRow[]>`
+    SELECT id, product_name AS "productName", description, category, hot_score AS "hotScore"
+    FROM discounts
+    WHERE is_active = true
+      AND valid_until > NOW()
+      AND (supermarket IS DISTINCT FROM 'mymarket' OR original_price IS NOT NULL OR description IS NOT NULL)
+      ${supermarketClause}
+      AND (${matchClause(query, parsed, mode)})
+    ORDER BY hot_score DESC, id
+    LIMIT ${idLimit}
+  `;
+}
+
+const FEW = 8;
+
+// All words; then, when that finds little, any word (ranked below, a missing
+// word costs in lib/search-rank).
+async function recallBoth(query: string, parsed: ParsedQuery, supermarket?: string): Promise<LightRow[]> {
+  const rows = await recall(query, parsed, supermarket, 'all');
+  if (rows.length >= FEW || parsed.words.length < 2) return rows;
+  const seen = new Set(rows.map((r) => r.id));
+  return [...rows, ...(await recall(query, parsed, supermarket, 'any')).filter((r) => !seen.has(r.id))];
+}
 
 export async function searchDeals(query: string, supermarket?: string) {
   return await Sentry.withServerActionInstrumentation('searchDeals', { recordResponse: true }, async () => {
     if (!query || query.trim().length < 2) return [];
 
     try {
-      const expandedTerms = expandSearch(query);
+      const parsed = parseQuery(query);
+      const queries = [query];
+      let light = await recallBoth(query, parsed, supermarket);
 
-      // Stage 1 — broad candidate recall in SQL (substring LIKE across all
-      // spellings). Deliberately over-fetches and orders by hotScore: the old
-      // version capped at 50 ordered by EXPIRY, so near-expiring soaps could
-      // crowd actual milk out of the window before ranking ever happened.
-      //
-      // Each row is normalised ONCE: name, description and category joined
-      // with a separator no search term can contain, one f_unaccent(lower()),
-      // one LIKE ANY over the spellings. That exact expression is indexed
-      // (GIN trigram `discounts_search_trgm`, src/scripts/ensure-search-index.mjs),
-      // so Postgres reads only the rows that contain the word: ~100 ms → 2–15 ms
-      // (2026-11-22). The expression here and in the script must stay
-      // identical, or the index is silently not used. f_unaccent is an
-      // IMMUTABLE wrapper of unaccent (indexes refuse STABLE functions).
-      //
-      // The spellings come from expandSearch(), already lower-case, without
-      // accents and with «ς» as «σ» (normalizeSearchText), so they are passed
-      // as they are; translate(…,'ς','σ') gives the row side the same fold —
-      // Postgres lower('Σ') = 'σ' but stored names keep a final «ς».
-      const patterns = expandedTerms.map((term) => `%${term}%`);
-      const supermarketClause = supermarket
-        ? Prisma.sql`AND supermarket = ${supermarket}`
-        : Prisma.empty;
-      const idLimit = supermarket ? 400 : 300;
-
-      // Only what the ranking reads comes back here (SearchableDeal).
-      const light = await prisma.$queryRaw<
-        { id: string; productName: string | null; description: string | null; category: string | null; hotScore: number | null }[]
-      >`
-        SELECT id, product_name AS "productName", description, category, hot_score AS "hotScore"
-        FROM discounts
-        WHERE is_active = true
-          AND valid_until > NOW()
-          AND (supermarket IS DISTINCT FROM 'mymarket' OR original_price IS NOT NULL OR description IS NOT NULL)
-          ${supermarketClause}
-          AND translate(public.f_unaccent(lower(product_name || ' ¦ ' || COALESCE(description, '') || ' ¦ ' || COALESCE(category, ''))), 'ς', 'σ')
-              LIKE ANY (${patterns}::text[])
-        ORDER BY hot_score DESC, id
-        LIMIT ${idLimit}
-      `;
-
+      // Little or nothing: a typo? («nescfe», «απορυπαντικο» — some stores
+      // write it that way too) — corrected against the words of today's offers
+      // (in memory, lib/suggest's index); both spellings' results are ranked.
+      if (light.length < FEW && parsed.words.length > 0) {
+        const fixed = correctQuery(parsed, vocabularyOf((await getSuggestIndex()).terms));
+        if (fixed) {
+          queries.push(fixed);
+          const seen = new Set(light.map((r) => r.id));
+          light = [...light, ...(await recallBoth(fixed, parseQuery(fixed), supermarket)).filter((r) => !seen.has(r.id))];
+        }
+      }
       if (light.length === 0) return [];
 
       // Stage 2 — relevance ranking (word match > prefix > substring, query
-      // category intent, hotScore as tiebreak). See src/lib/search-rank.ts.
+      // category intent, sizes, hotScore as tiebreak). See src/lib/search-rank.ts.
       // Ranked on the light rows, so the full rows (with store, leaflet and
       // product) are fetched for the 60 that are returned, not for all 300
       // candidates — that fetch was the larger half of the search time.
-      const topIds = rankSearchResults(query, light).slice(0, 60).map((r) => r.id);
+      const topIds = rankSearchResults(queries, light).slice(0, 60).map((r) => r.id);
       if (topIds.length === 0) return [];
 
       const full = await prisma.discount.findMany({
