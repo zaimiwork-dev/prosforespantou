@@ -134,7 +134,7 @@ export function DealCardView({
           <View style={styles.strip} pointerEvents="none">
             {badge ? (
               <View style={styles.badge}>
-                <Text style={styles.badgeText}>{badge}</Text>
+                <Text style={styles.badgeText} numberOfLines={2}>{badge}</Text>
               </View>
             ) : null}
           </View>
@@ -234,7 +234,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       alignItems: 'flex-start',
       gap: 6,
     },
-    badge: { flexShrink: 0, backgroundColor: C.accent, borderRadius: Radius.sm, paddingHorizontal: 8, paddingVertical: 3 },
+    // Shrinks and wraps: «−0,90€ ΜΕ 30 ΠΟΝΤΟΥΣ» ran past the card's edge (2026-12-02).
+    badge: { flexShrink: 1, maxWidth: '100%', backgroundColor: C.accent, borderRadius: Radius.sm, paddingHorizontal: 8, paddingVertical: 3 },
     badgeText: { ...T.text.badge, color: '#fff' },
     chainRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     chainDot: { width: 10, height: 10, borderRadius: 5 },

@@ -46,7 +46,10 @@ export default function Onboarding() {
         {step === 1 ? (
           <View style={styles.block}>
             <Text style={styles.h1}>Τα καταστήματά σου</Text>
+            {/* The count says there is more below the fold: with two tiles a row the
+                ninth store sat alone off-screen and a tester never saw it (2026-12-02). */}
             <Text style={styles.text}>Διάλεξε πού ψωνίζεις, για να βλέπεις πρώτα τις δικές τους προσφορές. Μπορείς να το προσπεράσεις.</Text>
+            {chains.length > 0 ? <Text style={styles.muted}>Είναι {chains.length} καταστήματα. Σύρε προς τα κάτω για να τα δεις όλα.</Text> : null}
             {chains.length > 0 ? (
               <TileGrid>
                 {chains.map((c) => (
@@ -70,13 +73,13 @@ export default function Onboarding() {
 
         {step === 2 ? (
           <View style={styles.block}>
-            <Text style={styles.h1}>Ανώνυμα στατιστικά χρήσης</Text>
+            {/* Short and plain (persona test 2026-12-02: the long version read as
+                «scary» to the older testers). Same facts, same equal-weight choice. */}
+            <Text style={styles.h1}>Μια ερώτηση ακόμα</Text>
             <Text style={styles.text}>
-              Μας βοηθάς να βελτιώνουμε την εφαρμογή; Αν δεχτείς, μετράμε ανώνυμα ποιες προσφορές πατιούνται, με έναν τυχαίο κωδικό της εφαρμογής. Δεν ζητάμε όνομα, email ή τοποθεσία.
+              Να μετράμε ανώνυμα ποιες προσφορές πατιούνται, για να βελτιώνουμε την εφαρμογή; Χωρίς όνομα, email ή τοποθεσία.
             </Text>
-            <Text style={styles.text}>
-              Αν απορρίψεις, η εφαρμογή λειτουργεί ακριβώς το ίδιο και δεν στέλνουμε τίποτα. Μπορείς να αλλάξεις γνώμη όποτε θέλεις στις Ρυθμίσεις.
-            </Text>
+            <Text style={styles.text}>Αν πεις όχι, η εφαρμογή δουλεύει ακριβώς το ίδιο. Το αλλάζεις όποτε θέλεις στις Ρυθμίσεις.</Text>
           </View>
         ) : null}
       </ScrollView>
@@ -103,10 +106,10 @@ export default function Onboarding() {
           <>
             <View style={styles.choices}>
               <Pressable style={styles.choice} onPress={() => choose('accepted')} accessibilityRole="button">
-                <Text style={styles.choiceText}>Αποδοχή</Text>
+                <Text style={styles.choiceText}>Ναι</Text>
               </Pressable>
               <Pressable style={styles.choice} onPress={() => choose('rejected')} accessibilityRole="button">
-                <Text style={styles.choiceText}>Απόρριψη</Text>
+                <Text style={styles.choiceText}>Όχι</Text>
               </Pressable>
             </View>
             <Pressable style={styles.linkBtn} onPress={() => setStep(1)} accessibilityRole="button">

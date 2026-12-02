@@ -6,7 +6,7 @@ import type { DealCard } from '@/lib/api';
 export type SortKey = 'relevance' | 'price' | 'unit';
 
 export const SORT_LABELS: Record<SortKey, string> = {
-  relevance: 'Σχετικότητα',
+  relevance: 'Πιο σχετικά',
   price: 'Φθηνότερο',
   unit: 'Φθηνότερο ανά κιλό/λίτρο',
 };

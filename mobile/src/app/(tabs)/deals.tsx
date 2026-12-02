@@ -205,13 +205,13 @@ export default function DealsScreen() {
         <Pressable
           onPress={() => setSheet('filters')}
           accessibilityRole="button"
-          accessibilityLabel={nActive ? `Φίλτρα, ${nActive} ενεργά` : 'Φίλτρα'}
+          accessibilityLabel={nActive ? `Καταστήματα και είδη, ${nActive} επιλεγμένα` : 'Διάλεξε καταστήματα και είδη'}
           style={({ pressed }) => [styles.pill, nActive > 0 && styles.pillOn, pressed && { opacity: 0.85 }]}>
           <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={nActive ? '#fff' : C.ink} strokeWidth={2.2} strokeLinecap="round">
             <Path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
             <Path d="M16 4.5v5M8 14.5v5" />
           </Svg>
-          <Text style={[T.text.chip, { color: nActive ? '#fff' : C.ink }]}>Φίλτρα</Text>
+          <Text style={[T.text.chip, { color: nActive ? '#fff' : C.ink }]}>Καταστήματα</Text>
           {nActive > 0 ? (
             <View style={styles.count}>
               <Text style={[T.text.caption, { color: C.brand, fontFamily: Fonts.sans900 }]}>{nActive}</Text>
@@ -221,7 +221,7 @@ export default function DealsScreen() {
         <Pressable
           onPress={() => setSheet('sort')}
           accessibilityRole="button"
-          accessibilityLabel={`Ταξινόμηση: ${sortLabel}`}
+          accessibilityLabel={`Σειρά: ${sortLabel}`}
           style={({ pressed }) => [styles.pill, pressed && { opacity: 0.85 }]}>
           <Text style={[T.text.chip, { color: C.ink }]} numberOfLines={1}>
             {sortLabel}

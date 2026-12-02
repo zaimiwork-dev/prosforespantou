@@ -156,7 +156,7 @@ function SheetBody({
           <SafeAreaView edges={['bottom']} style={{ flex: 1 }}>
             <View style={styles.handle} />
             <View style={styles.head}>
-              <Text style={[T.text.h2, { color: C.ink, flex: 1 }]}>{focus === 'sort' ? 'Ταξινόμηση' : 'Φίλτρα'}</Text>
+              <Text style={[T.text.h2, { color: C.ink, flex: 1 }]}>{focus === 'sort' ? 'Σειρά' : 'Καταστήματα & είδη'}</Text>
               <Pressable onPress={() => close()} accessibilityRole="button" accessibilityLabel="Κλείσιμο" hitSlop={8} style={styles.closeBtn}>
                 <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2.4} strokeLinecap="round">
                   <Path d="M6 6l12 12M18 6L6 18" />
@@ -195,7 +195,7 @@ function SheetBody({
               </TileGrid>
 
               <View onLayout={(e) => (sortY.current = e.nativeEvent.layout.y)}>
-                <Text style={[T.text.bodyStrong, styles.section]}>Ταξινόμηση</Text>
+                <Text style={[T.text.bodyStrong, styles.section]}>Σειρά</Text>
                 <View style={styles.sorts}>
                   {SORTS.map((s) => (
                     <Chip key={s.id} label={s.label} selected={draft.sort === s.id} onPress={() => setDraft({ ...draft, sort: s.id })} />

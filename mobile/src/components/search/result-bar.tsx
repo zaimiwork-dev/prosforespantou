@@ -73,9 +73,9 @@ export function ResultBar({
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`Ταξινόμηση: ${SORT_LABELS[sort]}`}
+        accessibilityLabel={`Σειρά: ${SORT_LABELS[sort]}`}
         style={s.sortPill}>
-        <Text style={s.sortLabel}>Ταξινόμηση:</Text>
+        <Text style={s.sortLabel}>Σειρά:</Text>
         <Text style={s.sortValue} numberOfLines={2}>{SORT_LABELS[sort]}</Text>
         <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={C.ink2} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
           <Path d={open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />

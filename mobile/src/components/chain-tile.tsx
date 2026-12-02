@@ -86,16 +86,18 @@ const makeStyles = (C: Palette) => StyleSheet.create({
 });
 
 // Tiles in rows of two; an odd last tile gets an empty partner so it keeps its width.
-export function TileGrid({ children }: { children: ReactNode[] }) {
+// columns 3 on the first-run screen: all nine stores on one screen (with two,
+// the ninth sat alone below the fold and a tester never saw it, 2026-12-02).
+export function TileGrid({ children, columns = 2 }: { children: ReactNode[]; columns?: number }) {
   const items = children.filter(Boolean);
   const rows: ReactNode[][] = [];
-  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
+  for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
   return (
     <View style={{ gap: Space[3] }}>
       {rows.map((r, i) => (
         <View key={i} style={{ flexDirection: 'row', gap: Space[3] }}>
           {r}
-          {r.length === 1 ? <View style={{ flex: 1 }} /> : null}
+          {Array.from({ length: columns - r.length }, (_, k) => <View key={k} style={{ flex: 1 }} />)}
         </View>
       ))}
     </View>
