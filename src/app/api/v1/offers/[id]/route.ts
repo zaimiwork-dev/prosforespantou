@@ -10,7 +10,6 @@
 // instead of showing an old price as if it were current.
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
-import { unstable_cache } from 'next/cache';
 import prisma from '@/lib/prisma';
 import { getPriceComparison } from '@/actions/get-price-comparison';
 import { getPriceHistory } from '@/actions/get-price-history';
@@ -22,12 +21,13 @@ import { ok, fail } from '@/lib/api/respond';
 
 const Id = z.string().uuid();
 
+// Read straight from the database (one primary-key lookup). It was in
+// unstable_cache, which is stale-while-revalidate: the first visitor after a
+// quiet spell got the old row — a tester saw 6,59 € «ελέγχθηκε 23/11» for an
+// Ariel that had been 9,98 € since that morning (2026-12-02). The CDN header
+// (5 min) still absorbs bursts.
 const getOffer = (id: string) =>
-  unstable_cache(
-    () => prisma.discount.findUnique({ where: { id }, include: { store: true, leaflet: true, product: true } }),
-    [`api:offer:${id}`],
-    { tags: [`offer:${id}`, 'deals:default'], revalidate: 300 },
-  )();
+  prisma.discount.findUnique({ where: { id }, include: { store: true, leaflet: true, product: true } });
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;

@@ -12,6 +12,7 @@ import { computeHotScore } from '../../lib/hotness.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
 import { snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, offerReappeared } from './snapshot-seen.mjs';
+import { revalidateSite } from './revalidate-site.mjs';
 
 // Chain slug → Store.name (must match what's already in the DB).
 export const SM_MAPPING = {
@@ -790,6 +791,9 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     }
 
     await recordRun();
+    // Prices changed: the site's cached lists/pages expire now, not after one
+    // more stale visit (app/api/revalidate).
+    await revalidateSite(`${chain}/${source}`);
     return report;
   } finally {
     await prisma.$disconnect();

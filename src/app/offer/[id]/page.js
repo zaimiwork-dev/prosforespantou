@@ -5,23 +5,23 @@ import OfferClientContent from "./OfferClientContent";
 import { getPriceComparison } from "@/actions/get-price-comparison";
 import { getOfferPriceTimeline } from "@/actions/get-price-timeline";
 import { getSimilarOffers } from "@/actions/get-similar-offers";
-import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
 import { SUPERMARKETS } from "@/lib/constants";
 
-const getCachedOffer = (id) => unstable_cache(
-  async () => {
-    return await prisma.discount.findUnique({
-      where: { id },
-      include: { 
-        store: true,
-        leaflet: true,
-        product: true
-      }
-    });
-  },
-  [`offer:${id}`],
-  { tags: [`offer:${id}`], revalidate: 300 }
-)();
+// One primary-key read per request (React cache shares it between metadata and
+// the page). Not unstable_cache: that is stale-while-revalidate, and the first
+// visitor after a quiet spell got the old price — 6,59 € «ελέγχθηκε 23/11» for
+// an Ariel that had been 9,98 € since that morning (tester, 2026-12-02).
+const getCachedOffer = cache((id) =>
+  prisma.discount.findUnique({
+    where: { id },
+    include: {
+      store: true,
+      leaflet: true,
+      product: true
+    }
+  })
+);
 
 /**
  * Generates dynamic SEO metadata for the offer.

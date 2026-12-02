@@ -29,6 +29,7 @@
 //
 // Batched for 10k–20k-row catalogs. Safety: 0 valid items → no-op, never deletes.
 
+import { revalidateSite } from './revalidate-site.mjs';
 import { SM_MAPPING, normalizeBarcode, withDbRetry } from './ingest-offers.mjs';
 import { recordItemBarcodes, recordItemNames } from './item-barcodes.mjs';
 import { normItemcode, fetchLatestRows, bumpLastSeen, pickSnapshotIdsToBump, planNormalSnapshots } from './snapshot-seen.mjs';
@@ -408,5 +409,7 @@ export async function ingestCatalog({
   console.log(`   🗂️ catalog [${chain}]: ${out.created} created, ${out.existing} existing (+${out.mapped} newly mapped), ${out.snapshots} snapshots, ${out.unchanged} unchanged, ${out.errors} err (of ${out.total})`);
   console.log(`      provenance: ${out.stamped} stamped 'barcode', ${out.rebound} rebound by GTIN${refreshFields ? `, ${out.refreshed} products refreshed` : ''}`);
   await recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabel);
+  // Regular prices changed: expire the site's cached pages now (app/api/revalidate).
+  if (!dryRun) await revalidateSite(`${chain} catalogue`);
   return out;
 }
