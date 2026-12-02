@@ -40,11 +40,13 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const { meta, error: metaError, retry: retryMeta } = useMeta();
   const { items } = useShoppingList();
-  const { myChains } = useSettings();
+  const { myChains, onlyMine } = useSettings();
   const { categories: cats } = useInterests(3);
-  // The key carries both lists so a changed store set or interest refetches.
-  const key = `feed:${myChains.join(',')}|${cats.join(',')}`;
-  const feed = useApi(key, (signal) => api.feed({ chains: myChains, cats }, signal));
+  // «Μόνο τα καταστήματά μου»: every rail keeps only their stores (server).
+  const only = onlyMine && myChains.length > 0;
+  // The key carries the lists and the switch so any change refetches.
+  const key = `feed:${myChains.join(',')}|${cats.join(',')}|${only ? 'only' : 'all'}`;
+  const feed = useApi(key, (signal) => api.feed({ chains: myChains, cats, only }, signal));
   const { refresh } = feed;
   const data = feed.data;
 
@@ -94,7 +96,7 @@ export default function HomeScreen() {
         case 'chains':
           return meta ? (
             <View style={{ marginTop: Space[4], paddingHorizontal: Space[4] }}>
-              <ChainStrip chains={meta.chains} />
+              <ChainStrip chains={only ? meta.chains.filter((c) => myChains.includes(c.id)) : meta.chains} />
             </View>
           ) : null;
         case 'recent':

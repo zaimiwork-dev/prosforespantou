@@ -41,9 +41,13 @@ function matchClause(query: string, parsed: ParsedQuery, mode: 'all' | 'any') {
   return Prisma.join(parts, mode === 'all' ? ' AND ' : ' OR ');
 }
 
-async function recall(query: string, parsed: ParsedQuery, supermarket: string | undefined, mode: 'all' | 'any'): Promise<LightRow[]> {
-  const supermarketClause = supermarket ? Prisma.sql`AND supermarket = ${supermarket}` : Prisma.empty;
-  const idLimit = supermarket ? 400 : 300;
+// supermarket: one store (the site's store pages) or several (the app's
+// «Μόνο τα καταστήματά μου», 2026-12-02).
+type Stores = string | string[] | undefined;
+async function recall(query: string, parsed: ParsedQuery, supermarket: Stores, mode: 'all' | 'any'): Promise<LightRow[]> {
+  const stores = supermarket == null ? [] : Array.isArray(supermarket) ? supermarket : [supermarket];
+  const supermarketClause = stores.length > 0 ? Prisma.sql`AND supermarket = ANY (${stores}::text[])` : Prisma.empty;
+  const idLimit = stores.length > 0 ? 400 : 300;
   // Only what the ranking reads comes back here (SearchableDeal).
   return prisma.$queryRaw<LightRow[]>`
     SELECT id, product_name AS "productName", description, category, hot_score AS "hotScore"
@@ -62,14 +66,14 @@ const FEW = 8;
 
 // All words; then, when that finds little, any word (ranked below, a missing
 // word costs in lib/search-rank).
-async function recallBoth(query: string, parsed: ParsedQuery, supermarket?: string): Promise<LightRow[]> {
+async function recallBoth(query: string, parsed: ParsedQuery, supermarket?: Stores): Promise<LightRow[]> {
   const rows = await recall(query, parsed, supermarket, 'all');
   if (rows.length >= FEW || parsed.words.length < 2) return rows;
   const seen = new Set(rows.map((r) => r.id));
   return [...rows, ...(await recall(query, parsed, supermarket, 'any')).filter((r) => !seen.has(r.id))];
 }
 
-export async function searchDeals(query: string, supermarket?: string) {
+export async function searchDeals(query: string, supermarket?: string | string[]) {
   return await Sentry.withServerActionInstrumentation('searchDeals', { recordResponse: true }, async () => {
     if (!query || query.trim().length < 2) return [];
 

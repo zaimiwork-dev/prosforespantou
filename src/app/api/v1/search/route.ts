@@ -9,7 +9,8 @@ import { ok, fail, param, rateLimited, timed } from '@/lib/api/respond';
 
 const Query = z.object({
   q: z.string().min(2).max(80),
-  chain: z.string().regex(/^[a-z]{2,20}$/).optional(),
+  // One store, or several («Μόνο τα καταστήματά μου», 2026-12-02): ab,sklavenitis
+  chain: z.string().regex(/^[a-z]{2,20}(,[a-z]{2,20}){0,9}$/).optional(),
 });
 
 export async function GET(req: Request) {
@@ -20,7 +21,8 @@ export async function GET(req: Request) {
 
   try {
     const t0 = performance.now();
-    const rows = await searchDeals(parsed.data.q, parsed.data.chain);
+    const chains = parsed.data.chain?.split(',');
+    const rows = await searchDeals(parsed.data.q, chains && chains.length > 1 ? chains : chains?.[0]);
     const t1 = performance.now();
     const body = { query: parsed.data.q, deals: rows.map(toDealCard) };
     return timed(ok(body), { db: t1 - t0, cards: performance.now() - t1 });

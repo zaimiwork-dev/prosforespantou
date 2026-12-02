@@ -12,6 +12,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { api, ApiError, type DealCard, type ProductRow, type SuggestResponse } from '@/lib/api';
 import { ProductRowView } from '@/components/product-row';
+import { getSettings } from '@/lib/settings';
 import { track } from '@/lib/analytics';
 import { useChains, useMeta } from '@/lib/chains';
 import { useImpressionTracker } from '@/lib/impressions';
@@ -136,7 +137,9 @@ export default function SearchScreen() {
       setSel(NO_SELECTION);
       setSort('relevance');
       try {
-        const res = await api.search(q, undefined, c.signal);
+        // «Μόνο τα καταστήματά μου»: offers from their stores only (Settings).
+        const st = getSettings();
+        const res = await api.search(q, st.onlyMine && st.myChains.length > 0 ? st.myChains.join(',') : undefined, c.signal);
         if (c.signal.aborted || current.current !== q) return;
         const found = dedupeCards(res.deals);
         setResults(found);

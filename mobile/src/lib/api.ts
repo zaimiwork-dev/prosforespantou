@@ -182,8 +182,8 @@ function query(params: Record<string, string | number | undefined>): string {
 export const api = {
   home: (signal?: AbortSignal) => get<HomeResponse>('/home', signal),
   // chains = the shopper's stores, cats = their top departments (lib/interest).
-  feed: (q: { chains?: string[]; cats?: string[] } = {}, signal?: AbortSignal) =>
-    get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined })}`, signal),
+  feed: (q: { chains?: string[]; cats?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
+    get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined, only: q.only ? '1' : undefined })}`, signal),
   meta: (signal?: AbortSignal) => get<MetaResponse>('/meta', signal),
   deals: (q: DealsQuery = {}, signal?: AbortSignal) =>
     get<DealsResponse>(
@@ -196,6 +196,7 @@ export const api = {
       })}`,
       signal,
     ),
+  // chain: one id or several, comma-separated («Μόνο τα καταστήματά μου»).
   search: (text: string, chain?: string, signal?: AbortSignal) =>
     get<SearchResponse>(`/search${query({ q: text, chain })}`, signal),
   suggest: (text: string, signal?: AbortSignal) => get<SuggestResponse>(`/suggest${query({ q: text })}`, signal),

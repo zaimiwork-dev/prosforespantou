@@ -122,14 +122,20 @@ const deptTitle = (id: string) => {
   return c?.full ?? id;
 };
 
-export async function getFeed(input: { chains?: string[]; interests?: string[] } = {}) {
+// only: the app's «Μόνο τα καταστήματά μου» (owner 2026-12-02, after a tester
+// who shops only at ΑΒ and Σκλαβενίτης kept seeing Bazaar and Lidl): every
+// rail keeps only those stores, and the «Από τα καταστήματά σου» rail is not
+// needed. The pools stay shared and cached; the filter is per request.
+export async function getFeed(input: { chains?: string[]; interests?: string[]; only?: boolean } = {}) {
   return await Sentry.withServerActionInstrumentation('getFeed', { recordResponse: false }, async () => {
     try {
       const chains = [...new Set(input.chains ?? [])].slice(0, 10);
+      const allow = input.only && chains.length > 0 ? new Set(chains) : null;
+      const keep = <T extends Row>(rows: T[]): T[] => (allow ? rows.filter((r) => r.supermarket != null && allow.has(r.supermarket)) : rows);
       const [pools, essentials, mine] = await Promise.all([
         getFeedPools(),
         getWeeklyEssentials(),
-        chains.length > 0 ? getPersonalPool([], chains, 60) : Promise.resolve({ deals: [] as Row[] }),
+        chains.length > 0 && !allow ? getPersonalPool([], chains, 60) : Promise.resolve({ deals: [] as Row[] }),
       ]);
       // Department pools a few at a time: the pooler behind DATABASE_URL is
       // small, and after the first request these are cache reads.
@@ -138,7 +144,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[] }
       for (let i = 0; i < deptIds.length; i += 4) {
         const chunk = deptIds.slice(i, i + 4);
         const rows = await Promise.all(chunk.map((d) => getDeptPool(d)));
-        chunk.forEach((d, j) => { byDept[d] = rows[j] as Row[]; });
+        chunk.forEach((d, j) => { byDept[d] = keep(rows[j] as Row[]); });
       }
 
       const seen = new Set<string>();
@@ -148,12 +154,12 @@ export async function getFeed(input: { chains?: string[]; interests?: string[] }
       };
 
       // 1. Staples at their cheapest per kilo/litre — already one per staple.
-      const ess = (essentials as Row[]).slice(0, 14);
+      const ess = keep(essentials as Row[]).slice(0, 14);
       for (const d of ess) { seen.add(d.id); if (d.productId) seen.add(`p:${d.productId}`); }
       add({ id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Η φθηνότερη προσφορά, ανά κιλό ή λίτρο', seeAll: null }, ess);
 
       // 2. The shopper's own stores, shared evenly between them.
-      if (chains.length > 0) {
+      if (chains.length > 0 && !allow) {
         add(
           { id: 'mine', title: 'Από τα καταστήματά σου', subtitle: null, seeAll: { chain: chains.join(',') } },
           pickRail(mine.deals as Row[], { limit: RAIL, seen, perChain: Math.max(2, Math.ceil(RAIL / chains.length)) }),
@@ -163,11 +169,11 @@ export async function getFeed(input: { chains?: string[]; interests?: string[] }
       // 3. Only with real traffic (lib/feed-sections) — absent otherwise.
       add(
         { id: 'popular', title: 'Δημοφιλή τώρα', subtitle: 'Τα κοιτούν περισσότερο αυτές τις μέρες', seeAll: null },
-        pickRail(pools.popular as Row[], { limit: RAIL, seen }),
+        pickRail(keep(pools.popular as Row[]), { limit: RAIL, seen }),
       );
 
       // 4. Biggest savings the card itself prints.
-      const drops = [...(pools.published as Row[]), ...(pools.implied as Row[])]
+      const drops = keep([...(pools.published as Row[]), ...(pools.implied as Row[])])
         .map((row) => ({ row, saving: displayedSaving(row as never) }))
         .filter((x) => x.saving && x.saving.percent >= MIN_SAVING_PERCENT && x.saving.euros >= MIN_SAVING_EUROS)
         .sort((a, b) =>
@@ -192,21 +198,25 @@ export async function getFeed(input: { chains?: string[]; interests?: string[] }
 
       add(
         { id: 'cheapest', title: 'Φθηνότερα από αλλού', subtitle: 'Το ίδιο προϊόν κοστίζει περισσότερο στα άλλα καταστήματα', seeAll: null },
-        pickRail(pools.cheapest as Row[], { limit: RAIL, seen }),
+        pickRail(keep(pools.cheapest as Row[]), { limit: RAIL, seen }),
       );
       add(
         { id: 'new', title: 'Νέες προσφορές', subtitle: `Μπήκαν τις τελευταίες ${NEW_DAYS} μέρες`, seeAll: { sort: 'newest' } },
-        pickRail(pools.fresh as Row[], { limit: RAIL, seen }),
+        pickRail(keep(pools.fresh as Row[]), { limit: RAIL, seen }),
       );
       add(
         { id: 'ending', title: 'Τελειώνουν σύντομα', subtitle: 'Πρόλαβε πριν λήξουν', seeAll: { sort: 'expiring' } },
-        pickRail(pools.ending as Row[], { limit: RAIL, seen, perFamily: 2 }),
+        pickRail(keep(pools.ending as Row[]), { limit: RAIL, seen, perFamily: 2 }),
       );
 
       // 6. Every other department, in the weekly shop's order: the aisle walk.
       for (const d of depts) if (!personal.includes(d)) deptRail(d.id, false);
 
-      return { total: pools.total as number, sections };
+      // The headline count: only their stores' offers when that is all they see.
+      const total = allow
+        ? await prisma.discount.count({ where: activePublicDealWhere(new Date(), { supermarket: { in: [...allow] } }) })
+        : (pools.total as number);
+      return { total, sections };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error building feed:', error);

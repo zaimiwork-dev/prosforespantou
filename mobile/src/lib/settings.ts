@@ -13,6 +13,9 @@ export type Settings = {
   textSize: TextSize;
   // Chain ids (from useChains()) the shopper shops at.
   myChains: string[];
+  // «Μόνο τα καταστήματά μου» (owner 2026-12-02): Home, Search and Προσφορές
+  // show only myChains. Off = every store, theirs first.
+  onlyMine: boolean;
   onboarded: boolean;
   consent: Consent;
   appearance: Appearance;
@@ -27,7 +30,7 @@ export function migrateChains(ids: string[]): string[] {
 }
 
 const KEY = 'settings.v1';
-const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onboarded: false, consent: null, appearance: 'system' };
+const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: false, onboarded: false, consent: null, appearance: 'system' };
 
 let state: Settings = DEFAULTS;
 let loaded = false;
@@ -44,6 +47,7 @@ async function load() {
       state = {
         textSize: p.textSize === 'large' ? 'large' : 'normal',
         myChains: Array.isArray(p.myChains) ? migrateChains(p.myChains.filter((c) => typeof c === 'string')) : [],
+        onlyMine: p.onlyMine === true,
         onboarded: p.onboarded === true,
         consent: p.consent === 'accepted' || p.consent === 'rejected' ? p.consent : null,
         appearance: p.appearance === 'light' || p.appearance === 'dark' ? p.appearance : 'system',

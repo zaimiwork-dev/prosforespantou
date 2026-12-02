@@ -44,7 +44,7 @@ export default function SettingsScreen() {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
-  const { textSize, myChains, consent, appearance } = useSettings();
+  const { textSize, myChains, onlyMine, consent, appearance } = useSettings();
   const { chains, failed, retry } = useChainList();
 
   const toggleChain = (id: string) =>
@@ -87,7 +87,7 @@ export default function SettingsScreen() {
 
       <View style={styles.card}>
         <Text style={styles.h2}>Τα καταστήματά μου</Text>
-        <Text style={styles.text}>Οι προσφορές τους εμφανίζονται πρώτες στην καρτέλα «Προσφορές».</Text>
+        <Text style={styles.text}>Διάλεξε πού ψωνίζεις.</Text>
         {chains.length > 0 ? (
           <TileGrid>
             {chains.map((c) => (
@@ -106,6 +106,22 @@ export default function SettingsScreen() {
         ) : (
           <Text style={styles.muted}>Φόρτωση καταστημάτων…</Text>
         )}
+        {myChains.length > 0 ? (
+          <View style={{ marginTop: Space[4] }}>
+            <Text style={styles.text}>Τι να βλέπω στην αρχική, στην αναζήτηση και στις προσφορές;</Text>
+            <Choice
+              T={T}
+              column
+              value={onlyMine ? 'only' : 'all'}
+              onChange={(id) => updateSettings({ onlyMine: id === 'only' })}
+              options={[
+                { id: 'all', label: 'Όλα τα καταστήματα, τα δικά μου πρώτα' },
+                { id: 'only', label: 'Μόνο τα καταστήματά μου' },
+              ]}
+            />
+            <Text style={styles.muted}>Στη σελίδα ενός προϊόντος βλέπεις πάντα τις τιμές όλων των καταστημάτων, για σύγκριση.</Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.card}>
