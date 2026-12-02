@@ -60,6 +60,7 @@ on:
     - cron: '15 22 * * *' # daily 22:15 UTC = 00:15 Athens — Γαλαξίας again: its offers end at midnight Greek time and GitHub starts scheduled runs hours late (11-25: 2,111 offers ended before the 02:15 run started)
     - cron: '45 2 * * *'  # daily 02:45 UTC — Market In catalogue + leaflet + web-only offers (added 2026-11-23)
     - cron: '0 3 * * *'   # daily 03:00 UTC — AB offers
+    - cron: '10 22 * * *' # daily 22:10 UTC = 00:10 Athens — AB again: its weekly offers end on the day and GitHub starts runs hours late (12-01: the 03:00 run started 20:02 UTC; on 12-02 AB fell from 406 to 15 live offers until the next run)
     - cron: '30 3 * * *'  # daily 03:30 UTC — Masoutis web offers (site API)
     - cron: '0 4 * * *'   # daily 04:00 UTC — Combined LLM resolver (all chains)
     - cron: '0 3 * * 4'   # weekly Thu 03:00 UTC — Masoutis leaflet offers (site API)
@@ -202,7 +203,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
   ab-offers:
-    if: github.event.schedule == '0 3 * * *' || github.event.inputs.chain == 'ab-offers'
+    if: github.event.schedule == '0 3 * * *' || github.event.schedule == '10 22 * * *' || github.event.inputs.chain == 'ab-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

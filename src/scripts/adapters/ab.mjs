@@ -135,12 +135,28 @@ function pickImage(images) {
 }
 
 // "31/05/2026 20:59:00" → Date (or null)
-function parseAbDate(s) {
+// AB's dates are «DD/MM/YYYY HH:MM:SS». The DAY is what the shopper sees
+// («έως 02/12»); the time part read as +03:00 ended offers 1–3 hours early
+// (20:59 in May, 16:59 Athens in December — before the evening shop), so an
+// END date is kept until 23:59:59 Athens on that day (athensEndOfDay). A start
+// keeps its time, read in Athens time.
+function parseAbDate(s, { endOfDay = false } = {}) {
   if (!s) return null;
   const m = String(s).match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}):(\d{2}))?/);
   if (!m) return null;
   const [, dd, mm, yyyy, h = '00', mi = '00', ss = '00'] = m;
-  return new Date(`${yyyy}-${mm}-${dd}T${h}:${mi}:${ss}+03:00`);
+  return endOfDay
+    ? athensTime(yyyy, mm, dd, '23', '59', '59')
+    : athensTime(yyyy, mm, dd, h, mi, ss);
+}
+
+// A wall-clock time in Athens → Date, with the right offset for that date
+// (+02:00 winter, +03:00 summer).
+function athensTime(yyyy, mm, dd, h, mi, ss) {
+  const guess = new Date(`${yyyy}-${mm}-${dd}T${h}:${mi}:${ss}Z`);
+  const athens = new Date(guess.toLocaleString('en-US', { timeZone: 'Europe/Athens' }));
+  const utc = new Date(guess.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return new Date(guess.getTime() - (athens.getTime() - utc.getTime()));
 }
 
 // AB product → contract OfferItem (or null to skip).
@@ -161,7 +177,7 @@ function toOfferItem(p) {
   const originalPrice = regular && regular > discounted ? regular : null;
 
   // Earliest endDate across promos
-  const endDates = promos.map((pr) => parseAbDate(pr.endDate)).filter(Boolean);
+  const endDates = promos.map((pr) => parseAbDate(pr.endDate, { endOfDay: true })).filter(Boolean);
   const validUntil = endDates.length ? new Date(Math.min(...endDates.map((d) => d.getTime()))) : null;
 
   const primaryType = promos.find((pr) => PRICE_AFFECTING_PROMOS.has(pr.promotionType))?.promotionType
