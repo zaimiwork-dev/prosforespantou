@@ -2,12 +2,14 @@
 // about each department and chain, decaying with a 14-day half-life so old
 // habits fade. Never leaves the phone.
 //
-// Consent (GDPR, same rule as the website's `profiles`): nothing is recorded
-// unless the shopper accepted statistics, and the profile is erased the moment
-// they reject.
+// No consent question (owner decision 2026-12-02): the persona test showed
+// that everyone declines «Στατιστικά χρήσης», so a feed gated on it never
+// learned. The profile stays on the phone; only the top three department names
+// travel with the feed request (GET /api/v1/feed ?cats=), and the server stores
+// nothing. Worth a check with the lawyer (CONTEXT.md). «Στατιστικά χρήσης»
+// still gates everything that is sent to us (lib/analytics).
 import { useMemo, useSyncExternalStore } from 'react';
 import { createPersistedStore } from './shopping-list';
-import { getSettings, subscribeSettings } from './settings';
 
 export type InterestKind = 'view' | 'list_add' | 'favourite' | 'filter';
 export const WEIGHTS: Record<InterestKind, number> = { view: 1, filter: 2, list_add: 3, favourite: 3 };
@@ -63,7 +65,6 @@ function sanitize(raw: unknown): Profile {
 const store = createPersistedStore<Profile>('prosfores-pantou:interest:v1', EMPTY, sanitize);
 
 export function noteInterest(kind: InterestKind, target: { category?: string | null; chain?: string | null }) {
-  if (getSettings().consent !== 'accepted') return;
   const { category, chain } = target;
   if (!category && !chain) return;
   const now = Date.now();
@@ -81,11 +82,6 @@ export function topInterests(n: number, now = Date.now(), profile: Profile = sto
 const topInterestsNow = (n: number, profile: Profile) => topInterests(n, Date.now(), profile);
 
 export const clearInterests = () => store.update(() => EMPTY);
-
-// Consent withdrawn -> erase now, not at the next launch.
-subscribeSettings(() => {
-  if (getSettings().consent === 'rejected' && (!store.isLoaded() || store.get() !== EMPTY)) void clearInterests();
-});
 
 export function useInterests(n = 3) {
   const profile = useSyncExternalStore(store.subscribe, store.get, store.get);

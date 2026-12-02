@@ -43,27 +43,16 @@ describe('interest maths', () => {
   });
 });
 
-describe('consent gate', () => {
+describe('learning without the statistics question (owner 2026-12-02)', () => {
   beforeEach(async () => {
-    updateSettings({ consent: 'accepted' });
     await clearInterests();
   });
-  it('records nothing unless consent is accepted', async () => {
-    updateSettings({ consent: null });
-    noteInterest('view', { category: 'Γάλα', chain: 'ab' });
+  it('learns whatever the statistics answer is, and keeps it on the phone', async () => {
     updateSettings({ consent: 'rejected' });
-    noteInterest('view', { category: 'Γάλα', chain: 'ab' });
-    await clearInterests();
-    expect(topInterests(3)).toEqual({ categories: [], chains: [] });
-  });
-  it('records when accepted and erases when consent becomes rejected', async () => {
     noteInterest('favourite', { category: 'Γάλα', chain: 'ab' });
     noteInterest('filter', { chain: 'lidl' });
     await new Promise((r) => setTimeout(r, 10));
     expect(topInterests(3)).toEqual({ categories: ['Γάλα'], chains: ['ab', 'lidl'] });
-    updateSettings({ consent: 'rejected' });
-    await new Promise((r) => setTimeout(r, 10));
-    expect(topInterests(3)).toEqual({ categories: [], chains: [] });
-    expect(JSON.parse(disk.get('prosfores-pantou:interest:v1') ?? '{}')).toEqual({ categories: {}, chains: {} });
+    expect(JSON.parse(disk.get('prosfores-pantou:interest:v1') ?? '{}').categories['Γάλα']).toBeDefined();
   });
 });
