@@ -599,3 +599,25 @@ model ProductWatch {
   @@index([chain, chainItemcode])
   @@map("product_watches")
 }
+
+// «Λάθος τιμή ή στοιχείο; Πες μας» on the app's product pages (owner
+// 2026-12-02, after the persona test's «Karen» found no way to report a wrong
+// price). What the shopper saw is copied here (name, price), so the report
+// still reads right after the offer changes. Admin panel «Αναφορές».
+model PriceReport {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  discountId  String?   @db.Uuid @map("discount_id")
+  chain       String?
+  itemCode    String?   @map("item_code")
+  productName String?   @map("product_name")
+  shownPrice  Float?    @map("shown_price")
+  // 'price' | 'ended' | 'details' | 'other'
+  reason      String
+  note        String?
+  platform    String    @default("app")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  resolvedAt  DateTime? @map("resolved_at")
+
+  @@index([resolvedAt, createdAt])
+  @@map("price_reports")
+}

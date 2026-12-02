@@ -203,6 +203,9 @@ export const api = {
   offer: (id: string, signal?: AbortSignal) => get<OfferResponse>(`/offers/${encodeURIComponent(id)}`, signal),
   products: (text: string, offset = 0, signal?: AbortSignal) =>
     get<ProductsResponse>(`/products${query({ q: text, offset: offset || undefined })}`, signal),
+  // «Λάθος τιμή ή στοιχείο; Πες μας» (POST /api/v1/reports, added 2026-12-02).
+  report: (body: { offerId?: string; chain?: string; code?: string; reason: 'price' | 'ended' | 'details' | 'other'; note?: string; name?: string; price?: number }) =>
+    send<{ ok: true }>('POST', '/reports', body),
   item: (chain: string, code: string, signal?: AbortSignal) =>
     get<ItemResponse>(`/items/${encodeURIComponent(chain)}/${encodeURIComponent(code)}`, signal),
   // «Ειδοποίησέ με» (lib/alerts): the phone registers once, then keeps watches.

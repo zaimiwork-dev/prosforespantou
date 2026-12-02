@@ -16,6 +16,7 @@ import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
 import { WatchButton } from '@/components/watch-sheet';
+import { ReportLink } from '@/components/report-sheet';
 import { OfferSkeleton } from '@/components/offer/offer-skeleton';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { PriceHistory } from '@/components/offer/price-history-chart';
@@ -111,6 +112,7 @@ export default function ItemScreen() {
       ) : null}
 
       <WatchButton chain={item.chain} itemCode={item.code} name={item.name} />
+      <ReportLink chain={item.chain} code={item.code} name={item.name} price={ownPrice} />
 
       <View style={styles.section}>
         <Text style={styles.h2}>Τιμές ανά κατάστημα</Text>

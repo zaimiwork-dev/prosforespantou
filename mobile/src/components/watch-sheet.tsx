@@ -139,7 +139,8 @@ function WatchSheet({ offerId, chain, itemCode, name, watch, onClose }: {
             <View style={styles.targetRow}>
               <TextInput
                 value={target}
-                onChangeText={setTarget}
+                // Digits and one decimal mark only (a tester typed letters, 2026-12-02).
+                onChangeText={(v) => setTarget(v.replace(/[^0-9.,]/g, ''))}
                 keyboardType="decimal-pad"
                 placeholder="π.χ. 2,50"
                 placeholderTextColor={C.ink3Text}

@@ -17,6 +17,7 @@ import { favouriteKeyFor, toggleFavourite, useFavourites } from '@/lib/favourite
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
 import { WatchButton } from '@/components/watch-sheet';
+import { ReportLink } from '@/components/report-sheet';
 import { recordView } from '@/lib/recently-viewed';
 import { noteInterest } from '@/lib/interest';
 import { tap } from '@/lib/haptics';
@@ -189,6 +190,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       <WatchButton offerId={offer.id} chain={offer.chain} itemCode={offer.itemCode ?? null} name={offer.title || offer.name} />
 
       {updated ? <Text style={styles.fresh}>Ενημερώθηκε {updated}</Text> : null}
+      <ReportLink offerId={offer.id} name={offer.title || offer.name} price={offer.price} />
 
       {exp.upcoming && exp.startFull ? (
         <Text style={styles.upcoming}>Η προσφορά ξεκινά στις {exp.startFull}</Text>

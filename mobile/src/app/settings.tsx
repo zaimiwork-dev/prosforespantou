@@ -115,7 +115,7 @@ export default function SettingsScreen() {
               value={onlyMine ? 'only' : 'all'}
               onChange={(id) => updateSettings({ onlyMine: id === 'only' })}
               options={[
-                { id: 'all', label: 'Όλα τα καταστήματα, τα δικά μου πρώτα' },
+                { id: 'all', label: 'Όλα τα καταστήματα' },
                 { id: 'only', label: 'Μόνο τα καταστήματά μου' },
               ]}
             />
