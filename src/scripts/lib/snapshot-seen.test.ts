@@ -70,3 +70,13 @@ describe('bumpLastSeen', () => {
     expect(await S.bumpLastSeen(prisma, [], new Date(), retry)).toBe(0);
   });
 });
+
+describe('offerReappeared', () => {
+  it('an ended offer listed again is a new offer period', () => {
+    expect(S.offerReappeared({ isActive: false })).toBe(true);
+  });
+  it('a running offer, or a first sighting, is not', () => {
+    expect(S.offerReappeared({ isActive: true })).toBe(false);
+    expect(S.offerReappeared(null)).toBe(false);
+  });
+});

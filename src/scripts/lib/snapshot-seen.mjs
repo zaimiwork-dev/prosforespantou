@@ -108,3 +108,12 @@ export function planNormalSnapshots(wants, latestRows, supermarket, at = new Dat
   }
   return { toWrite, seenUnchanged };
 }
+
+// An offer row that a healthy run had deactivated (the chain stopped listing
+// it) and that is listed again is a NEW offer period, even at the same price.
+// Bumping the old promo snapshot's lastSeenAt instead drew ONE offer from the
+// first period to today: Μασούτης Nescafe Classic 200g at 5,64 € on 08-03 and
+// again on 11-29 showed as a four-month offer on the price chart (2026-12-02).
+export function offerReappeared(existing) {
+  return Boolean(existing) && existing.isActive === false;
+}

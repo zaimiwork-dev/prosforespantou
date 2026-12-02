@@ -11,7 +11,7 @@ import 'dotenv/config';
 import { computeHotScore } from '../../lib/hotness.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
-import { snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen } from './snapshot-seen.mjs';
+import { snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, offerReappeared } from './snapshot-seen.mjs';
 
 // Chain slug → Store.name (must match what's already in the DB).
 export const SM_MAPPING = {
@@ -328,10 +328,12 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
   let snapshotWritten = false;
   let seen = null; // present and price unchanged: the caller bumps lastSeenAt in one batch
   const priceMoved = !existing || existing.discountedPrice !== item.price;
+  // Back after it had ended: a new offer period, recorded as its own snapshot.
+  const reappeared = offerReappeared(existing);
   // A points offer is at the REGULAR price: recording it as a promo price would
   // put a fake offer dot in the price history (the catalogue records the
   // regular price as kind 'normal').
-  if (productId && priceMoved && data.offerType !== 'points') {
+  if (productId && (priceMoved || reappeared) && data.offerType !== 'points') {
     // Per-SKU (SRV-02): with an itemcode the comparison is against THIS SKU's
     // own latest snapshot; without one, today's product-wide rule.
     let last = await prisma.priceSnapshot.findFirst({
@@ -346,7 +348,7 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
         orderBy: { recordedAt: 'desc' },
       });
     }
-    if (!last || last.price !== item.price) {
+    if (!last || last.price !== item.price || reappeared) {
       // This path only runs for OFFER rows, so the snapshot is a promo price:
       // strikethrough when a reference price was published, else mono. The
       // 'normal' kind comes from the separate full-catalog pass (Phase 9 §2).
