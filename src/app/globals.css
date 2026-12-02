@@ -2219,6 +2219,8 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
 }
 .od-price { font-size: 34px; font-weight: 900; letter-spacing: -0.03em; color: var(--price); line-height: 1; }
 .od-price-old { font-size: 17px; color: var(--price-old); text-decoration: line-through; font-weight: 600; }
+/* Item page (not on offer): which store the «Από» price is at. */
+.od-price-store { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 5px; }
 
 /* Multipack note under the price — "η τιμή αφορά 12 τεμάχια" */
 .od-pack {

@@ -6,6 +6,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { expandSearch, scoreSearchResult, searchIntentDepartment } from '@/lib/search-rank';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 
 // Browse the FULL catalog (every Product we hold), not just offers. Current
 // offers rank first; non-offer products remain available for deeper browsing /
@@ -56,6 +57,10 @@ export type CatalogProduct = {
   // date carries the honesty; comparison rows (shelf-comparison.ts) are the
   // strict-freshness surface.
   shelf: null | { price: number; recordedAt: string; supermarket: string };
+  // The store item the tile stands for (owner 2026-12-02: every catalogue item
+  // opens a page with its prices at each store and «Ειδοποίησέ με», on offer or
+  // not) → /item/<chain>/<code>. null only for a product with no store item.
+  item: null | { chain: string; code: string };
 };
 
 function compactWhere(parts: any[]) {
@@ -72,7 +77,34 @@ function mapRows(rows: any[]): CatalogProduct[] {
     supermarket: p.supermarket,
     offer: p.discounts[0] ?? null,
     shelf: null,
+    item: null,
   }));
+}
+
+// The store item each tile opens: the mapping at the chain whose price the
+// tile shows (offer, else shelf), else the product's first-seen chain, else any
+// live store. One query per page.
+async function attachItems(products: CatalogProduct[]): Promise<CatalogProduct[]> {
+  const ids = products.map((p) => p.id);
+  if (ids.length === 0) return products;
+  const maps = await prisma.chainProductMapping.findMany({
+    where: { productId: { in: ids }, supermarket: { notIn: [...RETIRED_SUPERMARKET_IDS] } },
+    select: { productId: true, supermarket: true, chainItemcode: true },
+  });
+  const byProduct = new Map<string, { supermarket: string; chainItemcode: string }[]>();
+  for (const m of maps) {
+    const list = byProduct.get(m.productId) ?? [];
+    list.push(m);
+    byProduct.set(m.productId, list);
+  }
+  for (const p of products) {
+    const list = byProduct.get(p.id);
+    if (!list || list.length === 0) continue;
+    const want = p.offer?.supermarket ?? p.shelf?.supermarket ?? p.supermarket;
+    const pick = list.find((m) => m.supermarket === want) ?? list[0];
+    p.item = { chain: pick.supermarket, code: pick.chainItemcode };
+  }
+  return products;
 }
 
 // Fill `shelf` for the page's offer-less products: latest normal-shelf
@@ -236,7 +268,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           });
 
         const page = scored.slice(offset, offset + limit).map((x) => x.p);
-        return { products: await attachShelfPrices(mapRows(page)), total: scored.length };
+        return { products: await attachItems(await attachShelfPrices(mapRows(page))), total: scored.length };
       }
 
       const baseWhere = compactWhere(baseParts);
@@ -251,7 +283,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           }),
           prisma.product.count({ where: baseWhere }),
         ]);
-        return { products: await attachShelfPrices(mapRows(rows)), total };
+        return { products: await attachItems(await attachShelfPrices(mapRows(rows))), total };
       }
 
       const withOfferWhere = compactWhere([...baseParts, { discounts: { some: currentOfferWhere } }]);
@@ -274,7 +306,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         rows.push(...offerRows.slice(offset, offset + limit));
       }
       // offers-mode rows all carry an offer; attachShelfPrices no-ops cheaply.
-      return { products: await attachShelfPrices(mapRows(rows)), total: offerTotal };
+      return { products: await attachItems(await attachShelfPrices(mapRows(rows))), total: offerTotal };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error fetching catalog products:', error);

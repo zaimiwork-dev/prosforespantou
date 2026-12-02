@@ -13,7 +13,9 @@ const parsePrice = (s) => {
   return Number.isFinite(n) && n > 0 && n < 10000 ? Math.round(n * 100) / 100 : null;
 };
 
-export function WatchByEmail({ offerId }) {
+// offerId on offer pages; chain + code on catalogue item pages (items that are
+// not on offer, owner 2026-12-02).
+export function WatchByEmail({ offerId, chain, code }) {
   const [open, setOpen] = useState(false);
   const [onOffer, setOnOffer] = useState(true);
   const [onDrop, setOnDrop] = useState(true);
@@ -52,7 +54,7 @@ export function WatchByEmail({ offerId }) {
     if (!onOffer && !onDrop && !useTarget) return setError('Διάλεξε τουλάχιστον ένα.');
     setBusy(true);
     setError(null);
-    const res = await watchProductByEmail({ email, offerId, onOffer, onDrop, targetPrice, website }).catch(() => null);
+    const res = await watchProductByEmail({ email, ...(offerId ? { offerId } : { chain, code }), onOffer, onDrop, targetPrice, website }).catch(() => null);
     setBusy(false);
     if (!res?.success) return setError(res?.error || 'Κάτι πήγε στραβά. Δοκίμασε ξανά.');
     setDone({ needsConfirm: res.needsConfirm });

@@ -129,6 +129,15 @@ export function ProductCard({ p, onSelect }) {
   );
 
   if (!offer) {
+    // Not on offer: its own page — prices at each store + «Ειδοποίησέ με»
+    // (owner 2026-12-02). Quiet tile only when the product has no store item.
+    if (p.item) {
+      return (
+        <Link href={`/item/${p.item.chain}/${encodeURIComponent(p.item.code)}`} className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
+          {body}
+        </Link>
+      );
+    }
     return <div className="card" aria-disabled="true">{body}</div>;
   }
 

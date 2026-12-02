@@ -8,8 +8,7 @@
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { loadItemPrices } from '@/lib/list-prices';
-import { getPriceTimeline } from '@/actions/get-price-timeline';
+import { loadItemView } from '@/lib/item-view';
 import { ok, fail, rateLimited, timed } from '@/lib/api/respond';
 
 const Params = z.object({ chain: z.string().regex(/^[a-z]{2,20}$/), code: z.string().min(1).max(64) });
@@ -21,28 +20,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ chain: string; 
   const { chain, code } = parsed.data;
   try {
     const t0 = performance.now();
-    const mapping = await prisma.chainProductMapping.findUnique({
-      where: { supermarket_chainItemcode: { supermarket: chain, chainItemcode: code } },
-      select: { productId: true, itemName: true, product: { select: { name: true, imageUrl: true, brand: true, unitInfo: true } } },
-    });
-    if (!mapping) return fail(404, 'item not found');
-    const [prices, timeline] = await Promise.all([
-      loadItemPrices(prisma as never, [{ chain, code }]),
-      getPriceTimeline(mapping.productId, { supermarket: chain, chainItemcode: code }),
-    ]);
-    const now = prices[`${chain}#${code}`];
+    const view = await loadItemView(prisma as never, chain, code);
+    if (!view) return fail(404, 'item not found');
     return timed(ok({
-      item: {
-        chain,
-        code,
-        name: now?.name ?? mapping.itemName ?? mapping.product.name,
-        imageUrl: mapping.product.imageUrl ?? null,
-        brand: mapping.product.brand ?? null,
-        unitInfo: mapping.product.unitInfo ?? null,
-      },
+      item: view.item,
       // Cheapest first; kind 'offer' rows carry the offer id to open.
-      prices: (now?.points ?? []).slice().sort((a, b) => a.price - b.price),
-      timeline,
+      prices: view.prices,
+      timeline: view.timeline,
     }), { db: performance.now() - t0 });
   } catch (error) {
     Sentry.captureException(error);

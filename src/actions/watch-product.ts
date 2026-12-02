@@ -14,9 +14,14 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { sendConfirmationEmail } from '@/lib/email';
 import { saveWatch } from '@/lib/product-watches';
 
+// Either an offer (offer pages) or a store item (chain + its code — catalogue
+// items that are not on offer, owner 2026-12-02). Plain optional fields: the
+// non-strict TS build cannot narrow a Zod union.
 const Input = z.object({
   email: z.string().email().max(254),
-  offerId: z.string().uuid(),
+  offerId: z.string().uuid().optional(),
+  chain: z.string().regex(/^[a-z]{2,20}$/).optional(),
+  code: z.string().min(1).max(64).optional(),
   onOffer: z.boolean(),
   onDrop: z.boolean(),
   targetPrice: z.number().positive().max(10000).nullable(),
@@ -35,8 +40,18 @@ export async function watchProductByEmail(input: unknown) {
     const d = parsed.data;
     if (d.website && d.website.trim()) return { success: true, needsConfirm: false };
     try {
-      const offer = await prisma.discount.findUnique({ where: { id: d.offerId }, select: { supermarket: true, chainItemcode: true } });
-      if (!offer?.chainItemcode) return { success: false, error: 'Δεν βρέθηκε το προϊόν.' };
+      let target: { chain: string; code: string } | null = null;
+      if (d.offerId) {
+        const offer = await prisma.discount.findUnique({ where: { id: d.offerId }, select: { supermarket: true, chainItemcode: true } });
+        if (offer?.chainItemcode && offer.supermarket) target = { chain: offer.supermarket, code: offer.chainItemcode };
+      } else if (d.chain && d.code) {
+        const item = await prisma.chainProductMapping.findUnique({
+          where: { supermarket_chainItemcode: { supermarket: d.chain, chainItemcode: d.code } },
+          select: { supermarket: true, chainItemcode: true },
+        });
+        if (item) target = { chain: item.supermarket, code: item.chainItemcode };
+      }
+      if (!target) return { success: false, error: 'Δεν βρέθηκε το προϊόν.' };
 
       const email = d.email.toLowerCase().trim();
       const existing = await prisma.subscriber.findUnique({ where: { email } });
@@ -48,8 +63,8 @@ export async function watchProductByEmail(input: unknown) {
       }
 
       const res = await saveWatch(prisma as never, { subscriberId: sub.id }, {
-        chain: offer.supermarket,
-        code: offer.chainItemcode,
+        chain: target.chain,
+        code: target.code,
         onOffer: d.onOffer,
         onDrop: d.onDrop,
         targetPrice: d.targetPrice ?? null,
