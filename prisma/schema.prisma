@@ -231,6 +231,10 @@ model Subscriber {
   preferredStores String[]  @map("preferred_stores") // supermarket slugs
   createdAt       DateTime  @default(now()) @map("created_at")
   unsubscribedAt  DateTime? @map("unsubscribed_at")
+  // Daily offers email (lib/newsletter, owner 2026-12-02). Separate from the
+  // «Ειδοποίησέ με» product alerts: someone who only watches products does not
+  // get the newsletter, and leaving the newsletter keeps their alerts.
+  newsletter      Boolean   @default(false)
   alerts          Alert[]
   watches         ProductWatch[]
 

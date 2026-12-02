@@ -13,7 +13,7 @@ export function Footer() {
     setStatus('sending');
     const res = await subscribe({ email, source: 'homepage_footer', website });
     if (res.success) {
-      setStatus('success');
+      setStatus(res.alreadyConfirmed ? 'already' : 'success');
       setEmail('');
     } else if (res.rateLimited) {
       setStatus('rate_limited');
@@ -27,7 +27,7 @@ export function Footer() {
       <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
         <h3 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 900 }}>Μην χάνεις καμία προσφορά</h3>
         <p style={{ color: '#666', marginBottom: 24, fontSize: 14, maxWidth: 400 }}>
-          Θα σου στέλνουμε τις κορυφαίες προσφορές της εβδομάδας. Άκυρο οποτεδήποτε.
+          Κάθε πρωί, οι καλύτερες προσφορές της ημέρας στο email σου. Διακοπή οποτεδήποτε.
         </p>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 10, width: '100%', maxWidth: 400 }}>
@@ -67,7 +67,12 @@ export function Footer() {
 
         {status === 'success' && (
           <p style={{ color: '#2d6a4f', fontSize: 12, marginTop: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Icon.Check size={14} /> Είσαι στη λίστα! Θα σε ειδοποιήσουμε όταν ξεκινήσει το newsletter.
+            <Icon.Check size={14} /> Σου στείλαμε email. Πάτησε τον σύνδεσμο μέσα για να ξεκινήσει.
+          </p>
+        )}
+        {status === 'already' && (
+          <p style={{ color: '#2d6a4f', fontSize: 12, marginTop: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Icon.Check size={14} /> Είσαι ήδη στη λίστα.
           </p>
         )}
         {status === 'rate_limited' && <p style={{ color: '#e63946', fontSize: 12, marginTop: 12, fontWeight: 700 }}>Πολλές προσπάθειες. Δοκίμασε σε λίγο.</p>}

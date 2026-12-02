@@ -35,8 +35,14 @@ export async function subscribe(input: unknown) {
       const email = parsed.data.email.toLowerCase().trim();
       const existing = await prisma.subscriber.findUnique({ where: { email } });
 
+      // This form is the daily offers email (lib/newsletter). A confirmed
+      // address that is not on it yet (it only watches products, or left the
+      // daily email) gets a confirmation link that adds it — never added
+      // straight away, or anyone could sign someone else's address up.
       if (existing && existing.confirmedAt && !existing.unsubscribedAt) {
-        return { success: true, alreadyConfirmed: true };
+        if (existing.newsletter) return { success: true, alreadyConfirmed: true };
+        const r = await sendConfirmationEmail(existing.email, existing.confirmToken, existing.unsubToken, { newsletter: true });
+        return { success: true, emailSent: r.ok };
       }
 
       const sub = await prisma.subscriber.upsert({
@@ -45,11 +51,13 @@ export async function subscribe(input: unknown) {
           source: parsed.data.source,
           preferredStores: parsed.data.preferredStores ?? [],
           unsubscribedAt: null,
+          newsletter: true,
         },
         create: {
           email,
           source: parsed.data.source,
           preferredStores: parsed.data.preferredStores ?? [],
+          newsletter: true,
         },
       });
 
@@ -67,10 +75,13 @@ export async function subscribe(input: unknown) {
 export async function confirmSubscription(formData: FormData) {
   const token = String(formData.get('token') ?? '');
   if (!token) redirect('/subscribe/confirm');
+  // list=newsletter: the link from subscribe() for an address that was
+  // already confirmed — this click is its yes to the daily email.
+  const newsletter = formData.get('list') === 'newsletter';
   try {
     await prisma.subscriber.update({
       where: { confirmToken: token },
-      data: { confirmedAt: new Date(), unsubscribedAt: null },
+      data: { confirmedAt: new Date(), unsubscribedAt: null, ...(newsletter ? { newsletter: true } : {}) },
     });
   } catch (error) {
     Sentry.captureException(error);
@@ -92,4 +103,18 @@ export async function unsubscribe(formData: FormData) {
     redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}`);
   }
   redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}&done=1`);
+}
+
+// «Δεν θέλω άλλο αυτό το email» in the daily email: leaves the newsletter
+// only; «Ειδοποίησέ με» product alerts keep coming.
+export async function leaveNewsletter(formData: FormData) {
+  const token = String(formData.get('token') ?? '');
+  if (!token) redirect('/subscribe/unsubscribe');
+  try {
+    await prisma.subscriber.update({ where: { unsubToken: token }, data: { newsletter: false } });
+  } catch (error) {
+    Sentry.captureException(error);
+    redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}&list=newsletter`);
+  }
+  redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}&list=newsletter&done=1`);
 }

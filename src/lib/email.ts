@@ -67,11 +67,13 @@ async function send({ to, subject, html, text }: SendArgs): Promise<{ ok: boolea
 }
 
 // Shared HTML chrome — light header, light footer, light branding.
-function wrap(bodyHtml: string, footerHtml: string): string {
+// `preheader` is the grey line inboxes show after the subject; hidden in the body.
+function wrap(bodyHtml: string, footerHtml: string, preheader?: string): string {
   return `<!doctype html>
 <html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Prosfores Pantou</title></head>
+<title>Προσφορές Παντού</title></head>
 <body style="margin:0;padding:0;background:#f3f5f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1c1e24">
+  ${preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(preheader)}</div>` : ''}
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f3f5f8">
     <tr><td align="center" style="padding:24px 12px">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:560px;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.04)">
@@ -92,8 +94,10 @@ function wrap(bodyHtml: string, footerHtml: string): string {
 
 // ── Templates ────────────────────────────────────────────────────────────────
 
-export async function sendConfirmationEmail(to: string, confirmToken: string, unsubToken: string) {
-  const confirmUrl = `${BASE_URL}/subscribe/confirm?token=${encodeURIComponent(confirmToken)}`;
+// `newsletter`: the address is already confirmed (it watches products) and now
+// asks for the daily offers email — the link adds it to that list.
+export async function sendConfirmationEmail(to: string, confirmToken: string, unsubToken: string, opts: { newsletter?: boolean } = {}) {
+  const confirmUrl = `${BASE_URL}/subscribe/confirm?token=${encodeURIComponent(confirmToken)}${opts.newsletter ? '&list=newsletter' : ''}`;
   const unsubUrl = `${BASE_URL}/subscribe/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
 
   const text = `Καλώς ήρθες στο Prosfores Pantou!
@@ -211,6 +215,76 @@ ${m.body}
   const footer = `Έλαβες αυτή την ειδοποίηση γιατί πάτησες «Ειδοποίησέ με» σε αυτό το προϊόν.<br>
     <a href="${BASE_URL}/alerts?token=${encodeURIComponent(m.unsubToken)}" style="color:#6c757d">Διαχείριση ειδοποιήσεων</a>`;
   return await send({ to: m.email, subject: m.title, html: wrap(html, footer), text });
+}
+
+// ── Daily offers email (lib/newsletter) ─────────────────────────────────────
+
+export type NewsletterContent = { subject: string; preheader: string; html: string; text: string };
+
+// Leaving the daily email is its own link: it keeps the person's product
+// alerts (Subscriber.newsletter, not unsubscribedAt). The same URL answers the
+// inbox's one-click «Unsubscribe» button (RFC 8058, app/api/unsubscribe).
+export const newsletterUnsubUrl = (unsubToken: string) =>
+  `${BASE_URL}/subscribe/unsubscribe?token=${encodeURIComponent(unsubToken)}&list=newsletter`;
+const oneClickUrl = (unsubToken: string) =>
+  `${BASE_URL}/api/unsubscribe?token=${encodeURIComponent(unsubToken)}&list=newsletter`;
+
+export function newsletterEmail(c: NewsletterContent, unsubToken: string) {
+  const unsubUrl = newsletterUnsubUrl(unsubToken);
+  const footer = `Λαμβάνεις αυτό το email γιατί γράφτηκες στις ημερήσιες προσφορές του prosforespantou.gr.<br>
+    <a href="${unsubUrl}" style="color:#6c757d">Δεν θέλω άλλο αυτό το email</a>`;
+  return {
+    subject: c.subject,
+    html: wrap(c.html, footer, c.preheader),
+    text: `${c.text}\n\nΓια να μη λαμβάνεις άλλο αυτό το email: ${unsubUrl}`,
+    headers: {
+      'List-Unsubscribe': `<${oneClickUrl(unsubToken)}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  };
+}
+
+// Resend's batch endpoint: up to 100 emails a call. `idempotencyKey` (per day
+// and chunk) makes a repeated cron call a no-op at Resend for 24 h.
+export async function sendNewsletter(
+  recipients: { email: string; unsubToken: string }[],
+  c: NewsletterContent,
+  idempotencyKey: string,
+): Promise<{ sent: number; failed: number; errors: string[] }> {
+  const r = client();
+  if (!r) {
+    console.log(`[EMAIL fallback — RESEND_API_KEY not set] newsletter to ${recipients.length}: ${c.subject}`);
+    return { sent: 0, failed: recipients.length, errors: ['no-api-key'] };
+  }
+  let sent = 0;
+  let failed = 0;
+  const errors: string[] = [];
+  for (let i = 0; i < recipients.length; i += 100) {
+    const chunk = recipients.slice(i, i + 100);
+    try {
+      const res = await r.batch.send(
+        chunk.map((p) => ({
+          from: FROM,
+          to: p.email,
+          ...newsletterEmail(c, p.unsubToken),
+          ...(REPLY_TO ? { replyTo: REPLY_TO } : {}),
+        })),
+        { idempotencyKey: `${idempotencyKey}-${i / 100}` },
+      );
+      if (res.error) {
+        failed += chunk.length;
+        errors.push(res.error.message);
+        Sentry.captureMessage(`Resend newsletter batch error: ${res.error.message}`, 'error');
+      } else {
+        sent += res.data?.data?.length ?? chunk.length;
+      }
+    } catch (error: any) {
+      failed += chunk.length;
+      errors.push(error?.message || 'unknown');
+      Sentry.captureException(error);
+    }
+  }
+  return { sent, failed, errors };
 }
 
 function escapeHtml(s: string): string {
