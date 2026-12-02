@@ -3,7 +3,8 @@
 // an offer that has ended stays visible, greyed and marked «Έληξε», because a
 // list silently losing items is worse than one that says so.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,10 +14,12 @@ import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
 import { removeFavourite, useFavourites } from '@/lib/favourites';
 import {
+  addNote,
   buildShareText,
   changeQuantity,
   groupByChain,
   isExpired,
+  isNote,
   removeChecked,
   removeFromList,
   toggleChecked,
@@ -84,19 +87,24 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
   const [confirming, setConfirming] = useState(false);
-  const [shareFailed, setShareFailed] = useState(false);
-  const { groups, total } = useMemo(() => groupByChain(items), [items]);
-  const prices = useListPrices(items);
+  // null = nothing to say; 'copied' = the share sheet failed and the text was
+  // copied instead; 'failed' = neither worked.
+  const [shareNote, setShareNote] = useState<null | 'copied' | 'failed'>(null);
+  // Written lines («ψωμί») have no store and no price: never priced, compared or totalled.
+  const offers = useMemo(() => items.filter((i) => !isNote(i)), [items]);
+  const notes = useMemo(() => items.filter(isNote), [items]);
+  const { groups, total } = useMemo(() => groupByChain(offers), [offers]);
+  const prices = useListPrices(offers);
   // «Πιο φθηνά στο …» per item: the same prices as the store card above.
   const alternatives = useMemo(() => {
     const out: Record<string, CheaperElsewhere> = {};
-    for (const i of items) {
+    for (const i of offers) {
       const alt = cheaperElsewhere({ id: i.id, chain: i.chain, price: i.price, quantity: i.quantity }, prices[i.id]);
       if (alt) out[i.id] = alt;
     }
     return out;
-  }, [items, prices]);
-  const savings = items.reduce((s, i) => s + (alternatives[i.id]?.savings ?? 0) * i.quantity, 0);
+  }, [offers, prices]);
+  const savings = offers.reduce((s, i) => s + (alternatives[i.id]?.savings ?? 0) * i.quantity, 0);
   const checkedCount = items.filter((i) => i.checked).length;
   const chainOf = (id: string | null) => chains.find((c) => c.id === id);
 
@@ -109,25 +117,33 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
 
   if (items.length === 0) {
     return (
-      <View style={styles.center}>
+      <ScrollView contentContainerStyle={styles.emptyContent} keyboardShouldPersistTaps="handled">
         <Text style={styles.emptyTitle}>Η λίστα σου είναι άδεια</Text>
-        <Text style={styles.emptyText}>Πρόσθεσε προσφορές για να δεις πόσο θα κοστίσουν τα ψώνια σου και σε ποιο κατάστημα.</Text>
+        <Text style={styles.emptyText}>Γράψε τι θέλεις να πάρεις, ή πρόσθεσε προσφορές για να δεις πόσο θα κοστίσουν τα ψώνια σου και σε ποιο κατάστημα.</Text>
+        <NoteInput />
         <Pressable style={styles.primary} onPress={() => router.navigate('/deals')} accessibilityRole="button">
           <Text style={styles.primaryText}>Δες προσφορές</Text>
         </Pressable>
-      </View>
+      </ScrollView>
     );
   }
 
   const share = async () => {
     const message = buildShareText(items, (id) => chainOf(id)?.name ?? 'Κατάστημα');
     if (!message) return;
-    setShareFailed(false);
+    setShareNote(null);
     try {
       // Text only, no url: most share targets keep the url and drop the text.
       await Share.share({ title: 'Η λίστα με τις προσφορές μου', message });
     } catch {
-      setShareFailed(true);
+      // No share sheet (some browsers, some phones): copy it instead, so it
+      // can be pasted into a message (persona test 2026-12-02).
+      try {
+        await Clipboard.setStringAsync(message);
+        setShareNote('copied');
+      } catch {
+        setShareNote('failed');
+      }
     }
   };
 
@@ -142,8 +158,9 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
 
   return (
     <View style={styles.flex}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <ListBasketCard items={items} prices={prices} />
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <NoteInput />
+        {offers.length > 0 ? <ListBasketCard items={offers} prices={prices} /> : null}
         {groups.length > 1 ? (
           <Text style={styles.multi}>
             Σε {groups.length} καταστήματα · υποσύνολο ανά κατάστημα
@@ -168,19 +185,34 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             </View>
           );
         })}
+        {notes.length > 0 ? (
+          <View style={styles.group}>
+            <View style={styles.groupHead}>
+              <Text style={[styles.groupName, { color: C.ink }]}>Χωρίς τιμή</Text>
+            </View>
+            <View style={[styles.groupCard, { borderTopColor: C.line }]}>
+              {notes.map((item, i) => (
+                <NoteRow key={item.id} item={item} first={i === 0} />
+              ))}
+            </View>
+          </View>
+        ) : null}
       </ScrollView>
 
       <View style={styles.footer}>
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Συνολικό κόστος</Text>
-          <Text style={styles.totalValue}>{formatPrice(total)}</Text>
-        </View>
+        {offers.length > 0 ? (
+          <View style={styles.totalRow}>
+            <Text style={styles.totalLabel}>Συνολικό κόστος</Text>
+            <Text style={styles.totalValue}>{formatPrice(total)}</Text>
+          </View>
+        ) : null}
         {savings >= 0.095 ? (
           <Text style={styles.footSavings}>
             Με αλλαγή καταστημάτων η λίστα γίνεται έως {formatPrice(savings)} φθηνότερη
           </Text>
         ) : null}
-        {shareFailed ? <Text style={styles.footNote}>Δεν άνοιξε η κοινοποίηση. Δοκίμασε ξανά.</Text> : null}
+        {shareNote === 'copied' ? <Text style={styles.footNote}>Η λίστα αντιγράφηκε. Επικόλλησέ την σε ένα μήνυμα.</Text> : null}
+        {shareNote === 'failed' ? <Text style={styles.footNote}>Δεν άνοιξε η κοινοποίηση. Δοκίμασε ξανά.</Text> : null}
         <View style={styles.footActions}>
           <Pressable style={[styles.footBtn, styles.footBtnPrimary]} onPress={share} accessibilityRole="button">
             <Text style={styles.footBtnPrimaryText}>Κοινοποίηση</Text>
@@ -196,6 +228,79 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
               </Text>
             </Pressable>
           ) : null}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+// «Γράψε κάτι, π.χ. ψωμί» — a line without a store or price.
+function NoteInput() {
+  const T = useType();
+  const C = T.c;
+  const styles = useMemo(() => makeStyles(T), [T]);
+  const [text, setText] = useState('');
+  const add = () => {
+    if (!text.trim()) return;
+    void addNote(text);
+    setText('');
+  };
+  return (
+    <View style={styles.noteInputRow}>
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        onSubmitEditing={add}
+        placeholder="Γράψε κάτι, π.χ. ψωμί"
+        placeholderTextColor={C.ink3Text}
+        returnKeyType="done"
+        blurOnSubmit={false}
+        style={styles.noteInput}
+        accessibilityLabel="Γράψε κάτι για τη λίστα"
+      />
+      <Pressable onPress={add} style={styles.noteAdd} accessibilityRole="button" accessibilityLabel="Προσθήκη στη λίστα">
+        <Text style={styles.noteAddText}>Προσθήκη</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
+  const T = useType();
+  const styles = useMemo(() => makeStyles(T), [T]);
+  return (
+    <View style={[styles.item, first && styles.itemFirst]}>
+      <Pressable
+        onPress={() => toggleChecked(item.id)}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: item.checked }}
+        accessibilityLabel={`Βάλε τικ: ${item.name}`}
+        style={styles.tapBox}>
+        <View style={[styles.box, item.checked && styles.boxOn]}>
+          {item.checked ? (
+            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+              <Path d="M5 12.5l4.5 4.5L19 7.5" />
+            </Svg>
+          ) : null}
+        </View>
+      </Pressable>
+      <View style={styles.itemBody}>
+        <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={3}>{item.name}</Text>
+        <View style={styles.priceRow}>
+          <Pressable
+            onPress={() => router.navigate({ pathname: '/search', params: { q: item.name, t: String(Date.now()) } })}
+            accessibilityRole="link"
+            accessibilityLabel={`Δες προσφορές για «${item.name}»`}
+            style={styles.remove}>
+            <Text style={styles.noteSearch}>Δες προσφορές</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => removeFromList(item.id)}
+            accessibilityRole="button"
+            accessibilityLabel={`Αφαίρεση: ${item.name}`}
+            style={styles.remove}>
+            <Text style={styles.removeText}>Αφαίρεση</Text>
+          </Pressable>
         </View>
       </View>
     </View>
@@ -342,6 +447,15 @@ function FavouritesView() {
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
+    emptyContent: { flexGrow: 1, justifyContent: 'center', padding: Space[6], gap: Space[3] },
+    noteInputRow: { flexDirection: 'row', gap: Space[2], marginBottom: Space[4] },
+    noteInput: {
+      flex: 1, minWidth: 0, minHeight: 52, paddingHorizontal: Space[3], ...T.text.body, color: C.ink,
+      borderWidth: 2, borderColor: C.line2, borderRadius: Radius.md, backgroundColor: C.surface,
+    },
+    noteAdd: { minHeight: 52, paddingHorizontal: Space[4], justifyContent: 'center', borderRadius: Radius.md, backgroundColor: C.brand },
+    noteAddText: { ...T.text.button, color: '#fff' },
+    noteSearch: { ...T.text.bodyStrong, color: C.brandText },
     screen: { flex: 1, backgroundColor: C.bg },
     flex: { flex: 1 },
     h1: { ...T.text.hero, color: C.ink, paddingHorizontal: Space[4], paddingTop: Space[4], marginBottom: Space[3] },

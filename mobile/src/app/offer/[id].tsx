@@ -18,6 +18,7 @@ import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
 import { WatchButton } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
+import { ShareOfferButton } from '@/components/share-offer';
 import { recordView } from '@/lib/recently-viewed';
 import { noteInterest } from '@/lib/interest';
 import { tap } from '@/lib/haptics';
@@ -86,7 +87,20 @@ export default function OfferScreen() {
 
   return (
     <>
-      <Stack.Screen options={headerOptions} />
+      <Stack.Screen
+        options={{
+          ...headerOptions,
+          headerRight: () => (
+            <ShareOfferButton
+              id={data.offer.id}
+              name={data.offer.title || data.offer.name}
+              price={data.offer.price}
+              chain={data.offer.chain}
+              chainName={chainName}
+            />
+          ),
+        }}
+      />
       <OfferContent data={data} banner={stale ? <StaleBanner updatedAt={updatedAt} onRetry={refresh} /> : null} />
     </>
   );

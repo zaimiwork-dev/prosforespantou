@@ -60,3 +60,18 @@ describe('buildShareText', () => {
     expect(buildShareText([item({ validUntil: '2000-01-01T00:00:00Z' })], () => 'x')).toBe('');
   });
 });
+
+describe('written lines («ψωμί», persona test 2026-12-02)', () => {
+  const note = item({ id: 'note:1', name: 'ψωμί', chain: null, price: 0, note: true });
+  it('are never grouped or totalled', () => {
+    const { groups, total } = groupByChain([item({ id: 'a', price: 2, quantity: 2 }), note]);
+    expect(groups).toHaveLength(1);
+    expect(total).toBe(4);
+  });
+  it('travel in the shared text, without a price', () => {
+    const text = buildShareText([item({ id: 'a', price: 2 }), note], () => 'ΑΒ');
+    expect(text).toContain('Ακόμα:\n• ψωμί');
+    expect(buildShareText([note], () => 'ΑΒ')).toContain('• ψωμί');
+    expect(buildShareText([note], () => 'ΑΒ')).not.toContain('Σύνολο');
+  });
+});

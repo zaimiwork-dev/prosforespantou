@@ -28,7 +28,12 @@ export type ListItem = {
   datesFromSource: boolean;
   quantity: number;
   checked: boolean;
+  // A line the shopper wrote («ψωμί»), not an offer: no store, no price
+  // (persona test 2026-12-02 — «πού γράφω ψωμί;»). Never counted or compared.
+  note?: boolean;
 };
+
+export const isNote = (i: Pick<ListItem, 'note'>) => i.note === true;
 
 // Small persisted store shared by list, favourites and recent searches
 // (the three files are the only users, so it is exported from here).
@@ -84,7 +89,33 @@ const store = createPersistedStore<ListItem[]>(KEY, EMPTY, sanitize);
 // One statistic per offer that really left the list (the website counts the
 // same way); emitted after the write, from what the updater actually removed.
 const trackRemoved = (gone: ListItem[]) =>
-  gone.forEach((i) => track('list_remove', { discountId: i.id, supermarket: i.chain ?? undefined }));
+  gone.filter((i) => !isNote(i)).forEach((i) => track('list_remove', { discountId: i.id, supermarket: i.chain ?? undefined }));
+
+// «ψωμί»: a written line. The same words twice stay one line.
+export function addNote(text: string) {
+  const name = text.replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!name) return Promise.resolve();
+  const key = name.toLocaleLowerCase('el');
+  return store.update((items) => {
+    if (items.some((i) => isNote(i) && i.name.toLocaleLowerCase('el') === key)) return items;
+    return [
+      ...items,
+      {
+        id: `note:${Date.now().toString(36)}`,
+        productId: null,
+        name,
+        chain: null,
+        price: 0,
+        imageUrl: null,
+        validUntil: '9999-12-31T00:00:00.000Z',
+        datesFromSource: false,
+        quantity: 1,
+        checked: false,
+        note: true,
+      },
+    ];
+  });
+}
 
 export function addToList(offer: Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'>, quantity = 1) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
@@ -157,6 +188,7 @@ export type ChainGroup = { chain: string | null; items: ListItem[]; subtotal: nu
 export function groupByChain(items: ListItem[], now = Date.now()): { groups: ChainGroup[]; total: number } {
   const map = new Map<string | null, ChainGroup>();
   for (const item of items) {
+    if (isNote(item)) continue;
     let g = map.get(item.chain);
     if (!g) {
       g = { chain: item.chain, items: [], subtotal: 0 };
@@ -172,8 +204,12 @@ export function groupByChain(items: ListItem[], now = Date.now()): { groups: Cha
 // Same wording and layout as getShareText() on the website, prices in the
 // Greek format both now use («3,00 €»; this used to print «3.00€»).
 export function buildShareText(items: ListItem[], shortOf: (chain: string | null) => string): string {
-  const live = items.filter((i) => !isExpired(i));
-  if (live.length === 0) return '';
+  const live = items.filter((i) => !isNote(i) && !isExpired(i));
+  const notes = items.filter(isNote);
+  if (live.length === 0 && notes.length === 0) return '';
+  if (live.length === 0) {
+    return `ΠΡΟΣΦΟΡΕΣ ΠΑΝΤΟΥ — Η λίστα μου\n\n${notes.map((i) => `• ${i.name}`).join('\n')}\n\nΔες περισσότερα στο: ${SITE_ORIGIN}`;
+  }
   const total = live.reduce((s, i) => s + i.price * i.quantity, 0);
   const lines = live
     .map((i) => `• ${i.quantity}x ${i.name} (${shortOf(i.chain)}) - ${formatPrice(i.price * i.quantity)}`)
@@ -182,7 +218,7 @@ export function buildShareText(items: ListItem[], shortOf: (chain: string | null
 
 ${lines}
 
-Σύνολο: ${formatPrice(total)}
+Σύνολο: ${formatPrice(total)}${notes.length > 0 ? `\n\nΑκόμα:\n${notes.map((i) => `• ${i.name}`).join('\n')}` : ''}
 
 Δες περισσότερα στο: ${SITE_ORIGIN}`;
 }

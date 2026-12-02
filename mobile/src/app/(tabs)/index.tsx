@@ -76,7 +76,9 @@ export default function HomeScreen() {
   }, [data, meta]);
 
   const cardWidth = railCardWidth(width);
-  const listCount = items.reduce((n, i) => n + i.quantity, 0);
+  // Lines in the list, as the Λίστα tab badge counts them (a tester saw 4 here
+  // and 1 on the tab for one item ×4, 2026-12-02).
+  const listCount = items.length;
 
   const renderItem = useCallback(
     ({ item }: { item: Row }) => {
