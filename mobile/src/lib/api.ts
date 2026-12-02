@@ -4,9 +4,10 @@
 import type { DealCard } from '@shared/api/deal-card';
 import type { PriceTimeline } from '@shared/price-timeline';
 import type { ItemPrices } from '@shared/list-basket';
-import type { WatchView } from '@shared/watch-alerts';
+import type { PricePoint, WatchView } from '@shared/watch-alerts';
+import type { ProductRow } from '@shared/api/product-row';
 
-export type { DealCard, PriceTimeline, WatchView };
+export type { DealCard, PriceTimeline, PricePoint, ProductRow, WatchView };
 
 // EXPO_PUBLIC_API_URL points a dev build at a preview deployment or a local
 // server (e.g. http://192.168.1.20:3000); production builds use the live site.
@@ -109,6 +110,18 @@ export type DealsResponse = { deals: DealCard[]; total: number; nextOffset: numb
 
 export type SearchResponse = { query: string; deals: DealCard[] };
 
+// GET /api/v1/products — the whole catalogue, on offer or not (added 2026-12-02).
+export type ProductsResponse = { query: string; products: ProductRow[]; total: number; nextOffset: number | null };
+
+// GET /api/v1/items/:chain/:code — one store item, on offer or not: every
+// price we can prove today (cheapest first; 'offer' rows carry the offer id)
+// and its price history at its own store.
+export type ItemResponse = {
+  item: { chain: string; code: string; productId: string; name: string; imageUrl: string | null; brand: string | null; unitInfo: string | null };
+  prices: PricePoint[];
+  timeline: PriceTimeline | null;
+};
+
 // GET /api/v1/suggest — completions while typing (src/lib/suggest.ts on the server).
 export type SuggestResponse = {
   query: string;
@@ -187,6 +200,10 @@ export const api = {
     get<SearchResponse>(`/search${query({ q: text, chain })}`, signal),
   suggest: (text: string, signal?: AbortSignal) => get<SuggestResponse>(`/suggest${query({ q: text })}`, signal),
   offer: (id: string, signal?: AbortSignal) => get<OfferResponse>(`/offers/${encodeURIComponent(id)}`, signal),
+  products: (text: string, offset = 0, signal?: AbortSignal) =>
+    get<ProductsResponse>(`/products${query({ q: text, offset: offset || undefined })}`, signal),
+  item: (chain: string, code: string, signal?: AbortSignal) =>
+    get<ItemResponse>(`/items/${encodeURIComponent(chain)}/${encodeURIComponent(code)}`, signal),
   // «Ειδοποίησέ με» (lib/alerts): the phone registers once, then keeps watches.
   registerDevice: (platform: 'android' | 'ios' | 'web') => send<{ deviceId: string }>('POST', '/devices', { platform }),
   setPushToken: (deviceId: string, pushToken: string | null) =>

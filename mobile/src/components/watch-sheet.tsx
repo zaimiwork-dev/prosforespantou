@@ -10,7 +10,9 @@ import { tap } from '@/lib/haptics';
 import { showToast } from '@/components/ui/toast';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
-type Props = { offerId: string; chain: string | null; itemCode: string | null; name: string };
+// offerId: on an offer's page. Without it (the item page, 2026-12-02) the watch
+// is saved by the store item itself — chain + itemCode.
+type Props = { offerId?: string; chain: string | null; itemCode: string | null; name: string };
 
 // «2,50» and «2.50» both mean 2,50 €.
 export const parsePrice = (s: string): number | null => {
@@ -51,6 +53,8 @@ export function WatchButton({ offerId, chain, itemCode, name }: Props) {
       {open ? (
         <WatchSheet
           offerId={offerId}
+          chain={chain}
+          itemCode={itemCode}
           name={name}
           watch={watch}
           onClose={() => setOpen(false)}
@@ -60,8 +64,10 @@ export function WatchButton({ offerId, chain, itemCode, name }: Props) {
   );
 }
 
-function WatchSheet({ offerId, name, watch, onClose }: {
-  offerId: string;
+function WatchSheet({ offerId, chain, itemCode, name, watch, onClose }: {
+  offerId?: string;
+  chain: string | null;
+  itemCode: string | null;
   name: string;
   watch: ReturnType<typeof findWatch>;
   onClose: () => void;
@@ -91,7 +97,8 @@ function WatchSheet({ offerId, name, watch, onClose }: {
     setBusy(true);
     setError(null);
     try {
-      await saveWatch({ offerId, onOffer, onDrop, targetPrice });
+      const target = offerId ? { offerId } : { chain: chain ?? undefined, code: itemCode ?? undefined };
+      await saveWatch({ ...target, onOffer, onDrop, targetPrice });
       const state = await enableNotifications();
       onClose();
       showToast({ message: RESULT[state], durationMs: 5000 });

@@ -57,6 +57,8 @@ export default function RootLayout() {
         <Stack.Protected guard={onboarded}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="offer/[id]" options={{ title: 'Προσφορά' }} />
+          <Stack.Screen name="item/[chain]/[code]" options={{ title: 'Προϊόν' }} />
+          <Stack.Screen name="products" options={{ title: 'Όλα τα προϊόντα' }} />
           <Stack.Screen name="settings" options={{ title: 'Ρυθμίσεις' }} />
         </Stack.Protected>
       </Stack>

@@ -9,6 +9,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { loadItemView } from '@/lib/item-view';
+import { resolveImage } from '@/lib/api/deal-card';
 import { ok, fail, rateLimited, timed } from '@/lib/api/respond';
 
 const Params = z.object({ chain: z.string().regex(/^[a-z]{2,20}$/), code: z.string().min(1).max(64) });
@@ -23,7 +24,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ chain: string; 
     const view = await loadItemView(prisma as never, chain, code);
     if (!view) return fail(404, 'item not found');
     return timed(ok({
-      item: view.item,
+      // Photo made absolute: the app has no origin to resolve a site path against.
+      item: { ...view.item, imageUrl: resolveImage({ imageUrl: view.item.imageUrl }) },
       // Cheapest first; kind 'offer' rows carry the offer id to open.
       prices: view.prices,
       timeline: view.timeline,

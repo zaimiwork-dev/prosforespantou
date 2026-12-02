@@ -250,6 +250,7 @@ export default function SearchScreen() {
           </Pressable>
         ) : null}
       </View>
+      {done ? <AllProductsLink query={searched} /> : null}
       {done && results.length > 0 ? (
         <View style={styles.resultsHead}>
           <Text style={styles.count} accessibilityLiveRegion="polite">
@@ -347,7 +348,7 @@ export default function SearchScreen() {
           ) : results.length === 0 ? (
             <View>
               <View style={styles.state}>
-                <Text style={styles.stateText}>Δεν βρήκαμε «{searched}». Δοκίμασε μια πιο γενική λέξη.</Text>
+                <Text style={styles.stateText}>Καμία προσφορά για «{searched}» αυτή τη στιγμή. Δες παραπάνω όλα τα προϊόντα, και όσα δεν είναι σε προσφορά.</Text>
               </View>
               <AisleGrid categories={meta?.categories} onPick={(c) => openAisle(c.id)} title="Ή ψάξε ανά διάδρομο" />
             </View>
@@ -367,8 +368,45 @@ export default function SearchScreen() {
   );
 }
 
+// «Όλα τα προϊόντα»: the same words over the whole catalogue, on offer or not
+// (owner 2026-12-02) — prices at each store and «Ειδοποίησέ με» for items
+// that are not on offer today. Opens app/products.tsx.
+function AllProductsLink({ query }: { query: string }) {
+  const T = useType();
+  const styles = useMemo(() => makeStyles(T), [T]);
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/products', params: { q: query } })}
+      style={({ pressed }) => [styles.allLink, pressed && { opacity: 0.85 }]}
+      accessibilityRole="button"
+      accessibilityLabel={`Όλα τα προϊόντα για «${query}», και όσα δεν είναι σε προσφορά`}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.allTitle}>Όλα τα προϊόντα για «{query}»</Text>
+        <Text style={styles.allSub}>Και όσα δεν είναι σε προσφορά: τιμές σε κάθε κατάστημα, «Ειδοποίησέ με»</Text>
+      </View>
+      <Text style={styles.allChevron} accessible={false}>›</Text>
+    </Pressable>
+  );
+}
+
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
+    allLink: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Space[3],
+      minHeight: 64,
+      marginTop: Space[3],
+      paddingHorizontal: Space[4],
+      paddingVertical: Space[3],
+      borderRadius: Radius.md,
+      borderWidth: 2,
+      borderColor: C.brandText,
+      backgroundColor: C.surface,
+    },
+    allTitle: { ...T.text.bodyStrong, color: C.brandText },
+    allSub: { ...T.text.caption, color: C.ink2, marginTop: 2 },
+    allChevron: { ...T.text.h2, color: C.brandText },
     screen: { flex: 1, backgroundColor: C.bg },
     content: { padding: Space[4], paddingBottom: Space[7] },
     h1: { ...T.text.hero, color: C.ink, marginBottom: Space[3] },

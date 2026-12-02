@@ -116,17 +116,20 @@ async function attachShelfPrices(products: CatalogProduct[]): Promise<CatalogPro
   if (ids.length === 0) return products;
 
   const snapshots = await prisma.priceSnapshot.findMany({
-    where: { productId: { in: ids }, kind: 'normal' },
+    // Retired stores (Κρητικός) keep their old rows; their prices are not today's.
+    where: { productId: { in: ids }, kind: 'normal', supermarket: { notIn: [...RETIRED_SUPERMARKET_IDS] } },
     orderBy: { recordedAt: 'desc' },
     distinct: ['productId', 'supermarket'],
-    select: { productId: true, supermarket: true, price: true, recordedAt: true },
+    select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true },
   });
 
   const byProduct = new Map<string, { price: number; recordedAt: Date; supermarket: string }[]>();
   for (const s of snapshots) {
     if (!s.supermarket || !Number.isFinite(s.price) || s.price <= 0) continue;
     const list = byProduct.get(s.productId) ?? [];
-    list.push({ price: s.price, recordedAt: s.recordedAt, supermarket: s.supermarket });
+    // A snapshot is written when the price CHANGES; the daily catalogue run
+    // only moves lastSeenAt. The date to print is the last time we saw it.
+    list.push({ price: s.price, recordedAt: s.lastSeenAt ?? s.recordedAt, supermarket: s.supermarket });
     byProduct.set(s.productId, list);
   }
 

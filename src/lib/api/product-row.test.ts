@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { toProductRow } from './product-row';
+
+const base = {
+  id: 'p1', name: 'Nescafe Classic 200g', brand: 'Nescafe', unitInfo: '-', imageUrl: '/wolt_images/a.jpg',
+  offer: null, shelf: null, item: { chain: 'masoutis', code: '0018283' },
+};
+
+describe('toProductRow', () => {
+  it('skips a product with no store item — nothing to open', () => {
+    expect(toProductRow({ ...base, item: null })).toBeNull();
+  });
+
+  it('shows the last regular price with its date when not on offer', () => {
+    const r = toProductRow({ ...base, shelf: { price: 8.49, recordedAt: '2026-12-01T03:00:00.000Z', supermarket: 'ab' } })!;
+    expect(r.price).toEqual({ value: 8.49, chain: 'ab', kind: 'shelf', offerId: null, originalPrice: null, recordedAt: '2026-12-01T03:00:00.000Z' });
+    expect(r.imageUrl).toBe('https://prosforespantou.gr/wolt_images/a.jpg');
+    expect(r.unitInfo).toBeNull();
+  });
+
+  it('shows the offer, its name and photo, and only a real was-price', () => {
+    const offer = { id: 'o1', supermarket: 'marketin', discountedPrice: 7.99, originalPrice: 7.99, productName: 'NESCAFE Classic 200γρ', imageUrl: 'https://cdn/x.jpg', offerType: 'mono' };
+    const r = toProductRow({ ...base, offer, shelf: { price: 9, recordedAt: 'x', supermarket: 'ab' } })!;
+    expect(r.name).toBe('NESCAFE Classic 200γρ');
+    expect(r.imageUrl).toBe('https://cdn/x.jpg');
+    expect(r.price).toMatchObject({ value: 7.99, kind: 'offer', offerId: 'o1', originalPrice: null });
+  });
+
+  it('a points offer shows its price as the regular one', () => {
+    const offer = { id: 'o2', supermarket: 'galaxias', discountedPrice: 5.02, originalPrice: null, productName: 'X', imageUrl: null, offerType: 'points' };
+    expect(toProductRow({ ...base, offer })!.price).toEqual({ value: 5.02, chain: 'galaxias', kind: 'shelf', offerId: null, originalPrice: null, recordedAt: null });
+    expect(toProductRow(base)!.price).toBeNull();
+  });
+});

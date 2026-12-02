@@ -1,0 +1,91 @@
+// One catalogue product in «Όλα τα προϊόντα» (GET /api/v1/products), on offer
+// or not (owner 2026-12-02). Tapping it opens the store item: prices at each
+// store and «Ειδοποίησέ με».
+import { memo, useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { formatShortDate } from '@shared/expiry-label';
+import type { ProductRow } from '@/lib/api';
+import { useChains } from '@/lib/chains';
+import { formatPrice } from '@/lib/format';
+import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
+
+export const itemHref = (chain: string, code: string) => ({ pathname: '/item/[chain]/[code]' as const, params: { chain, code } });
+
+export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRow }) {
+  const T = useType();
+  const C = T.c;
+  const styles = useMemo(() => makeStyles(T), [T]);
+  const chains = useChains();
+  const price = p.price;
+  const chain = price ? chains.find((c) => c.id === price.chain) : undefined;
+  const meta = [p.brand, p.unitInfo].filter(Boolean).join(' · ');
+  const when = price?.kind === 'shelf' && price.recordedAt ? ` · ${formatShortDate(price.recordedAt)}` : '';
+  const label = [
+    p.name,
+    price ? `${formatPrice(price.value)} ${chain?.name ?? price.chain}` : 'χωρίς σημερινή τιμή',
+    price?.kind === 'offer' ? 'σε προσφορά' : null,
+  ].filter(Boolean).join(', ');
+
+  return (
+    <Pressable
+      onPress={() => router.push(itemHref(p.item.chain, p.item.code))}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={label}>
+      <View style={styles.photo}>
+        {p.imageUrl ? (
+          <Image source={{ uri: p.imageUrl }} style={styles.img} contentFit="contain" transition={120} accessible={false} />
+        ) : null}
+      </View>
+      <View style={styles.mid}>
+        <Text style={styles.name} numberOfLines={3}>{p.name}</Text>
+        {meta ? <Text style={styles.meta} numberOfLines={1}>{meta}</Text> : null}
+        {price ? (
+          <View style={styles.priceRow}>
+            <Text style={styles.price}>{formatPrice(price.value)}</Text>
+            <Text style={[styles.chain, { color: chain?.color ?? C.ink2 }]} numberOfLines={1}>{chain?.name ?? price.chain}</Text>
+          </View>
+        ) : null}
+        {price?.kind === 'offer' ? (
+          <Text style={styles.offer}>
+            Σε προσφορά{price.originalPrice ? ` · αντί ${formatPrice(price.originalPrice)}` : ''}
+          </Text>
+        ) : price ? (
+          <Text style={styles.note}>Κανονική τιμή{when}</Text>
+        ) : (
+          <Text style={styles.note}>Δεν έχουμε σημερινή τιμή</Text>
+        )}
+      </View>
+      <Text style={styles.chevron} accessible={false}>›</Text>
+    </Pressable>
+  );
+});
+
+const makeStyles = (T: TypeScale, C: Palette = T.c) =>
+  StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Space[3],
+      minHeight: 96,
+      padding: Space[3],
+      backgroundColor: C.surface,
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: C.line,
+    },
+    pressed: { opacity: 0.85 },
+    photo: { width: 72, height: 72, borderRadius: Radius.sm, backgroundColor: C.imageBg, overflow: 'hidden' },
+    img: { width: '100%', height: '100%' },
+    mid: { flex: 1, gap: 2 },
+    name: { ...T.text.title, fontFamily: Fonts.sans600, color: C.ink },
+    meta: { ...T.text.caption, color: C.ink3Text },
+    priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: Space[2], marginTop: Space[1] },
+    price: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, fontSize: T.text.title.fontSize + 2, color: C.ink, fontVariant: ['tabular-nums'] },
+    chain: { ...T.text.caption, fontFamily: Fonts.sans700, flexShrink: 1 },
+    offer: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
+    note: { ...T.text.caption, color: C.ink3Text },
+    chevron: { ...T.text.h2, color: C.ink4 },
+  });

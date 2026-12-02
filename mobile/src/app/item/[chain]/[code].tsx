@@ -1,0 +1,237 @@
+// Any store item, on offer or not (owner 2026-12-02: «the whole catalog exists
+// so that people can check the items they want even if they are not on a
+// sale, and they can get notifications … and of course for price
+// comparison»). GET /api/v1/items/:chain/:code — the same data as the
+// website's /item page (lib/item-view): every price we can prove today,
+// cheapest first, «Ειδοποίησέ με», and the price history at its own store.
+// Opened from «Όλα τα προϊόντα», a watch in Λίστα › Ειδοποιήσεις, or a push.
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { atChain } from '@shared/list-basket';
+import { api, ApiError, type ItemResponse, type PricePoint } from '@/lib/api';
+import { track } from '@/lib/analytics';
+import { useApi } from '@/lib/use-api';
+import { useChains } from '@/lib/chains';
+import { formatPrice } from '@/lib/format';
+import { WatchButton } from '@/components/watch-sheet';
+import { OfferSkeleton } from '@/components/offer/offer-skeleton';
+import { StaleBanner } from '@/components/ui/stale-banner';
+import { PriceHistory } from '@/components/offer/price-history-chart';
+import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
+
+export default function ItemScreen() {
+  const { chain, code } = useLocalSearchParams<{ chain: string; code: string }>();
+  const T = useType();
+  const C = T.c;
+  const styles = useMemo(() => makeStyles(T), [T]);
+  const chains = useChains();
+  const [missing, setMissing] = useState<string | null>(null);
+  const key = `${chain}#${code}`;
+  const { data, error, refresh, stale, updatedAt } = useApi<ItemResponse>(`item:${key}`, (signal) =>
+    api.item(chain, code, signal).catch((e) => {
+      if (e instanceof ApiError && e.status === 404) setMissing(key);
+      throw e;
+    }),
+  );
+  const storeName = chains.find((c) => c.id === chain)?.name;
+  const headerOptions = {
+    title: storeName ?? 'Προϊόν',
+    headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink },
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      track('page_view', { page: 'item', supermarket: chain });
+    }, [chain]),
+  );
+
+  if (!data && !error) {
+    return (
+      <View style={styles.screen}>
+        <Stack.Screen options={headerOptions} />
+        <OfferSkeleton />
+      </View>
+    );
+  }
+  if (!data) {
+    const notFound = missing === key;
+    return (
+      <View style={styles.center}>
+        <Stack.Screen options={headerOptions} />
+        <Text style={styles.errorTitle}>{notFound ? 'Το προϊόν δεν βρέθηκε' : 'Δεν φορτώθηκε το προϊόν'}</Text>
+        {notFound ? null : <Text style={styles.errorText}>Έλεγξε τη σύνδεσή σου στο ίντερνετ.</Text>}
+        <Pressable
+          style={styles.primary}
+          onPress={notFound ? () => (router.canGoBack() ? router.back() : router.replace('/')) : refresh}
+          accessibilityRole="button">
+          <Text style={styles.primaryText}>{notFound ? 'Πίσω' : 'Δοκίμασε ξανά'}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const { item, prices, timeline } = data;
+  const best = prices[0];
+  const nameOf = (id: string) => chains.find((c) => c.id === id)?.name ?? id;
+  const onOffer = prices.some((p) => p.kind === 'offer');
+  const meta = [item.brand, item.unitInfo].filter((s) => s && s !== '-').join(' · ');
+  const ownPrice = prices.find((p) => p.chain === item.chain)?.price ?? best?.price ?? null;
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Stack.Screen options={headerOptions} />
+      {stale ? <StaleBanner updatedAt={updatedAt} onRetry={refresh} /> : null}
+
+      <View style={styles.imagePanel}>
+        {item.imageUrl ? (
+          <Image source={{ uri: item.imageUrl }} style={styles.image} contentFit="contain" transition={150} />
+        ) : (
+          <View style={[styles.image, styles.noImage]} />
+        )}
+      </View>
+
+      <Text style={styles.name}>{item.name}</Text>
+      {meta ? <Text style={styles.size}>{meta}</Text> : null}
+
+      {best ? (
+        <>
+          <Text style={styles.priceLabel}>{prices.length > 1 ? 'ΑΠΟ' : 'ΤΙΜΗ'}</Text>
+          <Text style={styles.price}>{formatPrice(best.price)}</Text>
+          <Text style={styles.where}>
+            {atChain(best.chain, nameOf(best.chain))}{best.kind === 'offer' ? ' · σε προσφορά' : ''}
+          </Text>
+        </>
+      ) : null}
+      {!onOffer ? (
+        <Text style={styles.note}>
+          Δεν είναι σε προσφορά αυτή τη στιγμή. Πάτησε «Ειδοποίησέ με» για να μάθεις μόλις μπει σε προσφορά σε οποιοδήποτε κατάστημα.
+        </Text>
+      ) : null}
+
+      <WatchButton chain={item.chain} itemCode={item.code} name={item.name} />
+
+      <View style={styles.section}>
+        <Text style={styles.h2}>Τιμές ανά κατάστημα</Text>
+        {prices.length === 0 ? (
+          <Text style={styles.empty}>Δεν έχουμε σημερινή τιμή για αυτό το προϊόν.</Text>
+        ) : (
+          <PriceRows prices={prices} />
+        )}
+      </View>
+
+      {timeline && timeline.quality !== 'none' && ownPrice != null ? (
+        <View style={styles.section}>
+          <Text style={styles.h2}>Ιστορικό τιμής</Text>
+          <PriceHistory timeline={timeline} price={ownPrice} />
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+// Cheapest first, like the offer page's «Σε άλλα καταστήματα». Offer rows open
+// that offer; a regular price is not tappable.
+function PriceRows({ prices }: { prices: PricePoint[] }) {
+  const T = useType();
+  const C = T.c;
+  const styles = useMemo(() => makeStyles(T), [T]);
+  const chains = useChains();
+  const cheapest = prices[0].price;
+  return (
+    <View style={styles.list}>
+      {prices.map((row, i) => {
+        const chain = chains.find((c) => c.id === row.chain);
+        const name = chain?.name ?? row.chain;
+        const isBest = prices.length > 1 && row.price - cheapest < 0.005;
+        const diff = row.price - cheapest;
+        const body = (
+          <>
+            <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+            <View style={styles.mid}>
+              <Text style={styles.chain}>{name}</Text>
+              {isBest ? <Text style={styles.best}>Φθηνότερα</Text> : null}
+              <Text style={row.kind === 'offer' ? styles.offerTag : styles.shelfTag}>
+                {row.kind === 'offer' ? 'Σε προσφορά' : 'Κανονική τιμή'}
+              </Text>
+            </View>
+            <View style={styles.right}>
+              <Text style={styles.rowPrice}>{formatPrice(row.price)}</Text>
+              {diff > 0.004 ? <Text style={styles.diff}>+{formatPrice(diff)}</Text> : null}
+            </View>
+          </>
+        );
+        const rowStyle = [styles.row, isBest && styles.rowBest];
+        return row.kind === 'offer' && row.offerId ? (
+          <Pressable
+            key={`${row.chain}-${i}`}
+            onPress={() => router.push({ pathname: '/offer/[id]', params: { id: row.offerId as string } })}
+            accessibilityRole="button"
+            accessibilityLabel={`${name}, ${formatPrice(row.price)}, σε προσφορά`}
+            style={({ pressed }) => [rowStyle, pressed && styles.pressed]}>
+            {body}
+          </Pressable>
+        ) : (
+          <View key={`${row.chain}-${i}`} style={rowStyle}>
+            {body}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const makeStyles = (T: TypeScale, C: Palette = T.c) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: C.bg },
+    content: { padding: Space[4], paddingBottom: Space[7] },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg, padding: Space[6] },
+    errorTitle: { ...T.text.h2, fontSize: T.title, lineHeight: T.title + 6, fontFamily: Fonts.sans700, color: C.ink, textAlign: 'center' },
+    errorText: { ...T.text.body, color: C.ink2, marginTop: Space[2], textAlign: 'center' },
+    primary: { marginTop: Space[5], minHeight: 52, justifyContent: 'center', backgroundColor: C.brand, borderRadius: Radius.pill, paddingHorizontal: Space[6] },
+    primaryText: { ...T.text.button, color: '#fff' },
+    imagePanel: { backgroundColor: C.imageBg, borderRadius: Radius.lg, borderWidth: 1, borderColor: C.line, padding: Space[4], marginBottom: Space[4] },
+    image: { width: '100%', aspectRatio: 1 },
+    noImage: { backgroundColor: C.bgSoft, borderRadius: Radius.md },
+    name: { fontFamily: Fonts.sans700, fontSize: Math.round(T.title * 1.22), lineHeight: Math.round(T.title * 1.22) + 6, color: C.ink },
+    size: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
+    priceLabel: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.ink3Text, letterSpacing: 0.8, marginTop: Space[5] },
+    price: { ...T.text.priceLarge, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+    where: { ...T.text.bodyStrong, color: C.brandText },
+    note: { ...T.text.body, color: C.ink2, marginTop: Space[3] },
+    section: { marginTop: Space[6] },
+    h2: { ...T.text.h2, color: C.ink, marginBottom: Space[3] },
+    empty: { ...T.text.body, color: C.ink2 },
+    list: { gap: Space[1] },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 64,
+      gap: Space[3],
+      borderRadius: Radius.md,
+      borderWidth: 1,
+      borderColor: 'transparent',
+      paddingHorizontal: Space[3],
+      paddingVertical: Space[3],
+    },
+    rowBest: {
+      backgroundColor: C.surface,
+      borderColor: C.line,
+      shadowColor: '#1C2A22',
+      shadowOpacity: 0.12,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 3,
+    },
+    pressed: { opacity: 0.85 },
+    dot: { width: 12, height: 12, borderRadius: 6 },
+    mid: { flex: 1, gap: 2 },
+    chain: { ...T.text.title, fontFamily: Fonts.sans700, color: C.ink },
+    best: { ...T.text.badge, color: C.good },
+    offerTag: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
+    shelfTag: { ...T.text.secondary, color: C.ink3Text },
+    right: { alignItems: 'flex-end' },
+    rowPrice: { ...T.text.price, color: C.ink, fontVariant: ['tabular-nums'] },
+    diff: { ...T.text.secondary, color: C.ink3Text },
+  });

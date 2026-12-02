@@ -58,7 +58,7 @@ function WatchRow({ w }: { w: WatchView }) {
   ].filter(Boolean).join(', ');
   const open = () => {
     if (w.now?.offerId) router.push(`/offer/${w.now.offerId}`);
-    else router.navigate({ pathname: '/search', params: { q: w.name, t: String(Date.now()) } });
+    else router.push({ pathname: '/item/[chain]/[code]', params: { chain: w.chain, code: w.code } });
   };
   return (
     <View style={styles.row}>
