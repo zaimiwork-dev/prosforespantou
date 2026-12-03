@@ -6,6 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { SUPERMARKETS } from '@/lib/constants';
 import { formatShortDate } from '@/lib/expiry-label';
+import { stickerText } from '@/lib/sticker';
 
 function normalize(value) {
   return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
@@ -88,7 +89,7 @@ export function ProductCard({ p, onSelect }) {
             <div className="discount-badge">-{pct}%</div>
           ) : showMono ? (
             <div className="discount-badge" style={{ backgroundColor: 'var(--accent)', fontSize: '0.65rem', padding: '3px 6px', letterSpacing: '0.5px' }}>
-              {offer.description && offer.description.length <= 24 ? offer.description.toLocaleUpperCase('el') : 'ΜΟΝΟ'}
+              {(stickerText(offer.description) ?? 'ΜΟΝΟ').toLocaleUpperCase('el')}
             </div>
           ) : null}
           {sm && (

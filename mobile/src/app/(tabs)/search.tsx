@@ -139,7 +139,8 @@ export default function SearchScreen() {
       try {
         // «Μόνο τα καταστήματά μου»: offers from their stores only (Settings).
         const st = getSettings();
-        const res = await api.search(q, st.onlyMine && st.myChains.length > 0 ? st.myChains.join(',') : undefined, c.signal);
+        const only = st.onlyMine && st.myChains.length > 0;
+        const res = await api.search(q, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains);
         if (c.signal.aborted || current.current !== q) return;
         const found = dedupeCards(res.deals);
         setResults(found);

@@ -235,12 +235,14 @@ export function scoreSearchResult<T extends SearchableDeal>(
   if (best === 0) return 0;
   const candidateDept = deal.category || categorize(deal.productName);
   if (intentDept !== 'Άλλο' && candidateDept === intentDept) best += CATEGORY_INTENT_BOOST;
+  best -= petPenalty(intentDept, candidateDept);
   best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
   return best;
 }
 
 // Rank a candidate list for a query. Returns matches only, best first.
-export function rankSearchResults<T extends SearchableDeal>(query: string | string[], deals: T[]): T[] {
+// bonus: added to a row that matched at all (the app's «your stores» nudge).
+export function rankSearchResults<T extends SearchableDeal>(query: string | string[], deals: T[], bonus?: (deal: T) => number): T[] {
   // Several queries (the typed one and its spelling correction): a row scores
   // its best under any of them.
   const scorers = (Array.isArray(query) ? query : [query]).map(makeScorer).filter((x): x is NonNullable<typeof x> => x !== null);
@@ -250,7 +252,7 @@ export function rankSearchResults<T extends SearchableDeal>(query: string | stri
   for (const deal of deals) {
     const s = score(deal);
     if (s === 0) continue;
-    scored.push({ deal, score: s });
+    scored.push({ deal, score: s + (bonus ? bonus(deal) : 0) });
   }
   return scored.sort((a, b) => b.score - a.score).map((x) => x.deal);
 }
@@ -275,6 +277,15 @@ function numberScore(n: QueryNumber, name: string): number {
   return NUMBER_HIT;
 }
 
+// Pet food only ranks high when the search is about pets: «στήθος κοτόπουλο»
+// pulled in Sheba and Friskies «με κοτόπουλο» (persona test round 2). Still
+// found, just below the people food.
+const PETS = 'Είδη Κατοικιδίων';
+export const PET_PENALTY = 40;
+function petPenalty(intentDept: string, candidateDept: string | null | undefined): number {
+  return candidateDept === PETS && intentDept !== PETS ? PET_PENALTY : 0;
+}
+
 export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDept: string): number {
   if (p.words.length === 0) return 0;
   const name = normalizeSearchText(deal.productName);
@@ -293,6 +304,7 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   for (const n of p.numbers) score += numberScore(n, name);
   const candidateDept = deal.category || categorize(deal.productName);
   if (intentDept !== 'Άλλο' && candidateDept === intentDept) score += CATEGORY_INTENT_BOOST;
+  score -= petPenalty(intentDept, candidateDept);
   score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
   // Found but weak (a word missing): stays in the list, below the full matches.
   return Math.max(score, 0.5);
@@ -308,7 +320,11 @@ export function makeScorer(query: string): ((deal: SearchableDeal) => number) | 
   // searching a staple boosts the rows that live where the staple lives.
   const intentDept = searchIntentDepartment(query, isSimpleQuery(parsed) ? terms : parsed.words.flatMap((w) => w.variants));
   if (isSimpleQuery(parsed) && parsed.words.length === 1 && parsed.words[0].text === parsed.raw) {
-    return (deal) => scoreSearchResult(query, deal, terms, intentDept);
+    // The word's own spellings PLUS its singular/plural stem: «ντομάτες» found
+    // every «ντομάτα» but scored them 0 and dropped them — 15 results against
+    // 60 (persona test round 2).
+    const variants = [...new Set([...terms, ...parsed.words[0].variants])];
+    return (deal) => scoreSearchResult(query, deal, variants, intentDept);
   }
   if (parsed.words.length === 0) return (deal) => scoreSearchResult(query, deal, terms, intentDept);
   return (deal) => scoreParsedQuery(parsed, deal, intentDept);

@@ -197,8 +197,9 @@ export const api = {
       signal,
     ),
   // chain: one id or several, comma-separated («Μόνο τα καταστήματά μου»).
-  search: (text: string, chain?: string, signal?: AbortSignal) =>
-    get<SearchResponse>(`/search${query({ q: text, chain })}`, signal),
+  // prefer: the shopper's stores, ranked a little higher (not a filter).
+  search: (text: string, chain?: string, signal?: AbortSignal, prefer?: string[]) =>
+    get<SearchResponse>(`/search${query({ q: text, chain, prefer: prefer && prefer.length > 0 ? prefer.join(',') : undefined })}`, signal),
   suggest: (text: string, signal?: AbortSignal) => get<SuggestResponse>(`/suggest${query({ q: text })}`, signal),
   offer: (id: string, signal?: AbortSignal) => get<OfferResponse>(`/offers/${encodeURIComponent(id)}`, signal),
   products: (text: string, offset = 0, signal?: AbortSignal) =>

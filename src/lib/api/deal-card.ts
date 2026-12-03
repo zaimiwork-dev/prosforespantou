@@ -18,6 +18,7 @@ import { baselineForCard } from '../baseline-price.ts';
 import { isPositiveVerdict } from '../price-verdict.ts';
 import { splitNameAndSize, unitPrice, type UnitPrice } from '../pack-info.ts';
 import { displayCategoryForProduct } from '../display-category.js';
+import { isSizeText, stickerText } from '../sticker.ts';
 
 export const SITE_ORIGIN = 'https://prosforespantou.gr';
 
@@ -105,11 +106,8 @@ export function resolveImage(row: Pick<Row, 'imageUrl' | 'product'>): string | n
   return `${SITE_ORIGIN}/wolt_images/${raw.split('/').pop()}`;
 }
 
-// Same 24-character rule as DiscountCard's sticker badge.
-function stickerOf(description: string | null | undefined): string | null {
-  const s = description?.trim();
-  return s && s.length <= 24 ? s : null;
-}
+// The store's sticker, never a pack size (lib/sticker; same rule as the site cards).
+const stickerOf = stickerText;
 
 export function toDealCard(row: Row): DealCard {
   const name = row.productName || row.product?.name || '';
@@ -118,7 +116,11 @@ export function toDealCard(row: Row): DealCard {
   const original = row.originalPrice ?? null;
   const percent = row.discountPercent
     ?? (original && price ? Math.round((1 - price / original) * 100) : null);
+  // Lidl writes the pack size in the description («650 g»): it is the item's
+  // own statement, so it comes before the product record's unitInfo.
+  const sizeText = isSizeText(row.description) ? (row.description as string).trim() : null;
   const unit = unitPrice(name, price)
+    || (sizeText ? unitPrice(`${name} ${sizeText}`, price) : null)
     || (row.product?.unitInfo ? unitPrice(`${name} ${row.product.unitInfo}`, price) : null);
   const baseline = baselineForCard(row);
   const rawSources = row.sources && row.sources.length > 0 ? row.sources : (row.source ? [row.source] : []);
@@ -129,7 +131,7 @@ export function toDealCard(row: Row): DealCard {
     chain: row.supermarket ?? null,
     name,
     title: parts.title,
-    size: parts.size,
+    size: parts.size ?? sizeText,
     category: displayCategoryForProduct(name, row.category ?? '') ?? row.category ?? '',
     price,
     originalPrice: original,

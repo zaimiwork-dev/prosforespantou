@@ -15,6 +15,7 @@ import { displayCategoryForProduct } from '@/lib/display-category';
 import { expiryInfo } from '@/lib/expiry-label';
 import { splitNameAndSize, unitPrice } from '@/lib/pack-info';
 import { baselineForCard } from '@/lib/baseline-price';
+import { stickerText } from '@/lib/sticker';
 
 // Honest "good deal" labels — only positive verdicts ever reach the card
 // (lib/price-verdict.ts gates on >=3 points + real price spread).
@@ -160,8 +161,9 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
           ) : !originalPrice ? (
             // Prefer the chain's printed sticker text ("-25%", "1+1", "ΧΑΜΗΛΗ
             // ΤΙΜΗ") over a generic ΜΟΝΟ when we have it — way more honest.
-            d.description && d.description.length <= 24 ? (
-              <div className="discount-badge" style={{ backgroundColor: 'var(--accent)', fontSize: '0.65rem', padding: '3px 6px', letterSpacing: '0.5px' }}>{d.description.toLocaleUpperCase('el')}</div>
+            // Never a pack size: Lidl writes «650 g» there (lib/sticker).
+            stickerText(d.description) ? (
+              <div className="discount-badge" style={{ backgroundColor: 'var(--accent)', fontSize: '0.65rem', padding: '3px 6px', letterSpacing: '0.5px' }}>{stickerText(d.description).toLocaleUpperCase('el')}</div>
             ) : (
               <div className="discount-badge" style={{ backgroundColor: 'var(--accent)', fontSize: '0.65rem', padding: '3px 6px', letterSpacing: '0.5px' }}>ΜΟΝΟ</div>
             )

@@ -76,6 +76,9 @@ export type UnitPrice = {
 const RANGE_RE = /\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?\s*(?:kg|κιλ|gr|g|γρ)/g;
 // "12x500ml", "2*500γρ" — total = count × size.
 const MULTI_SIZE_RE = /(\d{1,3})\s*[x*×χ]\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a-zα-ω]|$)|gr|g(?=[^a-zα-ω]|$)|γρ|kg|κιλ)/;
+// «1KG+250G ΔΩΡΟ», «500ml + 100ml»: the extra is part of the pack — ΝΩΜΑ rice
+// 1kg+250g showed 1,45 €/κιλό instead of 1,16 (persona test round 2).
+const PLUS_SIZE_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg|κιλ)\s*\+\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg|κιλ)(?=[^a-zα-ω]|$)/;
 // Lone size: "250γρ.", "1,5lt", "900ml", "1kg" (decimal commas welcome).
 const SIZE_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a-zα-ω]|$)|gr|g(?=[^a-zα-ω]|$)|γρ|kg|κιλ)(?=[^a-zα-ω]|$)/;
 // Laundry doses: "70ΜΕΖ", "24 μεζούρες", "50 πλύσεις" — for detergents the
@@ -116,9 +119,13 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   // Net weight/volume: count×size, multiplied again by a gift multibuy when
   // the size describes ONE piece ("(9+3 Δώρο) 500ml" = 12×500ml).
   const multi = n.match(MULTI_SIZE_RE);
+  const plus = n.match(PLUS_SIZE_RE);
   let qty: number | null = null;
   let per: 'κιλό' | 'λίτρο' | null = null;
-  if (multi) {
+  const plusQty = plus ? sumPlus(plus) : null;
+  if (plusQty) {
+    qty = plusQty.qty; per = plusQty.per;
+  } else if (multi) {
     const count = parseInt(multi[1], 10);
     const base = toBase(num(multi[2]), multi[3]);
     if (count >= 1 && count <= 99) { qty = count * base.qty; per = base.per; }
@@ -149,6 +156,9 @@ export function unitPrice(name: string | null | undefined, price: number | null 
 export function netQuantity(name: string | null | undefined): { qty: number; per: 'κιλό' | 'λίτρο' } | null {
   if (!name) return null;
   const n = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(RANGE_RE, ' ');
+  const plus = n.match(PLUS_SIZE_RE);
+  const plusQty = plus ? sumPlus(plus) : null;
+  if (plusQty) return plusQty;
   const multi = n.match(MULTI_SIZE_RE);
   if (multi) {
     const count = parseInt(multi[1], 10);
@@ -171,6 +181,13 @@ export function sameNetSize(a: string | null | undefined, b: string | null | und
   const qb = netQuantity(b);
   if (!qa || !qb || qa.per !== qb.per) return true;
   return Math.abs(qa.qty - qb.qty) <= 0.1 * Math.max(qa.qty, qb.qty);
+}
+
+// «1kg + 250g» → 1250 g; null when the two parts are not the same kind.
+function sumPlus(m: RegExpMatchArray): { qty: number; per: 'κιλό' | 'λίτρο' } | null {
+  const a = toBase(num(m[1]), m[2]);
+  const b = toBase(num(m[3]), m[4]);
+  return a.per === b.per ? { qty: a.qty + b.qty, per: a.per } : null;
 }
 
 function round2(v: number): number {

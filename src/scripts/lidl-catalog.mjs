@@ -25,7 +25,7 @@ dotenv.config();
 
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { mirrorImages } from './lib/mirror-images.mjs';
-import { discoverCategoryNumbers, scrapeAllProducts, productId, classifyOffer } from './lib/lidl-eshop.mjs';
+import { discoverCategoryNumbers, scrapeAllProducts, productId, classifyOffer, cleanLidlTitle } from './lib/lidl-eshop.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
@@ -34,7 +34,7 @@ const CATS_ENV = (process.env.LIDL_CATS || '').split(',').map((s) => s.trim()).f
 
 function toCatalogItem(p, now) {
   const price = p.price || {};
-  const name = (p.fullTitle || p.keyfacts?.fullTitle || p.title || '').trim();
+  const name = cleanLidlTitle(p.fullTitle || p.keyfacts?.fullTitle || p.title || '');
   const id = productId(p);
   if (!id || !name || !(price.price > 0)) return null;
   const image = (typeof p.image === 'string' && p.image) ||

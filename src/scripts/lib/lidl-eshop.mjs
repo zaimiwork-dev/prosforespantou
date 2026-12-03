@@ -252,3 +252,9 @@ export async function scrapeAllProducts({ cats, pace = 800, maxOffset = 3000, on
     stats: { catsWithProducts, views, unique: byId.size, throttledCats: throttledCats.length, incompleteCats },
   };
 }
+
+// Lidl's own placeholder brand leaks into some titles («DUMMYMARKE Διάφορα…»,
+// persona test round 2, 2026-12-03): never part of a product name.
+export function cleanLidlTitle(title) {
+  return String(title ?? '').replace(/\bdummymarke\b/gi, ' ').replace(/\s+/g, ' ').trim();
+}

@@ -16,6 +16,7 @@ import { useShoppingListStore, favoriteKeyFor } from '@/lib/store';
 import { recordInterest, WEIGHT } from '@/lib/interest-profile';
 import { displayCategoryForProduct } from '@/lib/display-category';
 import { expiryInfo } from '@/lib/expiry-label';
+import { stickerText } from '@/lib/sticker';
 
 // A small linked tile in the "Παρόμοιες προσφορές" strip. Plain <img> on
 // purpose: these are tiny, and skipping the optimizer avoids the
@@ -116,7 +117,7 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
           <div className="discount-badge">-{pct}%</div>
         ) : !originalPrice ? (
           <div className="discount-badge" style={{ backgroundColor: 'var(--accent)', fontSize: '0.7rem', padding: '4px 8px', letterSpacing: '0.5px' }}>
-            {offer.description && offer.description.length <= 24 ? offer.description.toLocaleUpperCase('el') : 'ΜΟΝΟ'}
+            {(stickerText(offer.description) ?? 'ΜΟΝΟ').toLocaleUpperCase('el')}
           </div>
         ) : null}
         <div className="chain-pill" style={{ color: sm.color }}>{sm.name}</div>

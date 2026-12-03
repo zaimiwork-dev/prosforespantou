@@ -70,3 +70,21 @@ describe('typo correction against the words of today\'s offers', () => {
     expect(correctQuery(parseQuery('γάλα'), vocab)).toBeNull();
   });
 });
+
+describe('round 2 (2026-12-03)', () => {
+  it('«ντομάτες» ranks the «ντομάτα» products (plural ↔ singular)', () => {
+    const t = { productName: 'Ντομάτα Ελληνική Α΄ το κιλό', category: 'Φρούτα & Λαχανικά', hotScore: 0 };
+    expect(rankSearchResults('ντομάτες', [t])).toHaveLength(1);
+  });
+  it('pet food sits below people food unless the search is about pets', () => {
+    const cat = { productName: 'Sheba Fresh & Fine Κοτόπουλο σε σάλτσα 6x50g', category: 'Είδη Κατοικιδίων', hotScore: 50 };
+    const meat = { productName: 'Κοτόπουλο Στήθος Φιλέτο 650g', category: 'Κρέας & Ψάρι', hotScore: 0 };
+    expect(rankSearchResults('κοτόπουλο', [cat, meat])[0]).toBe(meat);
+    expect(rankSearchResults('κοτόπουλο', [cat, meat])).toHaveLength(2);
+  });
+  it('a bonus nudges the shopper’s stores up among equals', () => {
+    const a = { productName: 'Γάλα Φρέσκο 1lt', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 10, supermarket: 'lidl' };
+    const b = { productName: 'Γάλα Φρέσκο 1lt', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 10, supermarket: 'ab' };
+    expect(rankSearchResults('γάλα', [a, b], (d) => (d.supermarket === 'ab' ? 8 : 0))[0]).toBe(b);
+  });
+});

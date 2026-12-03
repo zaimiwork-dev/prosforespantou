@@ -8,7 +8,12 @@ import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 
-type LightRow = { id: string; productName: string | null; description: string | null; category: string | null; hotScore: number | null };
+type LightRow = { id: string; supermarket: string | null; productName: string | null; description: string | null; category: string | null; hotScore: number | null };
+
+// The shopper's own stores (app, «all stores, mine first»): a matching offer
+// there ranks a little higher — a tie-breaker, not a filter. Two testers'
+// «Πιο σχετικά» led with stores they never visit (persona test round 2).
+export const PREFER_BONUS = 8;
 
 // Stage 1 — broad candidate recall in SQL (substring LIKE across all
 // spellings). Deliberately over-fetches and orders by hotScore: the old
@@ -50,7 +55,7 @@ async function recall(query: string, parsed: ParsedQuery, supermarket: Stores, m
   const idLimit = stores.length > 0 ? 400 : 300;
   // Only what the ranking reads comes back here (SearchableDeal).
   return prisma.$queryRaw<LightRow[]>`
-    SELECT id, product_name AS "productName", description, category, hot_score AS "hotScore"
+    SELECT id, supermarket, product_name AS "productName", description, category, hot_score AS "hotScore"
     FROM discounts
     WHERE is_active = true
       AND valid_until > NOW()
@@ -76,7 +81,7 @@ async function recallBoth(query: string, parsed: ParsedQuery, supermarket?: Stor
   return [...rows, ...(await recall(query, parsed, supermarket, 'any')).filter((r) => !seen.has(r.id))];
 }
 
-export async function searchDeals(query: string, supermarket?: string | string[]) {
+export async function searchDeals(query: string, supermarket?: string | string[], prefer: string[] = []) {
   return await Sentry.withServerActionInstrumentation('searchDeals', { recordResponse: true }, async () => {
     if (!query || query.trim().length < 2) return [];
 
@@ -103,7 +108,9 @@ export async function searchDeals(query: string, supermarket?: string | string[]
       // Ranked on the light rows, so the full rows (with store, leaflet and
       // product) are fetched for the 60 that are returned, not for all 300
       // candidates — that fetch was the larger half of the search time.
-      const topIds = rankSearchResults(queries, light).slice(0, 60).map((r) => r.id);
+      const preferred = new Set(prefer);
+      const topIds = rankSearchResults(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined)
+        .slice(0, 60).map((r) => r.id);
       if (topIds.length === 0) return [];
 
       const full = await prisma.discount.findMany({
