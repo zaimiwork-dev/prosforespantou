@@ -14,8 +14,13 @@ export type Settings = {
   // Chain ids (from useChains()) the shopper shops at.
   myChains: string[];
   // «Μόνο τα καταστήματά μου» (owner 2026-12-02): Home, Search and Προσφορές
-  // show only myChains. Off = every store, theirs first.
+  // show only myChains (Home adds one «Αξίζει και αλλού» row). Off = every
+  // store, theirs first. ON by default once stores are picked (owner
+  // 2026-12-03: «it makes me choose a supermarket but it doesn't change anything»).
   onlyMine: boolean;
+  // The shopper chose onlyMine themselves (Settings or onboarding). Until then
+  // the default applies — also to phones that saved «off» before 12-03.
+  onlyMineSet: boolean;
   onboarded: boolean;
   consent: Consent;
   appearance: Appearance;
@@ -30,7 +35,7 @@ export function migrateChains(ids: string[]): string[] {
 }
 
 const KEY = 'settings.v1';
-const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: false, onboarded: false, consent: null, appearance: 'system' };
+const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: true, onlyMineSet: false, onboarded: false, consent: null, appearance: 'system' };
 
 let state: Settings = DEFAULTS;
 let loaded = false;
@@ -47,7 +52,8 @@ async function load() {
       state = {
         textSize: p.textSize === 'large' ? 'large' : 'normal',
         myChains: Array.isArray(p.myChains) ? migrateChains(p.myChains.filter((c) => typeof c === 'string')) : [],
-        onlyMine: p.onlyMine === true,
+        onlyMine: p.onlyMineSet === true ? p.onlyMine === true : true,
+        onlyMineSet: p.onlyMineSet === true,
         onboarded: p.onboarded === true,
         consent: p.consent === 'accepted' || p.consent === 'rejected' ? p.consent : null,
         appearance: p.appearance === 'light' || p.appearance === 'dark' ? p.appearance : 'system',
@@ -62,7 +68,7 @@ async function load() {
 load();
 
 export function updateSettings(patch: Partial<Settings>) {
-  state = { ...state, ...patch };
+  state = { ...state, ...patch, ...('onlyMine' in patch ? { onlyMineSet: true } : {}) };
   emit();
   AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
 }

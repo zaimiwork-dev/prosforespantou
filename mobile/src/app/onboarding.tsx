@@ -75,8 +75,8 @@ export default function Onboarding() {
               <View style={styles.only}>
                 <Text style={styles.text}>Τι να σου δείχνουμε;</Text>
                 {[
-                  { id: false, label: 'Όλα τα καταστήματα, τα δικά μου πρώτα' },
                   { id: true, label: 'Μόνο τα καταστήματά μου' },
+                  { id: false, label: 'Όλα τα καταστήματα, τα δικά μου πρώτα' },
                 ].map((o) => (
                   <Pressable
                     key={String(o.id)}
@@ -87,6 +87,9 @@ export default function Onboarding() {
                     <Text style={[styles.optionText, onlyMine === o.id && styles.optionTextOn]}>{o.label}</Text>
                   </Pressable>
                 ))}
+                {onlyMine ? (
+                  <Text style={styles.muted}>Στην αρχική θα βλέπεις και μία σειρά «Αξίζει και αλλού», με τις πολύ μεγάλες προσφορές των άλλων.</Text>
+                ) : null}
               </View>
               ) : null
             ) : failed ? (

@@ -48,6 +48,11 @@ const DEPT_FETCH = 150;
 const DEPT_PER_CHAIN = 8;
 const MIN_SAVING_PERCENT = 15;
 const MIN_SAVING_EUROS = 0.3; // «−20 %» on a 0,40 € item is not a headline
+// «Αξίζει και αλλού»: only an exceptional deal earns a place outside the
+// shopper's own stores.
+const ELSEWHERE_MIN_PERCENT = 35;
+const ELSEWHERE_MIN_EUROS = 1;
+const ELSEWHERE_RAIL = 8;
 const NEW_DAYS = 3;
 const POPULAR_DAYS = 14;
 
@@ -125,7 +130,8 @@ const deptTitle = (id: string) => {
 // only: the app's «Μόνο τα καταστήματά μου» (owner 2026-12-02, after a tester
 // who shops only at ΑΒ and Σκλαβενίτης kept seeing Bazaar and Lidl): every
 // rail keeps only those stores, and the «Από τα καταστήματά σου» rail is not
-// needed. The pools stay shared and cached; the filter is per request.
+// needed — except one «Αξίζει και αλλού» rail of exceptional deals elsewhere
+// (owner 2026-12-03). The pools stay shared and cached; the filter is per request.
 export async function getFeed(input: { chains?: string[]; interests?: string[]; only?: boolean } = {}) {
   return await Sentry.withServerActionInstrumentation('getFeed', { recordResponse: false }, async () => {
     try {
@@ -187,17 +193,30 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       );
 
       // 4. Biggest savings the card itself prints.
-      const drops = keep([...(pools.published as Row[]), ...(pools.implied as Row[])])
+      const bySaving = (rows: Row[], minPercent: number, minEuros: number) => rows
         .map((row) => ({ row, saving: displayedSaving(row as never) }))
-        .filter((x) => x.saving && x.saving.percent >= MIN_SAVING_PERCENT && x.saving.euros >= MIN_SAVING_EUROS)
+        .filter((x) => x.saving && x.saving.percent >= minPercent && x.saving.euros >= minEuros)
         .sort((a, b) =>
           savingRank(b.saving!.percent, b.row.category) - savingRank(a.saving!.percent, a.row.category)
           || a.row.id.localeCompare(b.row.id))
         .map((x) => x.row);
+      const savings = [...(pools.published as Row[]), ...(pools.implied as Row[])];
       add(
         { id: 'drops', title: 'Μεγάλες εκπτώσεις', subtitle: 'Με τη μεγαλύτερη μείωση τιμής', seeAll: { sort: 'discount' } },
-        pickRail(drops, { limit: RAIL, seen }),
+        pickRail(bySaving(keep(savings), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), { limit: RAIL, seen }),
       );
+
+      // 4b. «Αξίζει και αλλού» (owner 2026-12-03: «some people might have only
+      // chosen 3 supermarkets but also want to see some really good option from
+      // others»): with only their stores on, ONE row of exceptional deals at the
+      // other stores — a big real saving, at most two per store.
+      if (allow) {
+        const others = savings.filter((r) => r.supermarket != null && !allow.has(r.supermarket));
+        add(
+          { id: 'elsewhere', title: 'Αξίζει και αλλού', subtitle: 'Μεγάλες προσφορές σε άλλα καταστήματα', seeAll: null },
+          pickRail(bySaving(others, ELSEWHERE_MIN_PERCENT, ELSEWHERE_MIN_EUROS), { limit: ELSEWHERE_RAIL, seen, perChain: 2 }),
+        );
+      }
 
       add(
         { id: 'cheapest', title: 'Φθηνότερα από αλλού', subtitle: 'Το ίδιο προϊόν κοστίζει περισσότερο στα άλλα καταστήματα', seeAll: null },

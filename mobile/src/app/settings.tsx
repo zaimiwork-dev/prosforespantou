@@ -115,11 +115,14 @@ export default function SettingsScreen() {
               value={onlyMine ? 'only' : 'all'}
               onChange={(id) => updateSettings({ onlyMine: id === 'only' })}
               options={[
-                { id: 'all', label: 'Όλα τα καταστήματα' },
                 { id: 'only', label: 'Μόνο τα καταστήματά μου' },
+                { id: 'all', label: 'Όλα τα καταστήματα' },
               ]}
             />
-            <Text style={styles.muted}>Στη σελίδα ενός προϊόντος βλέπεις πάντα τις τιμές όλων των καταστημάτων, για σύγκριση.</Text>
+            <Text style={styles.muted}>
+              {onlyMine ? 'Στην αρχική υπάρχει και μία σειρά «Αξίζει και αλλού», με τις πολύ μεγάλες προσφορές των άλλων. ' : ''}
+              Στη σελίδα ενός προϊόντος βλέπεις πάντα τις τιμές όλων των καταστημάτων, για σύγκριση.
+            </Text>
           </View>
         ) : null}
       </View>
