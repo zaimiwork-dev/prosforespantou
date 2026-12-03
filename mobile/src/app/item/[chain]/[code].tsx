@@ -14,6 +14,8 @@ import { api, ApiError, type ItemResponse, type PricePoint } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
+import { useSettings } from '@/lib/settings';
+import { scopeComparison } from '@/components/offer/comparison-scope';
 import { formatPrice } from '@/lib/format';
 import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
@@ -180,11 +182,17 @@ function ItemActions({ chain, code, name }: { chain: string; code: string; name:
 
 // Cheapest first, like the offer page's «Σε άλλα καταστήματα». Offer rows open
 // that offer; a regular price is not tappable.
-function PriceRows({ prices }: { prices: PricePoint[] }) {
+function PriceRows({ prices: allPrices }: { prices: PricePoint[] }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
+  // «Μόνο τα καταστήματά μου»: their stores + one cheaper store elsewhere, the
+  // rest one tap away (same rule as the offer page, persona test r3).
+  const { onlyMine, myChains } = useSettings();
+  const [showAll, setShowAll] = useState(false);
+  const { shown: prices, hidden } = scopeComparison(allPrices, onlyMine ? myChains : null, showAll);
+  if (prices.length === 0) return null;
   const cheapest = prices[0].price;
   return (
     <View style={styles.list}>
@@ -225,6 +233,11 @@ function PriceRows({ prices }: { prices: PricePoint[] }) {
           </View>
         );
       })}
+      {hidden > 0 ? (
+        <Pressable onPress={() => setShowAll(true)} accessibilityRole="button" style={styles.showAll}>
+          <Text style={styles.showAllText}>{hidden === 1 ? 'Δες και 1 ακόμα κατάστημα' : `Δες και τα άλλα ${hidden} καταστήματα`}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -251,6 +264,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     h2: { ...T.text.h2, color: C.ink, marginBottom: Space[3] },
     empty: { ...T.text.body, color: C.ink2 },
     list: { gap: Space[1] },
+    showAll: { marginTop: Space[3], minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface },
+    showAllText: { ...T.text.button, color: C.brandText },
     row: {
       flexDirection: 'row',
       alignItems: 'center',

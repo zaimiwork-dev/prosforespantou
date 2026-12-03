@@ -193,8 +193,15 @@ export async function getPriceComparison(discountId: string) {
         const nameOf = (sn: (typeof allSnaps)[number]) => (sn.supermarket && sn.chainItemcode
           ? nameOfItem.get(itemKey({ chain: sn.supermarket, code: sn.chainItemcode }))
           : nameOfProduct.get(sn.productId)) ?? null;
-        const sized = allSnaps
-          .filter((sn) => sameNetSize(source.productName, nameOf(sn)))
+        const sizedSnaps = allSnaps.filter((sn) => sameNetSize(source.productName, nameOf(sn)));
+        // An explicit «different» on the pair hides a shelf row too (lockstep
+        // with comparisonRivals): Barilla Τορτελίνια had shown My Market's
+        // Cannelloni at its regular price (12-04).
+        const snapSide = (sn: (typeof allSnaps)[number]) => ({ chain: sn.supermarket as string, code: sn.chainItemcode as string, name: nameOf(sn) });
+        const coded = sizedSnaps.filter((sn) => sn.supermarket && sn.chainItemcode);
+        const snapVerdict = coded.length === 0 ? () => undefined : await loadVerdictLookup(prisma, coded.map((sn) => pairKeyOf(sourceSide, snapSide(sn))));
+        const sized = sizedSnaps
+          .filter((sn) => !sn.supermarket || !sn.chainItemcode || snapVerdict(pairKeyOf(sourceSide, snapSide(sn))) !== 'different')
           .map((sn) => ({ ...sn, name: nameOf(sn) }));
         const shelfRows = pickShelfRows({ snapshots: sized, excludedChains, freshChains, now });
         return [...offerRows, ...shelfRows];

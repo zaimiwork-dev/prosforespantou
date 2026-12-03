@@ -126,8 +126,16 @@ export function comparisonRivals({
   // at its own chain (the link is a checked same-item verdict). Excluded chains
   // mirror the action: the source chain plus EVERY chain that had an offer
   // (cluster or linked), even one the guards dropped.
+  // An explicit «different» on the pair hides a shelf row too (12-04: Barilla
+  // Τορτελίνια showed My Market's Cannelloni at its regular price). Lockstep
+  // with the action (get-price-comparison).
   const shelfSnaps = [...(barcodeBacked ? snapshots : []), ...linkedSnapshots]
-    .filter((sn) => !snapshotName || sameNetSize(source.productName, snapshotName(sn)));
+    .filter((sn) => !snapshotName || sameNetSize(source.productName, snapshotName(sn)))
+    .filter((sn) => {
+      const code = (sn as { chainItemcode?: string | null }).chainItemcode;
+      if (!sn.supermarket || !code) return true;
+      return verdictOf(pairKeyOf(sideOf(source), { chain: sn.supermarket, code, name: snapshotName?.(sn) ?? null })) !== 'different';
+    });
   if (shelfSnaps.length > 0) {
     const excludedChains = new Set<string>();
     if (source.supermarket) excludedChains.add(source.supermarket);
