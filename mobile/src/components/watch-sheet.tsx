@@ -1,10 +1,14 @@
-// «Ειδοποίησέ με» on the product page (owner 2026-11-23): watch this item and
-// the same product at every other store; alert when it goes on offer, gets
-// cheaper, or reaches a price the person types. Server rules: src/lib/watch-alerts.ts.
+// The heart = follow (owner 2026-12-03: «too many options to push» — the product
+// page keeps only «Στη λίστα» and ♡). One tap saves the product to Αγαπημένα AND
+// watches it: this item and the same product at every other store, alerting
+// when it goes on offer or gets cheaper. Notification permission is asked on
+// the first tap, never at start-up. A price of one's own («όταν φτάσει τα 2,50 €»)
+// is set from Λίστα › Αγαπημένα (AlertSheet). Server rules: src/lib/watch-alerts.ts.
 import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { enableNotifications, findWatch, refreshWatches, removeWatch, saveWatch, useWatches, type NotificationState } from '@/lib/alerts';
+import type { WatchView } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
 import { tap } from '@/lib/haptics';
 import { showToast } from '@/components/ui/toast';
@@ -20,51 +24,76 @@ export const parsePrice = (s: string): number | null => {
   return Number.isFinite(n) && n > 0 && n < 10000 ? Math.round(n * 100) / 100 : null;
 };
 
-const RESULT: Record<NotificationState, string> = {
-  on: 'Θα σε ειδοποιήσουμε στο κινητό.',
-  denied: 'Η παρακολούθηση ξεκίνησε, αλλά οι ειδοποιήσεις είναι κλειστές στις ρυθμίσεις του κινητού.',
-  unavailable: 'Η παρακολούθηση ξεκίνησε. Θα τη βρίσκεις στη Λίστα, στις Ειδοποιήσεις.',
+const FOLLOWED: Record<NotificationState, string> = {
+  on: 'Στα Αγαπημένα. Θα σε ειδοποιήσουμε όταν μπει σε προσφορά ή πέσει η τιμή.',
+  denied: 'Στα Αγαπημένα. Οι ειδοποιήσεις είναι κλειστές στις ρυθμίσεις του κινητού.',
+  unavailable: 'Στα Αγαπημένα. Θα το βρίσκεις στη Λίστα.',
 };
 
-export function WatchButton({ offerId, chain, itemCode, name }: Props) {
+export const HEART_PATH = 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z';
+
+/** Unfollow, with «Αναίρεση» bringing the same alert back. */
+export async function unfollow(w: WatchView): Promise<void> {
+  await removeWatch(w.id);
+  showToast({
+    message: 'Βγήκε από τα Αγαπημένα.',
+    actionLabel: 'Αναίρεση',
+    onAction: () => void saveWatch({ chain: w.chain, code: w.code, onOffer: w.onOffer, onDrop: w.onDrop, targetPrice: w.targetPrice }).catch(() => {}),
+  });
+}
+
+export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props & { onFollow?: () => void }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const { watches, loaded } = useWatches();
-  const [open, setOpen] = useState(false);
+  // The state shown while the server answers (null = show the saved state).
+  const [pending, setPending] = useState<boolean | null>(null);
   useEffect(() => {
     if (!loaded) void refreshWatches().catch(() => {});
   }, [loaded]);
   const watch = findWatch(watches, chain, itemCode);
+  const on = pending ?? Boolean(watch);
+
+  const press = async () => {
+    if (pending !== null) return;
+    tap();
+    if (watch) {
+      setPending(false);
+      await unfollow(watch).catch(() => showToast({ message: 'Δεν έγινε. Δοκίμασε ξανά.' }));
+      setPending(null);
+      return;
+    }
+    setPending(true);
+    try {
+      const target = offerId ? { offerId } : { chain: chain ?? undefined, code: itemCode ?? undefined };
+      await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null });
+      onFollow?.();
+      const state = await enableNotifications();
+      showToast({ message: FOLLOWED[state], durationMs: 5000 });
+    } catch {
+      showToast({ message: 'Δεν αποθηκεύτηκε. Έλεγξε τη σύνδεση και δοκίμασε ξανά.' });
+    } finally {
+      setPending(null);
+    }
+  };
 
   return (
-    <>
-      <Pressable
-        style={[styles.button, watch && styles.buttonOn]}
-        onPress={() => { tap(); setOpen(true); }}
-        accessibilityRole="button"
-        accessibilityLabel={watch ? 'Σε ειδοποιούμε για αυτό το προϊόν. Πάτησε για αλλαγή' : 'Ειδοποίησέ με για αυτό το προϊόν'}>
-        <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={C.brandText} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-          <Path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-          <Path d="M13.7 21a2 2 0 0 1-3.4 0" />
-        </Svg>
-        <Text style={styles.buttonText}>{watch ? 'Σε ειδοποιούμε · Αλλαγή' : 'Ειδοποίησέ με'}</Text>
-      </Pressable>
-      {open ? (
-        <WatchSheet
-          offerId={offerId}
-          chain={chain}
-          itemCode={itemCode}
-          name={name}
-          watch={watch}
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
-    </>
+    <Pressable
+      style={[styles.heart, on && styles.heartOn]}
+      onPress={press}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={on ? `Στα αγαπημένα: ${name}. Πάτησε για αφαίρεση` : `Πρόσθεσε στα αγαπημένα και ειδοποίησέ με: ${name}`}>
+      <Svg width={26} height={26} viewBox="0 0 24 24" fill={on ? C.accent : 'none'} stroke={on ? C.accent : C.ink2} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <Path d={HEART_PATH} />
+      </Svg>
+    </Pressable>
   );
 }
 
-function WatchSheet({ offerId, chain, itemCode, name, watch, onClose }: {
+// «Πότε να σε ειδοποιούμε» for a followed product (Λίστα › Αγαπημένα).
+export function AlertSheet({ offerId, chain, itemCode, name, watch, onClose }: {
   offerId?: string;
   chain: string | null;
   itemCode: string | null;
@@ -101,7 +130,7 @@ function WatchSheet({ offerId, chain, itemCode, name, watch, onClose }: {
       await saveWatch({ ...target, onOffer, onDrop, targetPrice });
       const state = await enableNotifications();
       onClose();
-      showToast({ message: RESULT[state], durationMs: 5000 });
+      showToast({ message: state === 'on' ? 'Αποθηκεύτηκε.' : FOLLOWED[state], durationMs: 5000 });
     } catch {
       setError('Δεν αποθηκεύτηκε. Έλεγξε τη σύνδεση και δοκίμασε ξανά.');
     } finally {
@@ -113,9 +142,8 @@ function WatchSheet({ offerId, chain, itemCode, name, watch, onClose }: {
     if (!watch) return;
     setBusy(true);
     try {
-      await removeWatch(watch.id);
+      await unfollow(watch);
       onClose();
-      showToast({ message: 'Δεν θα σε ειδοποιούμε πια για αυτό το προϊόν.' });
     } catch {
       setError('Δεν έγινε. Δοκίμασε ξανά.');
     } finally {
@@ -128,9 +156,9 @@ function WatchSheet({ offerId, chain, itemCode, name, watch, onClose }: {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Κλείσιμο" />
         <View style={styles.sheet} accessibilityViewIsModal>
-          <Text style={styles.title} accessibilityRole="header">Ειδοποίησέ με</Text>
+          <Text style={styles.title} accessibilityRole="header">Πότε να σε ειδοποιούμε</Text>
           <Text style={styles.name} numberOfLines={2}>{name}</Text>
-          <Text style={styles.lead}>Παρακολουθούμε αυτό το προϊόν σε όλα τα καταστήματα που το έχουν.</Text>
+          <Text style={styles.lead}>Το παρακολουθούμε σε όλα τα καταστήματα που το έχουν.</Text>
 
           <Option label="Όταν μπει σε προσφορά" sub="σε οποιοδήποτε κατάστημα" on={onOffer} onPress={() => setOnOffer((v) => !v)} />
           <Option label="Όταν πέσει η τιμή" sub={watch?.startPrice != null ? `κάτω από ${formatPrice(watch.startPrice)}` : 'κάτω από τη σημερινή χαμηλότερη'} on={onDrop} onPress={() => setOnDrop((v) => !v)} />
@@ -155,11 +183,11 @@ function WatchSheet({ offerId, chain, itemCode, name, watch, onClose }: {
           {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
 
           <Pressable style={[styles.primary, busy && { opacity: 0.6 }]} onPress={save} disabled={busy} accessibilityRole="button">
-            <Text style={styles.primaryText}>{watch ? 'Αποθήκευση' : 'Ενεργοποίηση'}</Text>
+            <Text style={styles.primaryText}>Αποθήκευση</Text>
           </Pressable>
           {watch ? (
             <Pressable style={styles.stop} onPress={stop} disabled={busy} accessibilityRole="button">
-              <Text style={styles.stopText}>Σταμάτα την ειδοποίηση</Text>
+              <Text style={styles.stopText}>Αφαίρεση από τα Αγαπημένα</Text>
             </Pressable>
           ) : null}
           <Pressable style={styles.stop} onPress={onClose} accessibilityRole="button">
@@ -193,12 +221,11 @@ function Option({ label, sub, on, onPress }: { label: string; sub?: string; on: 
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
-    button: {
-      marginTop: Space[3], minHeight: 52, flexDirection: 'row', gap: Space[2], alignItems: 'center', justifyContent: 'center',
-      borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface,
+    heart: {
+      width: 56, height: 56, alignItems: 'center', justifyContent: 'center',
+      borderRadius: 28, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface,
     },
-    buttonOn: { backgroundColor: C.bgSoft },
-    buttonText: { ...T.text.button, color: C.brandText },
+    heartOn: { borderColor: C.accent, backgroundColor: C.discountBg },
     backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
     sheet: {
       backgroundColor: C.surface, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg,

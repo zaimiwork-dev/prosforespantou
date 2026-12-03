@@ -15,8 +15,12 @@ import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
-import { WatchButton } from '@/components/watch-sheet';
+import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
+import { addNote, isNote, removeFromList, useShoppingList } from '@/lib/shopping-list';
+import { tap } from '@/lib/haptics';
+import { showToast } from '@/components/ui/toast';
+import Svg, { Path } from 'react-native-svg';
 import { OfferSkeleton } from '@/components/offer/offer-skeleton';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { PriceHistory } from '@/components/offer/price-history-chart';
@@ -107,12 +111,11 @@ export default function ItemScreen() {
       ) : null}
       {!onOffer ? (
         <Text style={styles.note}>
-          Δεν είναι σε προσφορά αυτή τη στιγμή. Πάτησε «Ειδοποίησέ με» για να μάθεις μόλις μπει σε προσφορά σε οποιοδήποτε κατάστημα.
+          Δεν είναι σε προσφορά αυτή τη στιγμή. Πάτησε την καρδιά για να μάθεις μόλις μπει σε προσφορά σε οποιοδήποτε κατάστημα.
         </Text>
       ) : null}
 
-      <WatchButton chain={item.chain} itemCode={item.code} name={item.name} />
-      <ReportLink chain={item.chain} code={item.code} name={item.name} price={ownPrice} />
+      <ItemActions chain={item.chain} code={item.code} name={item.name} />
 
       <View style={styles.section}>
         <Text style={styles.h2}>Τιμές ανά κατάστημα</Text>
@@ -129,7 +132,49 @@ export default function ItemScreen() {
           <PriceHistory timeline={timeline} price={ownPrice} />
         </View>
       ) : null}
+
+      <View style={styles.footLinks}>
+        <ReportLink chain={item.chain} code={item.code} name={item.name} price={ownPrice} />
+      </View>
     </ScrollView>
+  );
+}
+
+// ♡ and «Στη λίστα», as on the offer page. An item that is not on offer goes on
+// the list as a written line (its name): the list prices offers only.
+function ItemActions({ chain, code, name }: { chain: string; code: string; name: string }) {
+  const T = useType();
+  const C = T.c;
+  const styles = useMemo(() => makeStyles(T), [T]);
+  const { items } = useShoppingList();
+  const key = name.replace(/\s+/g, ' ').trim().slice(0, 80).toLocaleLowerCase('el');
+  const line = items.find((i) => isNote(i) && i.name.toLocaleLowerCase('el') === key);
+  return (
+    <View style={styles.actions}>
+      <FollowHeart chain={chain} itemCode={code} name={name} />
+      <Pressable
+        style={[styles.listBtn, line && styles.listBtnOn]}
+        onPress={() => {
+          tap();
+          if (line) {
+            showToast({ message: 'Είναι ήδη στη λίστα.', actionLabel: 'Αφαίρεση', onAction: () => void removeFromList(line.id) });
+            return;
+          }
+          void addNote(name);
+          showToast({ message: 'Προστέθηκε στη λίστα' });
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={line ? 'Είναι ήδη στη λίστα' : 'Πρόσθεσε στη λίστα'}>
+        {line ? (
+          <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={C.brandText} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+            <Path d="M5 12.5l4.5 4.5L19 7.5" />
+          </Svg>
+        ) : null}
+        <Text style={[styles.listBtnText, line && { color: C.brandText }]} numberOfLines={1}>
+          Στη λίστα
+        </Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -236,4 +281,12 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     right: { alignItems: 'flex-end' },
     rowPrice: { ...T.text.price, color: C.ink, fontVariant: ['tabular-nums'] },
     diff: { ...T.text.secondary, color: C.ink3Text },
+    actions: { flexDirection: 'row', alignItems: 'center', gap: Space[2], marginTop: Space[4] },
+    listBtn: {
+      flex: 1, minWidth: 0, height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Space[2],
+      borderRadius: 28, borderWidth: 2, borderColor: C.brand, backgroundColor: C.brand, paddingHorizontal: Space[3],
+    },
+    listBtnOn: { backgroundColor: C.surface, borderColor: C.brandText },
+    listBtnText: { ...T.text.button, color: '#fff' },
+    footLinks: { marginTop: Space[6], alignItems: 'center' },
   });

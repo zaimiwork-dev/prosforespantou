@@ -13,10 +13,9 @@ import { api, ApiError, type OfferResponse } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
-import { favouriteKeyFor, toggleFavourite, useFavourites } from '@/lib/favourites';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
-import { WatchButton } from '@/components/watch-sheet';
+import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
 import { ShareOfferButton } from '@/components/share-offer';
 import { recordView } from '@/lib/recently-viewed';
@@ -203,11 +202,8 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       {offer.verdict && !muted ? <Text style={styles.verdict}>{VERDICT_LABEL[offer.verdict]}</Text> : null}
 
       <ListActions offer={offer} />
-      {/* «Ειδοποίησέ με»: on offer anywhere / cheaper / my price (lib/alerts). */}
-      <WatchButton offerId={offer.id} chain={offer.chain} itemCode={offer.itemCode ?? null} name={offer.title || offer.name} />
 
       {updated ? <Text style={styles.fresh}>Ενημερώθηκε {updated}</Text> : null}
-      <ReportLink offerId={offer.id} name={offer.title || offer.name} price={offer.price} />
 
       {exp.upcoming && exp.startFull ? (
         <Text style={styles.upcoming}>Η προσφορά ξεκινά στις {exp.startFull}</Text>
@@ -229,16 +225,6 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       ) : null}
 
       {offer.description ? <Text style={styles.description}>{offer.description}</Text> : null}
-
-      {offer.leafletUrl ? (
-        <Pressable
-          style={styles.secondary}
-          onPress={openLeaflet}
-          accessibilityRole="button"
-          accessibilityLabel={`Δες το φυλλάδιο του ${chain?.name ?? 'καταστήματος'}`}>
-          <Text style={styles.secondaryText}>Δες το φυλλάδιο</Text>
-        </Pressable>
-      ) : null}
 
       <View style={styles.section}>
         <Text style={styles.h2}>Σε άλλα καταστήματα</Text>
@@ -267,74 +253,55 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
           />
         </View>
       ) : null}
+
+      {/* Secondary actions as small links at the end (owner 2026-12-03: «too
+          many options to push»); sharing stays in the top bar. */}
+      <View style={styles.footLinks}>
+        {offer.leafletUrl ? (
+          <Pressable
+            style={styles.footLink}
+            onPress={openLeaflet}
+            accessibilityRole="link"
+            accessibilityLabel={`Δες το φυλλάδιο του ${chain?.name ?? 'καταστήματος'}`}>
+            <Text style={styles.footLinkText}>Δες το φυλλάδιο</Text>
+          </Pressable>
+        ) : null}
+        <ReportLink offerId={offer.id} name={offer.title || offer.name} price={offer.price} />
+      </View>
     </ScrollView>
   );
 }
 
-// Heart, quantity and «Στη λίστα». The stepper only chooses how many to add;
-// the list's own quantity is changed on the Λίστα tab. The pill shows a tick
-// while the offer is on the list and keeps adding the chosen amount.
+// Only two buttons (owner 2026-12-03): ♡ = favourite + alerts (FollowHeart),
+// and «Στη λίστα». Each further tap on «Στη λίστα» adds one more; the amount
+// is changed on the Λίστα tab.
 function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const { items } = useShoppingList();
-  const { favourites } = useFavourites();
-  const [qty, setQty] = useState(1);
   const onList = items.some((i) => i.id === offer.id);
-  const fav = favourites.some((f) => f.key === favouriteKeyFor(offer));
   return (
     <View style={styles.actions}>
-      <Pressable
-        style={[styles.favBtn, fav && styles.favBtnOn]}
-        onPress={() => {
-          tap();
-          if (!fav) noteInterest('favourite', { category: offer.category, chain: offer.chain });
-          toggleFavourite(offer);
-        }}
-        accessibilityRole="button"
-        accessibilityState={{ selected: fav }}
-        accessibilityLabel={fav ? 'Αφαίρεση από τα αγαπημένα' : 'Πρόσθεσε στα αγαπημένα'}>
-        <Svg width={26} height={26} viewBox="0 0 24 24" fill={fav ? C.accent : 'none'} stroke={fav ? C.accent : C.ink2} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-          <Path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z" />
-        </Svg>
-      </Pressable>
-      <View style={styles.stepper}>
-        <Pressable
-          onPress={() => setQty((q) => Math.max(1, q - 1))}
-          accessibilityRole="button"
-          accessibilityLabel="Μείωση ποσότητας"
-          style={styles.step}>
-          <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2.5} strokeLinecap="round">
-            <Path d="M5 12h14" />
-          </Svg>
-        </Pressable>
-        <Text style={styles.qty} accessibilityLabel={`Ποσότητα ${qty}`}>
-          {qty}
-        </Text>
-        <Pressable
-          onPress={() => setQty((q) => Math.min(99, q + 1))}
-          accessibilityRole="button"
-          accessibilityLabel="Αύξηση ποσότητας"
-          style={styles.step}>
-          <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2.5} strokeLinecap="round">
-            <Path d="M5 12h14M12 5v14" />
-          </Svg>
-        </Pressable>
-      </View>
+      <FollowHeart
+        offerId={offer.id}
+        chain={offer.chain}
+        itemCode={offer.itemCode ?? null}
+        name={offer.title || offer.name}
+        onFollow={() => noteInterest('favourite', { category: offer.category, chain: offer.chain })}
+      />
       <Pressable
         style={[styles.listBtn, onList && styles.listBtnOn]}
         onPress={() => {
           tap();
           const have = items.find((i) => i.id === offer.id);
-          void addToList(offer, qty);
+          void addToList(offer, 1);
           noteInterest('list_add', { category: offer.category, chain: offer.chain });
           showToast({
-            message: have ? `Στη λίστα: ${have.quantity + qty} τεμάχια` : 'Προστέθηκε στη λίστα',
+            message: have ? `Στη λίστα: ${have.quantity + 1} τεμάχια` : 'Προστέθηκε στη λίστα',
             actionLabel: 'Αναίρεση',
-            onAction: () => void changeQuantity(offer.id, -qty),
+            onAction: () => void changeQuantity(offer.id, -1),
           });
-          setQty(1);
         }}
         accessibilityRole="button"
         accessibilityLabel={onList ? 'Στη λίστα. Πάτησε για να προσθέσεις ακόμα' : 'Πρόσθεσε στη λίστα'}>
@@ -418,29 +385,6 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     unitText: { ...T.text.bodyStrong, color: C.ink },
     verdict: { ...T.text.bodyStrong, color: C.good, marginTop: Space[2] },
     actions: { flexDirection: 'row', alignItems: 'center', gap: Space[2], marginTop: Space[4] },
-    favBtn: {
-      width: 56,
-      height: 56,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: 28,
-      borderWidth: 1,
-      borderColor: C.line2,
-      backgroundColor: C.surface,
-    },
-    favBtnOn: { borderColor: C.accent, backgroundColor: C.discountBg },
-    stepper: {
-      height: 56,
-      flexDirection: 'row',
-      alignItems: 'center',
-      borderRadius: 28,
-      backgroundColor: C.bgSoft,
-      borderWidth: 1,
-      borderColor: C.line,
-      paddingHorizontal: 2,
-    },
-    step: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
-    qty: { ...T.text.bodyStrong, minWidth: 24, textAlign: 'center', color: C.ink },
     listBtn: {
       flex: 1,
       minWidth: 0,
@@ -472,17 +416,9 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     dateValue: { fontFamily: Fonts.sans900, fontSize: T.bodyLg, lineHeight: T.bodyLg + 6, color: C.ink, marginTop: 2 },
     dateSub: { ...T.text.caption, color: C.ink3Text, marginTop: 2 },
     description: { ...T.text.body, color: C.ink2, marginTop: Space[4] },
-    secondary: {
-      marginTop: Space[4],
-      minHeight: 52,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: Radius.pill,
-      borderWidth: 2,
-      borderColor: C.brandText,
-      backgroundColor: C.surface,
-    },
-    secondaryText: { ...T.text.button, color: C.brandText },
+    footLinks: { marginTop: Space[6], alignItems: 'center', gap: Space[1] },
+    footLink: { minHeight: 48, justifyContent: 'center', paddingHorizontal: Space[3] },
+    footLinkText: { ...T.text.bodyStrong, color: C.brandText, textDecorationLine: 'underline' },
     section: { marginTop: Space[6] },
     h2: { ...T.text.h2, color: C.ink, marginBottom: Space[3] },
   });

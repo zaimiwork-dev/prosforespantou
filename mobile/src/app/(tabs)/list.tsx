@@ -34,7 +34,9 @@ import { useSettings } from '@/lib/settings';
 import { atChain, cheaperElsewhere, type CheaperElsewhere } from '@shared/list-basket';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
 
-type Tab = 'list' | 'favourites' | 'alerts';
+// Two segments (owner 2026-12-03): «Αγαπημένα» = the followed products
+// (heart = favourite + alerts, components/watches-view).
+type Tab = 'list' | 'favourites';
 
 export default function ListScreen() {
   const T = useType();
@@ -44,6 +46,7 @@ export default function ListScreen() {
   const { items, loaded } = useShoppingList();
   const { favourites } = useFavourites();
   const { watches } = useWatches();
+  const favCount = watches.length + favourites.length;
   useFocusEffect(useCallback(() => track('page_view', { page: 'list' }), []));
 
   return (
@@ -51,9 +54,7 @@ export default function ListScreen() {
       <Text style={styles.h1} accessibilityRole="header">Λίστα</Text>
       <View style={styles.segment} accessibilityRole="tablist">
         <SegmentButton label={`Λίστα${items.length ? ` (${items.length})` : ''}`} selected={tab === 'list'} onPress={() => setTab('list')} />
-        <SegmentButton label={`Αγαπημένα${favourites.length ? ` (${favourites.length})` : ''}`} selected={tab === 'favourites'} onPress={() => setTab('favourites')} />
-        {/* «Ειδοποίησέ με» watches (components/watches-view). */}
-        <SegmentButton label={`Ειδοποιήσεις${watches.length ? ` (${watches.length})` : ''}`} selected={tab === 'alerts'} onPress={() => setTab('alerts')} />
+        <SegmentButton label={`Αγαπημένα${favCount ? ` (${favCount})` : ''}`} selected={tab === 'favourites'} onPress={() => setTab('favourites')} />
       </View>
       {!loaded ? (
         <View style={styles.center}>
@@ -62,7 +63,7 @@ export default function ListScreen() {
       ) : tab === 'list' ? (
         <ShoppingListView items={items} />
       ) : (
-        tab === 'favourites' ? <FavouritesView /> : <WatchesView />
+        <WatchesView legacy={<LegacyFavourites />} legacyCount={favourites.length} />
       )}
     </SafeAreaView>
   );
@@ -408,28 +409,20 @@ function StepButton({ label, onPress, minus = false }: { label: string; onPress:
   );
 }
 
-function FavouritesView() {
+// Hearts saved on the phone before 2026-12-03 (no alert behind them): kept
+// under the followed products until removed.
+function LegacyFavourites() {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const { favourites } = useFavourites();
   const chains = useChains();
 
-  if (favourites.length === 0) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.emptyTitle}>Δεν έχεις αγαπημένα ακόμα</Text>
-        <Text style={styles.emptyText}>Πάτησε την καρδιά σε ένα προϊόν για να το βρίσκεις εύκολα εδώ.</Text>
-        <Pressable style={styles.primary} onPress={() => router.navigate('/deals')} accessibilityRole="button">
-          <Text style={styles.primaryText}>Δες προσφορές</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  if (favourites.length === 0) return null;
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.multi}>Πάτησε ένα προϊόν για να δεις τις τρέχουσες τιμές του.</Text>
+    <View>
+      <Text style={styles.multi}>Παλιότερα αγαπημένα. Άνοιξέ τα και πάτησε την καρδιά για να σε ειδοποιούμε.</Text>
       {favourites.map((f) => (
         <View key={f.key} style={styles.favRow}>
           {/* Opens a search, not the saved offer: the offer seen when saving may
@@ -455,7 +448,7 @@ function FavouritesView() {
           </Pressable>
         </View>
       ))}
-    </ScrollView>
+    </View>
   );
 }
 

@@ -373,7 +373,7 @@ export default function SearchScreen() {
                   <Text style={styles.noOfferTitle}>
                     {catalog.rows.some((p) => p.price?.kind === 'offer') ? `Προϊόντα για «${searched}»` : 'Δεν είναι σε προσφορά αυτή τη στιγμή'}
                   </Text>
-                  <Text style={styles.noOfferSub}>Οι τιμές τους στα καταστήματα. Πάτησε ένα για σύγκριση και «Ειδοποίησέ με».</Text>
+                  <Text style={styles.noOfferSub}>Οι τιμές τους στα καταστήματα. Πάτησε ένα για σύγκριση ή για να το βάλεις στα αγαπημένα.</Text>
                   {catalog.rows.map((p) => <ProductRowView key={p.productId} p={p} />)}
                   {catalog.total > catalog.rows.length ? <AllProductsLink query={searched} /> : null}
                 </View>
@@ -414,7 +414,7 @@ function AllProductsLink({ query }: { query: string }) {
       accessibilityLabel={`Όλα τα προϊόντα για «${query}», και όσα δεν είναι σε προσφορά`}>
       <View style={{ flex: 1 }}>
         <Text style={styles.allTitle}>Όλα τα προϊόντα για «{query}»</Text>
-        <Text style={styles.allSub}>Και όσα δεν είναι σε προσφορά: τιμές σε κάθε κατάστημα, «Ειδοποίησέ με»</Text>
+        <Text style={styles.allSub}>Και όσα δεν είναι σε προσφορά, με τις τιμές σε κάθε κατάστημα</Text>
       </View>
       <Text style={styles.allChevron} accessible={false}>›</Text>
     </Pressable>
