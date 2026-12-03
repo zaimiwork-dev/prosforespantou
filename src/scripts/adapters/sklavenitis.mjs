@@ -27,12 +27,20 @@
 // FRAGILITY: the offer page is HTML scraping, so any markup change at
 // sklavenitis.gr can break the selectors. Spot-check after running.
 
+// .env.local too: it holds the R2 keys. The Windows task runs this file on the
+// owner's PC, where ingest-offers' own 'dotenv/config' reads only .env (the
+// database), so the image mirror said «no storage backend» on every run and
+// Σκλαβενίτης pictures stayed hotlinked at 450 px (found 2026-12-03).
+import 'dotenv/config';
+import dotenv from 'dotenv';
 import { load as loadHtml } from 'cheerio';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
-import { sharpChainImage } from '../../lib/chain-images.ts';
+import { sharpChainImage, sklavenitisOriginal } from '../../lib/chain-images.ts';
 import { installProxyFromEnv } from '../lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
+
+dotenv.config({ path: '.env.local' });
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const ALLOW_PARTIAL_DRY_RUN = process.env.ALLOW_PARTIAL_DRY_RUN === '1';
@@ -234,6 +242,8 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
       chain: 'sklavenitis',
       items: offers,
       match: (u) => u.includes('sklavenitis.gr'),
+      // From the 1600 px original; the mirror keeps an 800 px WebP.
+      rewrite: sklavenitisOriginal,
     });
     mirrorWarnings = mirror.warnings;
   }

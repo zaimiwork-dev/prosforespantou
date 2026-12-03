@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sharpChainImage } from './chain-images';
+import { sharpChainImage, sklavenitisOriginal } from './chain-images';
 
 describe('sharpChainImage', () => {
   it('turns a Σκλαβενίτης 180 px list picture into the 450 px one', () => {
@@ -19,5 +19,16 @@ describe('sharpChainImage', () => {
     expect(sharpChainImage('https://example.com/images/Product/1.jpg')).toBe('https://example.com/images/Product/1.jpg');
     expect(sharpChainImage(null)).toBeNull();
     expect(sharpChainImage(undefined)).toBeNull();
+  });
+});
+
+describe('sklavenitisOriginal', () => {
+  it('points the mirror at the 1600 px original', () => {
+    for (const size of ['Product', 'ProductDetail']) {
+      expect(sklavenitisOriginal(`https://s1.sklavenitis.gr/images/${size}/files/ProductMedia/Products/1468530/1.jpg`))
+        .toBe('https://s1.sklavenitis.gr/images/1600x1600/files/ProductMedia/Products/1468530/1.jpg');
+    }
+    expect(sklavenitisOriginal('https://images.prosforespantou.gr/sklavenitis/a.webp')).toBe('https://images.prosforespantou.gr/sklavenitis/a.webp');
+    expect(sklavenitisOriginal(null)).toBeNull();
   });
 });

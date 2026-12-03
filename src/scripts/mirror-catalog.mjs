@@ -46,6 +46,12 @@ const HOST_MATCH = {
   wolt: ['wolt.com'], // mostly dead links; low yield, kept for completeness
 };
 
+// chain → the source worth mirroring (the store's biggest copy; the mirror
+// keeps an 800 px WebP).
+const REWRITE = {
+  sklavenitis: async () => (await import('../lib/chain-images.ts')).sklavenitisOriginal,
+};
+
 async function run() {
   if (!HOST_MATCH[CHAIN]) {
     console.error(`Set CHAIN to one of: ${Object.keys(HOST_MATCH).join(', ')}`);
@@ -84,6 +90,7 @@ async function run() {
     items,
     match: (u) => hosts.some((h) => u.includes(h)),
     maxNew: MIRROR_MAX_NEW,
+    rewrite: REWRITE[CHAIN] ? await REWRITE[CHAIN]() : null,
   });
 
   let written = 0;

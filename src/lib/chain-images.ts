@@ -15,3 +15,14 @@ export function sharpChainImage(url: string | null | undefined): string | null {
   if (!url) return url ?? null;
   return url.replace(SKLAVENITIS_THUMB, '$1ProductDetail/').replace(BAZAAR_CACHE, '$1$2$3');
 }
+
+// The picture worth keeping on our own mirror (images.prosforespantou.gr): the
+// mirror shrinks to an 800 px WebP, so it should start from the store's
+// biggest copy. Σκλαβενίτης: /images/1600x1600/… (~370 KB, checked 12-03) —
+// too heavy to show directly, right as the mirror's source.
+const SKLAVENITIS_ANY = /^(https?:\/\/s1\.sklavenitis\.gr\/images\/)(?:Product|ProductDetail)\//;
+
+export function sklavenitisOriginal(url: string | null | undefined): string | null {
+  if (!url) return url ?? null;
+  return url.replace(SKLAVENITIS_ANY, '$11600x1600/');
+}
