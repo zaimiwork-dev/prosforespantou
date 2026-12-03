@@ -11,7 +11,8 @@
 
 // Explicit .ts extensions: this module is imported by node-run scripts
 // (recompute-comparison-counts.mjs) where type-stripping needs them.
-import { samePack } from './packaging.ts';
+import { sameSize } from './packaging.ts';
+import { sameNetSize } from './pack-info.ts';
 import { filterComparable } from './offer-similarity.ts';
 import { pickShelfRows, type ShelfSnapshotInput } from './shelf-comparison.ts';
 import type { FreshChains } from './feed-freshness.ts';
@@ -47,6 +48,10 @@ type ComparisonArgs = {
   // kind='normal' snapshots for the cluster's productIds (feed freshness +
   // chain exclusions are enforced here via pickShelfRows).
   snapshots?: ShelfSnapshotInput[];
+  // The store's name for a snapshot's item (by its chain item code), when
+  // known: a regular price whose item states another net size is not a
+  // comparison (sameNetSize). Without it, no size check on shelf rows.
+  snapshotName?: (snap: ShelfSnapshotInput & { chainItemcode?: string | null }) => string | null | undefined;
   // Chains whose catalog feed is alive (lib/feed-freshness). Must be the same
   // map the action loads, or the chip and the sheet disagree.
   freshChains?: FreshChains;
@@ -72,6 +77,7 @@ export function comparisonRivals({
   verdictOf = () => undefined,
   linkedOffers = [],
   linkedSnapshots = [],
+  snapshotName,
   now = new Date(),
 }: ComparisonArgs): RivalRow[] {
   const rows: RivalRow[] = [];
@@ -87,10 +93,10 @@ export function comparisonRivals({
   // verdicts, then the variant/quantity/similarity/per-chain-best filter,
   // then the 8-row cap.
   // Other chains only (the sheet never shows the shopper's own chain).
-  const sameSize = pool.filter((d) =>
-    d.supermarket !== source.supermarket && samePack(source.productName, d.productName));
+  const sizedRows = pool.filter((d) =>
+    d.supermarket !== source.supermarket && sameSize(source.productName, d.productName));
   const sideOf = (d: ComparisonCandidate) => ({ chain: d.supermarket, code: d.chainItemcode, name: d.productName });
-  const vetted = filterByVerdict(sideOf(source), sameSize, sideOf, verdictOf);
+  const vetted = filterByVerdict(sideOf(source), sizedRows, sideOf, verdictOf);
   const comparable = filterComparable(
     source.productName,
     vetted,
@@ -108,7 +114,8 @@ export function comparisonRivals({
   // at its own chain (the link is a checked same-item verdict). Excluded chains
   // mirror the action: the source chain plus EVERY chain that had an offer
   // (cluster or linked), even one the guards dropped.
-  const shelfSnaps = [...(barcodeBacked ? snapshots : []), ...linkedSnapshots];
+  const shelfSnaps = [...(barcodeBacked ? snapshots : []), ...linkedSnapshots]
+    .filter((sn) => !snapshotName || sameNetSize(source.productName, snapshotName(sn)));
   if (shelfSnaps.length > 0) {
     const excludedChains = new Set<string>();
     if (source.supermarket) excludedChains.add(source.supermarket);

@@ -27,6 +27,9 @@ import type { PricePoint } from './watch-alerts.ts';
 // Structural, like the other loaders in lib (no Prisma import here).
 type FindMany = { findMany(args: any): Promise<any[]> };
 export type ListPricesReader = {
+  // Optional so existing fakes keep working; the size check then skips the
+  // product-name fallback for code-less snapshots.
+  product?: FindMany;
   discount: FindMany;
   priceSnapshot: FindMany;
   chainProductMapping: FindMany;
@@ -109,6 +112,27 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
   ]);
   const snapsOf = new Map<string, Snap[]>();
   for (const sn of snaps as Snap[]) snapsOf.set(sn.productId, [...(snapsOf.get(sn.productId) ?? []), sn]);
+
+  // The store's own name for each snapshot's item: a regular price whose item
+  // states another net size is not a comparison (comparisonRivals snapshotName).
+  const snapItems = [...new Map((snaps as Snap[])
+    .filter((sn) => sn.supermarket && sn.chainItemcode)
+    .map((sn) => [itemKey({ chain: sn.supermarket as string, code: sn.chainItemcode as string }), { supermarket: sn.supermarket as string, chainItemcode: sn.chainItemcode as string }]))
+    .values()];
+  const snapNames: { supermarket: string; chainItemcode: string; itemName: string | null }[] = snapItems.length === 0 ? [] :
+    await prisma.chainProductMapping.findMany({ where: { OR: snapItems }, select: { supermarket: true, chainItemcode: true, itemName: true } });
+  const nameOfItem = new Map(snapNames.map((m) => [itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.itemName]));
+  // Snapshots written before the item-code column (June 2026) have none: their
+  // product's own name is the best statement of their size (a My Market 500g
+  // snapshot sat on the product a 1kg item had been filed under).
+  const codeless = [...new Set((snaps as Snap[]).filter((sn) => !sn.chainItemcode).map((sn) => sn.productId))];
+  const productNames: { id: string; name: string }[] = codeless.length === 0 || !prisma.product ? [] :
+    await prisma.product.findMany({ where: { id: { in: codeless } }, select: { id: true, name: true } });
+  const nameOfProduct = new Map(productNames.map((p) => [p.id, p.name]));
+  const snapshotName = (sn: { supermarket: string | null; chainItemcode?: string | null; productId?: string }) =>
+    sn.supermarket && sn.chainItemcode
+      ? nameOfItem.get(itemKey({ chain: sn.supermarket, code: sn.chainItemcode })) ?? null
+      : (sn.productId ? nameOfProduct.get(sn.productId) ?? null : null);
   const linkedSnapsOf = (l: ItemRef) => {
     const pid = productOfItem.get(itemKey(l));
     return pid ? (snapsOf.get(pid) ?? []).filter((sn) => sn.supermarket === l.chain) : [];
@@ -126,6 +150,7 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
       verdictOf,
       linkedOffers: linkedOffersOf(s),
       linkedSnapshots: (linkedOf.get(s.key) ?? []).flatMap(linkedSnapsOf),
+      snapshotName,
       now,
     }));
   }

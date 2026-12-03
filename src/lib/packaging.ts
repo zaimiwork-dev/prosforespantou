@@ -6,6 +6,7 @@
 //
 // Pure + strip-safe so the .mjs resolver and the .ts server actions both import
 // it (no enums/namespaces/decorators).
+import { sameNetSize } from './pack-info.ts';
 
 /**
  * How many sellable units the name implies.
@@ -86,6 +87,13 @@ export function statedPieces(name: string | null | undefined): number | null {
  *         both names say 15 pieces, and that is what matters.
  * A name that states nothing is never blocked by one that does.
  */
+// Same pieces AND same net weight/volume (lib/pack-info sameNetSize): what
+// every comparison row must pass (persona test round 2: a 1kg tub priced beside
+// 500g tubs filed on the same product).
+export function sameSize(a: string | null | undefined, b: string | null | undefined): boolean {
+  return samePack(a, b) && sameNetSize(a, b);
+}
+
 export function samePack(a: string | null | undefined, b: string | null | undefined): boolean {
   const sa = statedPieces(a);
   const sb = statedPieces(b);

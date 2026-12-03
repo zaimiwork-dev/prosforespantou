@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { comparisonChainCount } from './comparison-count';
+import { comparisonChainCount, comparisonRivals } from './comparison-count';
 // The rules under test, with every pair confirmed by the AI check.
 const ALL_SAME = () => 'same' as const;
 import { pairKey, type Verdict } from './comparison-verdict';
@@ -150,5 +150,21 @@ describe('comparisonChainCount', () => {
     expect(comparisonChainCount({ ...args, verdictOf: (k: string) => verdicts.get(k) })).toBe(0);
     // Not judged yet: hidden until its first nightly check ('require-same').
     expect(comparisonChainCount(args)).toBe(0);
+  });
+});
+
+describe('regular prices of another net size are not comparisons (persona test round 2)', () => {
+  it('drops the shelf price of a 500g item from the sheet of a 1kg item', () => {
+    const source = { id: 's', supermarket: 'sklavenitis', chainItemcode: '1674141', productName: 'ΦΑΓΕ Total Γιαούρτι Στραγγιστό 2% Χωρίς λακτόζη 1kg', discountedPrice: 3.75 };
+    const snaps = [
+      { supermarket: 'galaxias', price: 2.97, recordedAt: daysAgo(1), chainItemcode: '5201054002711' },
+      { supermarket: 'ab', price: 5.76, recordedAt: daysAgo(1), chainItemcode: '7805207' },
+    ];
+    const names: Record<string, string> = { '5201054002711': 'ΦΑΓΕ TOTAL 2% 500ΓΡ.', '7805207': 'TOTAL Γιαούρτι Στραγγιστό 2% Χωρίς Λακτόζη 1kg' };
+    const rows = comparisonRivals({
+      source, clusterOffers: [], barcodeBacked: true, snapshots: snaps, freshChains: new Map([['galaxias', daysAgo(1).toISOString()], ['ab', daysAgo(1).toISOString()]]),
+      verdictOf: ALL_SAME, snapshotName: (sn) => names[sn.chainItemcode ?? ''], now: NOW,
+    });
+    expect(rows.map((r) => r.supermarket)).toEqual(['ab']);
   });
 });

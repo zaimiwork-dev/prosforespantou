@@ -2,7 +2,9 @@
 
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
-import { samePack } from '@/lib/packaging';
+import { sameSize } from '@/lib/packaging';
+import { sameNetSize } from '@/lib/pack-info';
+import { itemKey } from '@/lib/comparison-verdict';
 import { filterComparable } from '@/lib/offer-similarity';
 import { filterByVerdict, loadVerdictLookup, pairKeyOf } from '@/lib/comparison-verdict';
 import { linkedItems, loadLinksFor } from '@/lib/item-links';
@@ -84,8 +86,8 @@ export async function getPriceComparison(discountId: string) {
         // «ΦΘΗΝΟΤΕΡΑ» on another AB «Ψωμί Τοστ Ολικής Άλεσης 720g» at 1,93 €
         // (AB names carry no brand). A 12-pack sharing a canonical product
         // with single units must not be priced against them either.
-        const sameSize = others.filter((d) =>
-          d.supermarket !== source.supermarket && samePack(source.productName, d.productName));
+        const sizedRows = others.filter((d) =>
+          d.supermarket !== source.supermarket && sameSize(source.productName, d.productName));
 
         // AI verdicts (lib/comparison-verdict, owner decision 2026-11-22): a
         // pair the nightly check judged different or unsure is never shown.
@@ -94,9 +96,9 @@ export async function getPriceComparison(discountId: string) {
         // Keyed by each chain's own item code (its «slot»), so a renamed
         // listing keeps its verdict. A linked offer passes on its own link row.
         const sourceSide = { chain: source.supermarket, code: source.chainItemcode, name: source.productName };
-        const sideOf = (d: (typeof sameSize)[number]) => ({ chain: d.supermarket, code: d.chainItemcode, name: d.productName });
-        const verdictOf = await loadVerdictLookup(prisma, sameSize.map((d) => pairKeyOf(sourceSide, sideOf(d))));
-        const vetted = filterByVerdict(sourceSide, sameSize, sideOf, verdictOf);
+        const sideOf = (d: (typeof sizedRows)[number]) => ({ chain: d.supermarket, code: d.chainItemcode, name: d.productName });
+        const verdictOf = await loadVerdictLookup(prisma, sizedRows.map((d) => pairKeyOf(sourceSide, sideOf(d))));
+        const vetted = filterByVerdict(sourceSide, sizedRows, sideOf, verdictOf);
 
         // Mis-mapped productIds (several chain SKUs on one canonical product)
         // would otherwise render DIFFERENT products as "the same item elsewhere"
@@ -142,7 +144,7 @@ export async function getPriceComparison(discountId: string) {
         // a stable price has no recent row. SHELF_PRICE_MAX_AGE_DAYS is only
         // a sanity cap here. No `take`: on-change snapshots are few per chain.
         const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
-        const select = { supermarket: true, price: true, recordedAt: true };
+        const select = { supermarket: true, price: true, recordedAt: true, chainItemcode: true, productId: true };
         const [freshChains, clusterSnaps, linkedSnaps] = await Promise.all([
           loadFreshShelfChains(prisma, now),
           barcode
@@ -161,7 +163,30 @@ export async function getPriceComparison(discountId: string) {
             : Promise.resolve([]),
         ]);
 
-        const shelfRows = pickShelfRows({ snapshots: [...clusterSnaps, ...linkedSnaps], excludedChains, freshChains, now });
+        // A regular price whose item states another net size is not this item
+        // (lockstep with comparisonRivals snapshotName): a Σκλαβενίτης 1kg tub was
+        // shown beside 500g tubs filed on the same product (persona test round 2).
+        const allSnaps = [...clusterSnaps, ...linkedSnaps];
+        const snapItems = [...new Map(allSnaps
+          .filter((sn) => sn.supermarket && sn.chainItemcode)
+          .map((sn) => [itemKey({ chain: sn.supermarket as string, code: sn.chainItemcode as string }), { supermarket: sn.supermarket as string, chainItemcode: sn.chainItemcode as string }]))
+          .values()];
+        const snapNames = snapItems.length === 0 ? [] : await prisma.chainProductMapping.findMany({
+          where: { OR: snapItems },
+          select: { supermarket: true, chainItemcode: true, itemName: true },
+        });
+        const nameOfItem = new Map(snapNames.map((m) => [itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.itemName]));
+        // Code-less snapshots (before June 2026): their product's own name.
+        const codeless = [...new Set(allSnaps.filter((sn) => !sn.chainItemcode).map((sn) => sn.productId))];
+        const productNames = codeless.length === 0 ? [] : await prisma.product.findMany({ where: { id: { in: codeless } }, select: { id: true, name: true } });
+        const nameOfProduct = new Map(productNames.map((p) => [p.id, p.name]));
+        const sized = allSnaps.filter((sn) => {
+          const name = sn.supermarket && sn.chainItemcode
+            ? nameOfItem.get(itemKey({ chain: sn.supermarket, code: sn.chainItemcode }))
+            : nameOfProduct.get(sn.productId);
+          return sameNetSize(source.productName, name);
+        });
+        const shelfRows = pickShelfRows({ snapshots: sized, excludedChains, freshChains, now });
         return [...offerRows, ...shelfRows];
       } catch (error) {
         Sentry.captureException(error);

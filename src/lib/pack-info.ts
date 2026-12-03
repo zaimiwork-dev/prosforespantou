@@ -16,7 +16,12 @@ export type PackInfo = {
 // already lowercased + accent-stripped when these run.
 const GIFT_RE = /\(?\s*(\d{1,2})\s*\+\s*(\d{1,2})\s*\)?\s*δ(?:ωρο)?(?=[^α-ωa-z]|$)/;
 const MULTIPACK_RE = /(\d{1,3})\s*[x*×χ]\s*\d+(?:[.,]\d+)?\s*(?:ml|lt|l\b|gr|g\b|γρ|kg|κιλ|mez|μεζ|τεμ|φακελ)/;
-const COUNT_RE = /(\d{1,3})\s*(?:τεμαχια|τεμ\.|τεμ(?=[^α-ωa-z]|$)|τμχ|ρολ(?:α|οι)?(?=[^α-ωa-z]|$)|pcs)/;
+// «21 κάψουλες» (detergent pods, coffee capsules) are pieces too: without it
+// Ariel 21 caps fell back to its product's 29-caps size and showed 0,34 €/τεμ.
+// instead of 0,48 (persona test 2026-12-02).
+const COUNT_RE = /(\d{1,3})\s*(?:τεμαχια|τεμ\.|τεμ(?=[^α-ωa-z]|$)|τμχ|ρολ(?:α|οι)?(?=[^α-ωa-z]|$)|pcs|καψουλ[α-ως]*|καψ\.|caps(?=[^a-z]|$))/;
+// Toilet/kitchen paper: shoppers compare per roll, not per kilo.
+const ROLLS_RE = /(\d{1,3})\s*ρολ(?:α|οι|ο)?(?=[^α-ωa-z]|$)/;
 
 export function parsePack(name: string | null | undefined): PackInfo | null {
   if (!name) return null;
@@ -62,7 +67,7 @@ export function perUnitPrice(price: number | null | undefined, units: number): s
 // invisible until both say €/κιλό.
 
 export type UnitPrice = {
-  per: 'κιλό' | 'λίτρο' | 'μεζούρα' | 'τεμ.';
+  per: 'κιλό' | 'λίτρο' | 'μεζούρα' | 'τεμ.' | 'ρολό';
   value: number; // €
 };
 
@@ -93,6 +98,13 @@ export function unitPrice(name: string | null | undefined, price: number | null 
 
   // Sold by the kilo (deli counters): the price already answers the question.
   if (PER_KILO_RE.test(n)) return { per: 'κιλό', value: round2(price) };
+
+  // «16 ρολά … 1.968kg»: per roll is what people compare (persona test 2026-12-02).
+  const rolls = n.match(ROLLS_RE);
+  if (rolls) {
+    const r = parseInt(rolls[1], 10);
+    if (r >= 2 && r <= 200) return { per: 'ρολό', value: round2(price / r) };
+  }
 
   // Detergent doses win over volume.
   const doses = n.match(DOSES_RE);
@@ -129,6 +141,36 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   if (pack) return { per: 'τεμ.', value: round2(price / pack.units) };
 
   return null;
+}
+
+// The net quantity a name states, in grams or millilitres: «1kg» → 1000 g,
+// «3x200g» → 600 g, «(5+1 Δώρο) 330ml» → 1980 ml. null when the name states
+// none. Same reading as unitPrice above.
+export function netQuantity(name: string | null | undefined): { qty: number; per: 'κιλό' | 'λίτρο' } | null {
+  if (!name) return null;
+  const n = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(RANGE_RE, ' ');
+  const multi = n.match(MULTI_SIZE_RE);
+  if (multi) {
+    const count = parseInt(multi[1], 10);
+    const base = toBase(num(multi[2]), multi[3]);
+    return count >= 1 && count <= 99 ? { qty: count * base.qty, per: base.per } : null;
+  }
+  const size = n.match(SIZE_RE);
+  if (!size) return null;
+  const base = toBase(num(size[1]), size[2]);
+  const pack = parsePack(name);
+  return { qty: pack && pack.via === 'gift' ? base.qty * pack.units : base.qty, per: base.per };
+}
+
+// Two names for «the same item» must state the same net quantity (within 10 %)
+// when both state one. A Σκλαβενίτης ΦΑΓΕ Total 2% 1kg had been filed with the
+// 500g tubs of three other stores and was shown beside their 2,97 € prices
+// (persona test round 2, 2026-12-02). Unknown on either side: no opinion.
+export function sameNetSize(a: string | null | undefined, b: string | null | undefined): boolean {
+  const qa = netQuantity(a);
+  const qb = netQuantity(b);
+  if (!qa || !qb || qa.per !== qb.per) return true;
+  return Math.abs(qa.qty - qb.qty) <= 0.1 * Math.max(qa.qty, qb.qty);
 }
 
 function round2(v: number): number {

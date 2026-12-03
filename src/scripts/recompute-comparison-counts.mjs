@@ -91,7 +91,7 @@ async function run() {
   for (const ids of chunk(shelfPids, 500)) {
     const snaps = await prisma.priceSnapshot.findMany({
       where: { productId: { in: ids }, kind: 'normal', recordedAt: { gte: since } },
-      select: { productId: true, supermarket: true, price: true, recordedAt: true },
+      select: { productId: true, supermarket: true, price: true, recordedAt: true, chainItemcode: true },
     });
     for (const s of snaps) {
       const arr = snapsByPid.get(s.productId) || [];
@@ -128,7 +128,7 @@ async function run() {
   for (const ids of chunk(pidsToLoad, 500)) {
     const snaps = await prisma.priceSnapshot.findMany({
       where: { productId: { in: ids }, kind: 'normal', recordedAt: { gte: since } },
-      select: { productId: true, supermarket: true, price: true, recordedAt: true },
+      select: { productId: true, supermarket: true, price: true, recordedAt: true, chainItemcode: true },
     });
     for (const sn of snaps) {
       const k = `${sn.productId}|${sn.supermarket}`;
@@ -142,6 +142,30 @@ async function run() {
     if (chain) linkedSnapsByItem.set(k, snapsByPidChain.get(`${pid}|${chain}`) || []);
   }
   console.log(`   item links: ${linkedRefs.size} linked items, ${[...linkedRefs.keys()].filter((k) => offersByItem.has(k)).length} with a live offer`);
+
+  // The store's own name for each snapshot's item: a regular price whose item
+  // states another net size is not a comparison (lockstep with the sheet,
+  // comparisonRivals snapshotName — persona test round 2, 2026-12-02).
+  const snapItemRefs = new Map();
+  for (const list of [...snapsByPid.values(), ...snapsByPidChain.values()]) {
+    for (const sn of list) if (sn.supermarket && sn.chainItemcode) snapItemRefs.set(itemKey({ chain: sn.supermarket, code: sn.chainItemcode }), { supermarket: sn.supermarket, chainItemcode: sn.chainItemcode });
+  }
+  const nameOfSnapItem = new Map();
+  for (const refs of chunk([...snapItemRefs.values()], 500)) {
+    const maps = await prisma.chainProductMapping.findMany({ where: { OR: refs }, select: { supermarket: true, chainItemcode: true, itemName: true } });
+    for (const m of maps) nameOfSnapItem.set(itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.itemName);
+  }
+  // Code-less snapshots (before June 2026): their product's own name.
+  const codelessPids = new Set();
+  for (const list of [...snapsByPid.values(), ...snapsByPidChain.values()]) for (const sn of list) if (!sn.chainItemcode) codelessPids.add(sn.productId);
+  const nameOfProduct = new Map();
+  for (const ids of chunk([...codelessPids], 500)) {
+    for (const p of await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })) nameOfProduct.set(p.id, p.name);
+  }
+  const snapshotName = (sn) => (sn.supermarket && sn.chainItemcode
+    ? nameOfSnapItem.get(itemKey({ chain: sn.supermarket, code: sn.chainItemcode })) ?? null
+    : nameOfProduct.get(sn.productId) ?? null);
+  console.log(`   snapshot item names: ${nameOfSnapItem.size}`);
 
   // Compute, then group changed rows by their new (count, cheapest) pair → one
   // updateMany per distinct value instead of 15k single-row updates.
@@ -168,6 +192,7 @@ async function run() {
         verdictOf,
         linkedOffers,
         linkedSnapshots,
+        snapshotName,
         now,
       });
       count = new Set(rivals.map((r) => r.supermarket)).size;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parsePack, perUnitPrice, splitNameAndSize, unitPrice } from './pack-info';
+import { netQuantity, parsePack, perUnitPrice, sameNetSize, splitNameAndSize, unitPrice } from './pack-info';
 
 // €/κιλό-€/λίτρο — the shelf-label number. Names are real DB rows.
 describe('unitPrice', () => {
@@ -117,5 +117,25 @@ describe('splitNameAndSize', () => {
     expect(splitNameAndSize('Γάλα 1lt')).toEqual({ title: 'Γάλα 1lt', size: null });
     expect(splitNameAndSize('Pampers Πάνες Νο4 (9-14kg)').size).toBeNull();
     expect(splitNameAndSize(null)).toEqual({ title: '', size: null });
+  });
+});
+
+describe('net size (persona test round 2, 2026-12-02)', () => {
+  const kg = 'ΦΑΓΕ Total Γιαούρτι Στραγγιστό 2% Χωρίς λακτόζη 1kg';
+  it('reads grams/millilitres, multipacks and gift packs', () => {
+    expect(netQuantity(kg)).toEqual({ qty: 1000, per: 'κιλό' });
+    expect(netQuantity('ΦΑΓΕ Total 3x200g')).toEqual({ qty: 600, per: 'κιλό' });
+    expect(netQuantity('Βεργίνα Μπίρα Κουτί 330ml 5+1 Δώρο')).toEqual({ qty: 1980, per: 'λίτρο' });
+    expect(netQuantity('Γάλα φρέσκο')).toBeNull();
+  });
+  it('a 1kg tub is not a 500g tub; unknown sizes are no opinion', () => {
+    expect(sameNetSize(kg, 'ΦΑΓΕ TOTAL 2% 500ΓΡ.')).toBe(false);
+    expect(sameNetSize(kg, 'Φάγε Total 1000gr')).toBe(true);
+    expect(sameNetSize(kg, 'ΦΑΓΕ Total Στραγγιστό 2% Χωρίς Λακτόζη')).toBe(true);
+    expect(sameNetSize('Γάλα 1lt', 'Γάλα 1L')).toBe(true);
+  });
+  it('capsules are pieces and rolls are priced per roll', () => {
+    expect(unitPrice('ARIEL Pods Big One Alpine 21 κάψουλες', 9.98)).toEqual({ per: 'τεμ.', value: 0.48 });
+    expect(unitPrice('CARE Χαρτί Υγείας 4 Φύλλα 16 Ρολά 1.968kg', 5.52)).toEqual({ per: 'ρολό', value: 0.35 });
   });
 });
