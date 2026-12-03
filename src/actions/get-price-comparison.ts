@@ -193,7 +193,15 @@ export async function getPriceComparison(discountId: string) {
         const nameOf = (sn: (typeof allSnaps)[number]) => (sn.supermarket && sn.chainItemcode
           ? nameOfItem.get(itemKey({ chain: sn.supermarket, code: sn.chainItemcode }))
           : nameOfProduct.get(sn.productId)) ?? null;
-        const sizedSnaps = allSnaps.filter((sn) => sameNetSize(source.productName, nameOf(sn)));
+        // Cluster snapshots with a known item name pass the offer rows' guard
+        // (lockstep with comparisonRivals): a mis-filed item on the product
+        // record is not this product (Τορτελίνια με Τυρί ← Προσούτο & Τυρί).
+        const linkedSet = new Set(linkedSnaps);
+        const clusterNamed = clusterSnaps.filter((sn) => nameOf(sn));
+        const keptCluster = new Set(filterComparable(source.productName, clusterNamed, (sn) => nameOf(sn), (sn) => sn.supermarket));
+        const sizedSnaps = allSnaps
+          .filter((sn) => linkedSet.has(sn) || !nameOf(sn) || keptCluster.has(sn))
+          .filter((sn) => sameNetSize(source.productName, nameOf(sn)));
         // An explicit «different» on the pair hides a shelf row too (lockstep
         // with comparisonRivals): Barilla Τορτελίνια had shown My Market's
         // Cannelloni at its regular price (12-04).

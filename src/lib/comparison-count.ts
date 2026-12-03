@@ -129,7 +129,18 @@ export function comparisonRivals({
   // An explicit «different» on the pair hides a shelf row too (12-04: Barilla
   // Τορτελίνια showed My Market's Cannelloni at its regular price). Lockstep
   // with the action (get-price-comparison).
-  const shelfSnaps = [...(barcodeBacked ? snapshots : []), ...linkedSnapshots]
+  // Cluster snapshots pass the same flavour/variant/similarity guard as offer
+  // rows (filterComparable) when their item name is known: a mis-filed item on
+  // the product record (Barilla Τορτελίνια με Τυρί ← My Market's Προσούτο &
+  // Τυρί, 12-04) is not the same product. Linked items are judged already.
+  const named = (sn: ShelfSnapshotInput) => (snapshotName ? snapshotName(sn) : null);
+  const clusterShelf = barcodeBacked
+    ? [
+        ...filterComparable(source.productName, snapshots.filter((sn) => named(sn)), (sn) => named(sn), (sn) => sn.supermarket),
+        ...snapshots.filter((sn) => !named(sn)),
+      ]
+    : [];
+  const shelfSnaps = [...clusterShelf, ...linkedSnapshots]
     .filter((sn) => !snapshotName || sameNetSize(source.productName, snapshotName(sn)))
     .filter((sn) => {
       const code = (sn as { chainItemcode?: string | null }).chainItemcode;

@@ -66,6 +66,24 @@ describe('comparisonChainCount', () => {
     expect(n).toBe(1);
   });
 
+  it('a mis-filed item on the product record is not a shelf row (Τορτελίνια ← Προσούτο, 12-04)', () => {
+    const names: Record<string, string> = { a1: 'BARILLA Ζυμαρικά Τορτελίνι Με Τυρί 250gr', k1: 'Barilla Collezione Τορτελίνι Με Προσούτο & Τυρί 250γρ.' };
+    const rows = comparisonRivals({
+      source: { productName: 'BARILLA Collezione Τορτελίνια με Τυρί 250g', supermarket: 'sklavenitis' },
+      clusterOffers: [],
+      barcodeBacked: true,
+      snapshots: [
+        { supermarket: 'ab', price: 3.59, recordedAt: daysAgo(2), chainItemcode: 'a1' } as never,
+        { supermarket: 'kritikos', price: 3.44, recordedAt: daysAgo(2), chainItemcode: 'k1' } as never,
+      ],
+      snapshotName: (sn) => names[sn.chainItemcode ?? ''],
+      freshChains: FRESH,
+      verdictOf: ALL_SAME,
+      now: NOW,
+    });
+    expect(rows.map((r) => r.supermarket)).toEqual(['ab']);
+  });
+
   it('an old snapshot from a fresh feed still counts (stable prices have no recent row)', () => {
     const n = comparisonChainCount({
       source,

@@ -8,6 +8,7 @@ import {
   numberConflict,
   COMPARISON_SIMILARITY_FLOOR,
   foldHomoglyphs,
+  withConflict,
 } from './offer-similarity';
 
 // Real displayed comparisons from 2026-11-22.
@@ -312,5 +313,16 @@ describe('foldHomoglyphs (mixed-script typos in chain feeds)', () => {
     // two clean single-script words stay distinct.
     expect(foldHomoglyphs('no')).toBe('no');
     expect(foldHomoglyphs('νο')).toBe('νο');
+  });
+});
+
+describe('withConflict («με …» ingredients, 12-04)', () => {
+  it('an ingredient on one side only is a different product', () => {
+    const src = 'BARILLA Collezione Τορτελίνια με Τυρί 250g';
+    expect(withConflict(src, 'Barilla Collezione Τορτελίνι Με Προσούτο & Τυρί 250γρ.')).toBe(true);
+    expect(withConflict(src, 'BARILLA Ζυμαρικά Τορτελίνι Με Τυρί 250gr')).toBe(false);
+    expect(withConflict(src, 'BARILLA TORTELLINI ΜΕ ΤΥΡΙΑ LA COLLEZIONE 250GR')).toBe(false);
+    expect(withConflict('ΙΟΝ Σοκολάτα Γάλακτος με ολόκληρα Φουντούκια 100g', 'ΙΟΝ Σοκολάτα Γάλακτος Με Φουντούκια 100gr')).toBe(false);
+    expect(withConflict(src, 'BARILLA Collezione Τορτελίνια 250g')).toBe(false);
   });
 });

@@ -437,7 +437,8 @@ export function filterComparable<T>(
     // makes them different products even at a high Jaccard score.
     .filter((c) => !variantConflict(sourceName, getName(c))
       && !quantityConflict(sourceName, getName(c))
-      && !numberConflict(sourceName, getName(c)))
+      && !numberConflict(sourceName, getName(c))
+      && !withConflict(sourceName, getName(c)))
     .map((c) => ({
       c,
       chain: getChain(c) ?? '',
@@ -451,4 +452,34 @@ export function filterComparable<T>(
     .filter((s) => s.score >= COMPARISON_SIMILARITY_FLOOR
       && s.score >= (chainBest.get(s.chain) ?? 0) - CHAIN_BEST_EPSILON)
     .map((s) => s.c);
+}
+
+// «… με Τυρί» vs «… με Προσούτο & Τυρί»: when BOTH names list what the product
+// is made «με» (with), an ingredient on one side only is a different product
+// (persona round 3 follow-up, 12-04: Barilla Τορτελίνια με Τυρί was compared
+// with My Market's «με Προσούτο & Τυρί»). One name without a «με» part says
+// nothing. Words match on their first 4 letters (Τυρί / Τυριά / ΤΥΡΙΑ);
+// descriptors are not ingredients.
+const WITH_DESCRIPTORS = new Set(['ολοκληρ', 'κομματ', 'φρεσκ', 'γευσ', 'αρωμα', 'αλατ', 'ζαχαρ', 'λιγοτερ', 'πολυ', 'χωρισ', 'προσθη', 'φυσικ', 'βιολογ']);
+function withClause(name: string | null | undefined): string[] | null {
+  const n = (name ?? '').toLowerCase().replace(/ς/g, 'σ').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const m = n.match(/(?:^|[^a-zα-ω])με\s+(.+)$/);
+  if (!m) return null;
+  const words = m[1]
+    .replace(/\d+([.,]\d+)?\s*(ml|lt|l|gr|g|γρ|kg|κιλ|τεμ)\b.*$/, ' ')
+    // Greek words only: a Latin word after «με» is a series or brand («ΜΕ ΤΥΡΙΑ
+    // LA COLLEZIONE»), not an ingredient.
+    .split(/[^α-ω]+/)
+    .filter((w) => w.length >= 3 && w !== 'και' && w !== 'τον' && w !== 'την' && w !== 'του')
+    .filter((w) => ![...WITH_DESCRIPTORS].some((d) => w.startsWith(d)))
+    .map((w) => w.slice(0, 4));
+  return words.length > 0 ? words : null;
+}
+export function withConflict(a: string | null | undefined, b: string | null | undefined): boolean {
+  const wa = withClause(a);
+  const wb = withClause(b);
+  if (!wa || !wb) return false;
+  const sa = new Set(wa);
+  const sb = new Set(wb);
+  return wa.some((w) => !sb.has(w)) || wb.some((w) => !sa.has(w));
 }
