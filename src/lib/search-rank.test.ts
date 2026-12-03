@@ -174,6 +174,14 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(rank('φαγε total χωρις λακτοζη')[0]).toBe('ΦΑΓΕ Total 2% Χωρίς Λακτόζη 1kg');
   });
 
+  it('plain milk before cocoa milk, olive oil before sunflower (persona round 4)', () => {
+    const dairy = 'Γαλακτοκομικά & Είδη Ψυγείου';
+    const milk = rankSearchResults('γαλα', [{ productName: 'Ροδοπάκι Γάλα Κακάο 1,7% 500ml', category: dairy }, { productName: 'Όλυμπος Γάλα Ζωής 1,7% 1,5lt', category: dairy }]);
+    expect(milk[0].productName).toBe('Όλυμπος Γάλα Ζωής 1,7% 1,5lt');
+    const oil = rankSearchResults('λαδι 5 λιτρα', [{ productName: 'ΑΓΡΟΣ Ηλιέλαιο 5lt', category: 'Είδη Παντοπωλείου' }, { productName: 'ΜΙΝΕΡΒΑ Ελαιόλαδο Εξαιρετικό Παρθένο 5lt', category: 'Είδη Παντοπωλείου' }]);
+    expect(oil[0].productName).toBe('ΜΙΝΕΡΒΑ Ελαιόλαδο Εξαιρετικό Παρθένο 5lt');
+  });
+
   it('«0% λιπαρά» yoghurt is not a beer', () => {
     expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });

@@ -211,7 +211,8 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
         {notes.length > 0 ? (
           <View style={styles.group}>
             <View style={styles.groupHead}>
-              <Text style={[styles.groupName, { color: C.ink }]}>Χωρίς τιμή</Text>
+              {/* «Χωρίς τιμή» read like «free» to a 76-year-old tester (round 4). */}
+              <Text style={[styles.groupName, { color: C.ink }]}>Τα έγραψες εσύ</Text>
             </View>
             <View style={[styles.groupCard, { borderTopColor: C.line }]}>
               {notes.map((item, i) => (

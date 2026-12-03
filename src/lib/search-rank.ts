@@ -347,6 +347,9 @@ const VARIANTS: { name: RegExp; asked: RegExp }[] = [
   { name: /(^|[^a-zα-ω])(light|λαιτ)([^a-zα-ω]|$)/, asked: /light|λαιτ/ },
   { name: /(^|[^a-zα-ω])zero([^a-zα-ω]|$)/, asked: /zero|ζερο|χωρισ ζαχαρη/ },
   { name: /(^|[^a-zα-ω])(bio|βιολογικ)/, asked: /bio|βιολογ/ },
+  // «γαλα» put chocolate milk first; «λαδι 5 λιτρα» sunflower oil (round 4).
+  { name: /κακαο|σοκολατουχ/, asked: /κακαο|σοκολ|cocoa|choco/ },
+  { name: /ηλιελαιο|σπορελαιο|αραβοσιτελαιο|sunflower/, asked: /ηλιελ|σπορελ|αραβοσ|sunflower|ηλιοτροπ/ },
 ];
 function unaskedVariants(query: string, name: string): number {
   const q = normalizeSearchText(query);
