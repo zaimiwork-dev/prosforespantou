@@ -38,6 +38,7 @@ dotenv.config();
 
 import { load as loadHtml } from 'cheerio';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
+import { sharpChainImage } from '../lib/chain-images.ts';
 import { installProxyFromEnv } from './lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
 
@@ -160,6 +161,8 @@ function extractItems(html, slug) {
     if (imageUrl && imageUrl.startsWith('/')) imageUrl = SITE + imageUrl;
     // The lazy-load placeholder is not a real product image.
     if (imageUrl && imageUrl.includes('hourglass')) imageUrl = null;
+    // 450 px, not the 180 px list thumbnail (lib/chain-images, owner 12-03).
+    imageUrl = sharpChainImage(imageUrl);
 
     items.push({
       chainItemcode: String(sku),

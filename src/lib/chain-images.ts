@@ -1,0 +1,14 @@
+// The sharpest picture a store serves for the URL its page links (owner
+// 2026-12-03: «the icons are super blurry … I think the Sklavenitis ones are
+// bad»). Σκλαβενίτης lists show /images/Product/… = 180×180; the same file
+// exists at /images/ProductDetail/… = 450×450 (~43 KB, checked 40/40) and
+// /images/1600x1600/… (~370 KB, too heavy for lists).
+//
+// Pure + strip-safe (imported by the .mjs scrapers and the backfill script).
+
+const SKLAVENITIS_THUMB = /^(https?:\/\/s1\.sklavenitis\.gr\/images\/)Product\//;
+
+export function sharpChainImage(url: string | null | undefined): string | null {
+  if (!url) return url ?? null;
+  return url.replace(SKLAVENITIS_THUMB, '$1ProductDetail/');
+}

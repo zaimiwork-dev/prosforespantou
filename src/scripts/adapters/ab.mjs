@@ -121,10 +121,12 @@ function parseEurFormatted(s) {
   return parseFloat(m[1].replace(',', '.'));
 }
 
-// Pick a reasonable image, prefixed if relative.
+// Pick the LARGEST image, prefixed if relative. 'respListGrid' is 256×256 and
+// looked blurry on phones (owner 2026-12-03); the mirror (lib/mirror-images)
+// shrinks anything bigger to an 800 px WebP, so a large source costs little.
 function pickImage(images) {
   if (!Array.isArray(images) || !images.length) return null;
-  const pref = ['respListGrid', 'small', 'zoom', 'xlarge'];
+  const pref = ['zoom', 'xlarge', 'respListGrid', 'small'];
   let url = null;
   for (const f of pref) {
     const img = images.find((i) => i.format === f);

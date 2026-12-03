@@ -30,6 +30,7 @@
 import { load as loadHtml } from 'cheerio';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
+import { sharpChainImage } from '../../lib/chain-images.ts';
 import { installProxyFromEnv } from '../lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 
@@ -134,6 +135,8 @@ function extractItemsFromHtml(html) {
     const $img = $root.find('.product__figure img').first();
     let imageUrl = $img.attr('src') || $img.attr('data-src') || null;
     if (imageUrl && imageUrl.startsWith('//')) imageUrl = 'https:' + imageUrl;
+    // 450 px, not the 180 px list thumbnail (lib/chain-images, owner 12-03).
+    imageUrl = sharpChainImage(imageUrl);
 
     items.push({
       sku: String(sku),

@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { sharpChainImage } from './chain-images';
+
+describe('sharpChainImage', () => {
+  it('turns a Σκλαβενίτης 180 px list picture into the 450 px one', () => {
+    expect(sharpChainImage('https://s1.sklavenitis.gr/images/Product/files/ProductMedia/Products/1468530/1.jpg'))
+      .toBe('https://s1.sklavenitis.gr/images/ProductDetail/files/ProductMedia/Products/1468530/1.jpg');
+  });
+
+  it('leaves every other URL alone, and an already sharp one', () => {
+    const big = 'https://s1.sklavenitis.gr/images/ProductDetail/files/ProductMedia/Products/1/1.jpg';
+    expect(sharpChainImage(big)).toBe(big);
+    expect(sharpChainImage('https://images.prosforespantou.gr/ab/1.webp')).toBe('https://images.prosforespantou.gr/ab/1.webp');
+    expect(sharpChainImage('https://example.com/images/Product/1.jpg')).toBe('https://example.com/images/Product/1.jpg');
+    expect(sharpChainImage(null)).toBeNull();
+    expect(sharpChainImage(undefined)).toBeNull();
+  });
+});
