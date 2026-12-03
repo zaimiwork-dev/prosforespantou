@@ -670,6 +670,13 @@ jobs:
           LINK_DATA_DIR: /tmp/link-data
           LINK_OUT_DIR: /tmp/link-out
           LINK_ALL_SOURCES: '1'
+          # Proposals from 0.80, not the train-chosen 0.96 (2026-12-03): at 0.96
+          # the nightly had judged all but 46 pairs, yet «ΔΕΛΤΑ μμμMilk … 1,5lt»
+          # (Σκλαβενίτης) and «Δέλτα Μμμmilk Οικογενειακό Γάλα 1,5% 1,5lt»
+          # (Μασούτης) were never proposed, and AB's brandless names score low.
+          # The Groq judge stays the gate (0 of 6 wrong pairs «same» on the
+          # fixture) plus the per-pair size check; ~4,800 more pairs, 300/night.
+          LINK_THRESHOLD: '0.8'
           LIMIT: '300'
       - name: Verify comparison pairs (AI check of each new pair)
         # Owner decision 2026-11-22: every cross-chain pair the comparison
