@@ -150,6 +150,27 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   return null;
 }
 
+// The price of ONE piece when the shelf price buys several: «(9+3 Δώρο) 330ml»
+// = 12 cans, «6x1,5lt», «4x100g». Owner 2026-12-03: the store's own price stays
+// the big number; per piece goes under it in small letters, beside €/λίτρο.
+// Only beside a €/κιλό or €/λίτρο line — a €/τεμ. or €/ρολό line already says
+// it, and for detergents the per-wash price is the one to compare.
+export type PiecePrice = { units: number; value: number };
+
+export function piecePrice(
+  name: string | null | undefined,
+  price: number | null | undefined,
+  unit: UnitPrice | null | undefined,
+): PiecePrice | null {
+  if (!name || !price || !Number.isFinite(price) || price <= 0) return null;
+  if (!unit || (unit.per !== 'κιλό' && unit.per !== 'λίτρο')) return null;
+  const pack = parsePack(name);
+  if (!pack) return null;
+  const value = round2(price / pack.units);
+  // «0,01 €/τεμ.» for a tissue or a napkin tells nobody anything.
+  return value >= 0.05 ? { units: pack.units, value } : null;
+}
+
 // The net quantity a name states, in grams or millilitres: «1kg» → 1000 g,
 // «3x200g» → 600 g, «(5+1 Δώρο) 330ml» → 1980 ml. null when the name states
 // none. Same reading as unitPrice above.

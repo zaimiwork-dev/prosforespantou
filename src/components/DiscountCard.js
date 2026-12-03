@@ -13,7 +13,7 @@ import { surfaceFromPath } from '@/lib/impression-queue';
 import { isPositiveVerdict } from '@/lib/price-verdict';
 import { displayCategoryForProduct } from '@/lib/display-category';
 import { expiryInfo } from '@/lib/expiry-label';
-import { splitNameAndSize, unitPrice } from '@/lib/pack-info';
+import { piecePrice, splitNameAndSize, unitPrice } from '@/lib/pack-info';
 import { baselineForCard } from '@/lib/baseline-price';
 import { stickerText } from '@/lib/sticker';
 
@@ -68,6 +68,8 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
   const nameParts = splitNameAndSize(displayName);
   const unit = unitPrice(displayName, discountedPrice)
     || (d.product?.unitInfo ? unitPrice(`${displayName} ${d.product.unitInfo}`, discountedPrice) : null);
+  // A pack: one piece in the same small letters (owner 2026-12-03).
+  const piece = piecePrice(displayName, discountedPrice, unit);
   // Offer's OWN image first, for the same reason: it comes from the chain
   // currently selling the deal, so it's alive and shows the right pack. The
   // catalog product's image is whichever chain's CDN we saw FIRST — masoutis
@@ -270,6 +272,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
           <div className={originalPrice ? "has-discount" : undefined}>
             <div className="price">{formatPrice(discountedPrice)}</div>
             {originalPrice && <div className="price-old">{formatPrice(originalPrice)}</div>}
+            {piece && <div className="price-unit">{formatUnitPrice(piece.value, 'τεμ.')}</div>}
             {unit && <div className="price-unit">{formatUnitPrice(unit.value, unit.per)}</div>}
             {baseline && (
               <div className="price-baseline" title={baselineTitle}>

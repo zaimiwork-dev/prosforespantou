@@ -19,6 +19,7 @@ async function run() {
   const { ingestCatalog } = await import('./lib/ingest-catalog.mjs');
   const { loadProducts, athensToday, imageOf } = await import('./lib/galaxias-api.mjs');
   const { galaxiasPrice } = await import('./lib/galaxias-promos.mjs');
+  const { dropCaseCount } = await import('../lib/chain-names.ts');
   console.log(`🗂️ Γαλαξίας catalogue${DRY_RUN ? ' (DRY_RUN)' : ''}`);
   const { products, partial, total } = await loadProducts({ cachePath: process.env.GALAXIAS_CACHE });
   const today = athensToday();
@@ -28,7 +29,9 @@ async function run() {
     return {
       chainItemcode: String(p.sku),
       barcode: String(p.sku),
-      name: String(p.name ?? '').replace(/\s+/g, ' ').trim(),
+      // «12X550 ΓΡ» on a one-bottle price is a case count — decided by the
+      // shop's own €/κιλό (cost_per_unit), see lib/chain-names.
+      name: dropCaseCount(String(p.name ?? '').replace(/\s+/g, ' ').trim(), regular, p.cost_per_unit),
       // Magento's regular price; the promotions are never part of it.
       price: regular,
       imageUrl: imageOf(p),

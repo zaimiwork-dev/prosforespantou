@@ -17,6 +17,7 @@
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { loadProducts, athensToday, topCategory, imageOf } from '../lib/galaxias-api.mjs';
 import { galaxiasPrice } from '../lib/galaxias-promos.mjs';
+import { dropCaseCount } from '../../lib/chain-names.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const FEED = process.env.FEED;
@@ -38,7 +39,9 @@ async function run() {
     const regular = p.price_range?.minimum_price?.regular_price?.value;
     const { offer } = galaxiasPrice(regular, p.catalog_rules, today);
     if (!offer || offer.leaflet !== (FEED === 'leaflet')) continue;
-    const name = String(p.name ?? '').replace(/\s+/g, ' ').trim();
+    // «12X550 ΓΡ» on a one-bottle price is a case count — decided by the shop's
+    // own €/κιλό (cost_per_unit), see lib/chain-names.
+    const name = dropCaseCount(String(p.name ?? '').replace(/\s+/g, ' ').trim(), regular, p.cost_per_unit);
     if (!name || !(offer.price > 0)) continue;
     items.push({
       name,

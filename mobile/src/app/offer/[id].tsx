@@ -13,7 +13,7 @@ import { api, ApiError, type OfferResponse } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
-import { formatPrice, formatUnitPrice } from '@/lib/format';
+import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
 import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
@@ -196,7 +196,12 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       ) : null}
       {offer.unit ? (
         <View style={styles.unitBox}>
-          <Text style={styles.unitText}>{formatUnitPrice(offer.unit)}</Text>
+          {offer.piece ? (
+            <Text style={styles.unitText}>
+              {offer.piece.units} τεμάχια · {formatPiecePrice(offer.piece)}
+            </Text>
+          ) : null}
+          <Text style={offer.piece ? styles.unitSub : styles.unitText}>{formatUnitPrice(offer.unit)}</Text>
         </View>
       ) : null}
       {offer.verdict && !muted ? <Text style={styles.verdict}>{VERDICT_LABEL[offer.verdict]}</Text> : null}
@@ -383,6 +388,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       paddingVertical: Space[3],
     },
     unitText: { ...T.text.bodyStrong, color: C.ink },
+    unitSub: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
     verdict: { ...T.text.bodyStrong, color: C.good, marginTop: Space[2] },
     actions: { flexDirection: 'row', alignItems: 'center', gap: Space[2], marginTop: Space[4] },
     listBtn: {

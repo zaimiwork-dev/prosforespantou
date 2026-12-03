@@ -19,3 +19,6 @@ export const formatPrice = (n: number) => `${num(n)}${NBSP}€`;
 
 /** The API's `unit` field: formatUnitPrice({ value: 0.83, per: 'λίτρο' }) -> "0,83 €/λίτρο" */
 export const formatUnitPrice = (u: { value: number; per: string }) => `${formatPrice(u.value)}/${u.per}`;
+
+/** The API's `piece` field: formatPiecePrice({ units: 12, value: 0.7 }) -> "0,70 €/τεμ." */
+export const formatPiecePrice = (p: { value: number }) => `${formatPrice(p.value)}/τεμ.`;

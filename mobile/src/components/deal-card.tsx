@@ -16,7 +16,7 @@ import type { DealCard as Deal } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
 import { track } from '@/lib/analytics';
-import { formatPrice, formatUnitPrice } from '@/lib/format';
+import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
 import { useSettings } from '@/lib/settings';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
@@ -200,6 +200,13 @@ export function DealCardView({
       {(!struck && deal.baseline) || deal.unit ? (
         <Pressable onPress={open} accessible={false} style={styles.notes}>
           {!struck && deal.baseline ? <Text style={styles.secondary}>κανονικά ~{formatPrice(deal.baseline.price)}</Text> : null}
+          {/* A pack: the store's price stays the big number, one piece in small
+              letters (owner 2026-12-03). `piece` is absent on an older server. */}
+          {deal.piece ? (
+            <Text style={styles.secondary} numberOfLines={1}>
+              {formatPiecePrice(deal.piece)}
+            </Text>
+          ) : null}
           {deal.unit ? (
             <Text style={styles.secondary} numberOfLines={1}>
               {formatUnitPrice(deal.unit)}

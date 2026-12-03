@@ -16,7 +16,7 @@
 // is a v2.
 import { baselineForCard } from '../baseline-price.ts';
 import { isPositiveVerdict } from '../price-verdict.ts';
-import { splitNameAndSize, unitPrice, type UnitPrice } from '../pack-info.ts';
+import { piecePrice, splitNameAndSize, unitPrice, type PiecePrice, type UnitPrice } from '../pack-info.ts';
 import { displayCategoryForProduct } from '../display-category.js';
 import { isSizeText, stickerText } from '../sticker.ts';
 
@@ -38,6 +38,9 @@ export type DealCard = {
   originalPrice: number | null;
   percent: number | null;
   unit: UnitPrice | null;
+  // One piece of a pack («(9+3 Δώρο)» = 12 cans → 0,70 € each), shown in small
+  // letters beside `unit`; null for single items. Added 2026-12-03.
+  piece: PiecePrice | null;
   baseline: { price: number; percent: number; checkedAt: string | null } | null;
   verdict: 'lowest' | 'good' | null;
   compareChains: number;
@@ -123,6 +126,7 @@ export function toDealCard(row: Row): DealCard {
   const unit = unitPrice(name, price)
     || (sizeText ? unitPrice(`${name} ${sizeText}`, price) : null)
     || (row.product?.unitInfo ? unitPrice(`${name} ${row.product.unitInfo}`, price) : null);
+  const piece = piecePrice(name, price, unit);
   const baseline = baselineForCard(row);
   const rawSources = row.sources && row.sources.length > 0 ? row.sources : (row.source ? [row.source] : []);
 
@@ -138,6 +142,7 @@ export function toDealCard(row: Row): DealCard {
     originalPrice: original,
     percent: percent && percent > 0 ? percent : null,
     unit,
+    piece,
     baseline: baseline
       ? { price: baseline.price, percent: baseline.percent, checkedAt: baseline.checkedAt ? baseline.checkedAt.toISOString() : null }
       : null,

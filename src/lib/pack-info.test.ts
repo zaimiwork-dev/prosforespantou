@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { netQuantity, parsePack, perUnitPrice, sameNetSize, splitNameAndSize, unitPrice } from './pack-info';
+import { netQuantity, parsePack, perUnitPrice, piecePrice, sameNetSize, splitNameAndSize, unitPrice } from './pack-info';
 
 // €/κιλό-€/λίτρο — the shelf-label number. Names are real DB rows.
 describe('unitPrice', () => {
@@ -137,5 +137,25 @@ describe('net size (persona test round 2, 2026-12-02)', () => {
   it('capsules are pieces and rolls are priced per roll', () => {
     expect(unitPrice('ARIEL Pods Big One Alpine 21 κάψουλες', 9.98)).toEqual({ per: 'τεμ.', value: 0.48 });
     expect(unitPrice('CARE Χαρτί Υγείας 4 Φύλλα 16 Ρολά 1.968kg', 5.52)).toEqual({ per: 'ρολό', value: 0.35 });
+  });
+});
+
+describe('piecePrice (owner 2026-12-03: per piece in small letters)', () => {
+  const piece = (name: string, price: number) => piecePrice(name, price, unitPrice(name, price));
+
+  it('prices one can, bottle or bar of a pack', () => {
+    expect(piece('Βεργίνα Μπίρα Κουτί 330ml (9+3 Δώρο)', 8.42)).toEqual({ units: 12, value: 0.7 });
+    expect(piece('ΑΜΣΤΕΛ Μπίρα 6x330ml', 5.4)).toEqual({ units: 6, value: 0.9 });
+    expect(piece('ΖΑΓΟΡΙ Νερό 6x1,5lt', 1.98)).toEqual({ units: 6, value: 0.33 });
+    expect(piece('LACTA Σοκολάτα 4x100g', 4.4)).toEqual({ units: 4, value: 1.1 });
+  });
+
+  it('says nothing for one piece, or when the small line is already per piece', () => {
+    expect(piece('ΦΑΓΕ Total 2% 500g', 2.97)).toBeNull();
+    expect(piece('ARIEL Pods Big One Alpine 21 κάψουλες', 9.98)).toBeNull(); // €/τεμ. already
+    expect(piece('CARE Χαρτί Υγείας 16 Ρολά 1.968kg', 5.52)).toBeNull(); // €/ρολό already
+    expect(piece('SKIP Υγρό 3x20μεζ', 12)).toBeNull(); // per wash is the one to compare
+    expect(piecePrice('ΑΜΣΤΕΛ Μπίρα 6x330ml', 5.4, null)).toBeNull();
+    expect(piece('SOFTEX Classic Χαρτομάντιλα Γραφείου 100τεμ 126g', 1.47)).toBeNull(); // 0,01 € a tissue
   });
 });
