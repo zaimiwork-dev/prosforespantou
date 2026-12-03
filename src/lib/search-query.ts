@@ -120,13 +120,123 @@ export function vocabularyOf(terms: [string, number, number][]): Map<string, num
   return vocab;
 }
 
+// ---- Greeklish by sound (owner 2026-12-03: «i searched for dimitriaka but
+// found nothing, searched it in Greek and showed plenty») -------------------
+// A Latin «i» is ι, η, υ, ει or οι; «o» is ο or ω; «e» is ε or αι — spelling
+// out every combination of «dimitriaka» is 125 words. Instead both sides are
+// reduced to how they SOUND (soundKey) and the Latin word is matched to the
+// most common Greek word of today's offers with the same sound.
+const GR_TWO: Record<string, string> = {
+  ου: 'u', ει: 'i', οι: 'i', υι: 'i', αι: 'e', αυ: 'av', ευ: 'ev', μπ: 'b', ντ: 'd', γκ: 'g', γγ: 'g',
+};
+// αυ/ευ sound «af»/«ef» before these (λευκό = lefko), «av»/«ev» elsewhere (αυγά = avga).
+const VOICELESS = new Set(['κ', 'π', 'τ', 'χ', 'φ', 'θ', 'σ', 'ξ', 'ψ']);
+const GR_ONE: Record<string, string> = {
+  α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: '8', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'ks',
+  ο: 'o', π: 'p', ρ: 'r', σ: 's', τ: 't', υ: 'i', φ: 'f', χ: 'h', ψ: 'ps', ω: 'o',
+};
+// Latin spellings with one sound; the letters with several (x, h, b, u) branch.
+const LAT_TWO: Record<string, string[]> = {
+  th: ['8'], ch: ['h'], kh: ['h'], ph: ['f'], ou: ['u'], ei: ['i'], oi: ['i'], ai: ['e'], mp: ['b'], mb: ['b'], nt: ['d'], nd: ['d'], gk: ['g'], gg: ['g'],
+  au: ['av', 'af'], eu: ['ev', 'ef'],
+};
+const LAT_ONE: Record<string, string[]> = {
+  // «yaourti»: y is often γ before a vowel (γιαούρτι).
+  y: ['i', 'gi'], w: ['o'], c: ['k'], q: ['k'], j: ['tz'], x: ['h', 'ks'], h: ['h', 'i'], b: ['b', 'v'], u: ['u', 'i'],
+};
+const MAX_KEYS = 8;
+// Greek noun endings as they sound (ες/ας/ος/ης/ια/α/ο/η/ι/ε/ς).
+const SOUND_ENDINGS = ['es', 'as', 'os', 'is', 'ia', 'a', 'o', 'i', 'e', 's'];
+
+/** How a normalized Greek word sounds, in Latin letters («δημητριακα» → «dimitriaka»). */
+export function greekSoundKey(word: string): string {
+  let out = '';
+  for (let i = 0; i < word.length; ) {
+    let two = GR_TWO[word.slice(i, i + 2)];
+    if (two && (two === 'av' || two === 'ev') && VOICELESS.has(word[i + 2])) two = two === 'av' ? 'af' : 'ef';
+    if (two) { out += two; i += 2; continue; }
+    out += GR_ONE[word[i]] ?? word[i];
+    i++;
+  }
+  return collapse(out);
+}
+
+/** The ways a Latin word may sound (a few branches for x, h, b, u). */
+export function latinSoundKeys(word: string): string[] {
+  let keys = [''];
+  for (let i = 0; i < word.length; ) {
+    const two = LAT_TWO[word.slice(i, i + 2)];
+    const opts = two ?? LAT_ONE[word[i]] ?? [word[i]];
+    i += two ? 2 : 1;
+    keys = keys.flatMap((k) => opts.map((o) => k + o)).slice(0, MAX_KEYS);
+  }
+  return [...new Set(keys.map(collapse))];
+}
+
+// Sound key → the most common Greek word with that sound, per vocabulary.
+const soundMemo = new WeakMap<Map<string, number>, Map<string, { w: string; n: number }>>();
+function soundIndex(vocab: Map<string, number>) {
+  let idx = soundMemo.get(vocab);
+  if (idx) return idx;
+  idx = new Map();
+  for (const [w, n] of vocab) {
+    if (!/^[α-ω]+$/.test(w) || n < RARE) continue;
+    const k = greekSoundKey(w);
+    const cur = idx.get(k);
+    if (!cur || n > cur.n) idx.set(k, { w, n });
+  }
+  soundMemo.set(vocab, idx);
+  return idx;
+}
+
+/** A Latin word written the Greek way («dimitriaka», «kafes») → that Greek word. */
+export function greekFromLatin(word: string, vocab: Map<string, number>): string | null {
+  if (!/^[a-z]{3,}$/.test(word)) return null;
+  const idx = soundIndex(vocab);
+  let best: { w: string; n: number } | null = null;
+  for (const k of latinSoundKeys(word)) {
+    const hit = idx.get(k);
+    if (hit && (!best || hit.n > best.n)) best = hit;
+  }
+  if (best) return best.w;
+  // Plural ↔ singular («xartia» → χαρτί, as stores write «Χαρτί Υγείας»): the
+  // sound without its ending, keeping at least five sounds (as stemOf does).
+  for (const k of latinSoundKeys(word)) {
+    for (const end of SOUND_ENDINGS) {
+      if (!k.endsWith(end) || k.length - end.length < 5) continue;
+      const stem = k.slice(0, -end.length);
+      for (const tail of ['', ...SOUND_ENDINGS]) {
+        const hit = idx.get(stem + tail);
+        if (hit && (!best || hit.n > best.n)) best = hit;
+      }
+    }
+  }
+  if (best) return best.w;
+  // One slip in a LONG word («dimitiaka»): the nearest sound, one edit away.
+  // Not below 8 sounds: «almiron» (a baby milk not on offer) would become
+  // «αλμυρο» (salty), the class of mistake a tester caught on 12-02.
+  let near: { w: string; n: number } | null = null;
+  for (const k of latinSoundKeys(word)) {
+    if (k.length < 8) continue;
+    for (const [key, hit] of idx) {
+      if (Math.abs(key.length - k.length) > 1 || editDistance(k, key, 1) > 1) continue;
+      if (!near || hit.n > near.n) near = hit;
+    }
+  }
+  return near?.w ?? null;
+}
+
 // vocab: normalized word → how many offers use it.
 // A word a few offers use (a store's own typo: «Απορυπαντικό» on 2 offers)
 // is corrected too when a near word is far more common («απορρυπαντικο», 900).
 const RARE = 5;
 export function correctWord(word: string, vocab: Map<string, number>): string | null {
   const own = vocab.get(word) ?? 0;
-  if (word.length < 4 || own >= RARE) return null;
+  if (own >= RARE) return null;
+  // Greeklish first: a Latin word no offer uses is most likely Greek in Latin letters.
+  const greek = greekFromLatin(word, vocab);
+  if (greek) return greek;
+  if (word.length < 4) return null;
   // Two edits only for long words: «almiron» (7, a baby milk not on offer)
   // became «almito» peppers with two (persona test round 2).
   const max = word.length >= 9 ? 2 : 1;

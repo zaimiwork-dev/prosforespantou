@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { correctQuery, correctWord, parseQuery } from './search-query';
+import { correctQuery, correctWord, greekFromLatin, greekSoundKey, latinSoundKeys, parseQuery } from './search-query';
 import { rankSearchResults } from './search-rank';
 
 describe('parseQuery', () => {
@@ -86,5 +86,42 @@ describe('round 2 (2026-12-03)', () => {
     const a = { productName: 'Γάλα Φρέσκο 1lt', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 10, supermarket: 'lidl' };
     const b = { productName: 'Γάλα Φρέσκο 1lt', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 10, supermarket: 'ab' };
     expect(rankSearchResults('γάλα', [a, b], (d) => (d.supermarket === 'ab' ? 8 : 0))[0]).toBe(b);
+  });
+});
+
+describe('Greeklish by sound (owner 2026-12-03: «dimitriaka» found nothing)', () => {
+  const vocab = new Map<string, number>([
+    ['δημητριακα', 50], ['καφεσ', 120], ['γαλα', 200], ['γιαουρτι', 80], ['ντοματεσ', 60],
+    ['μπισκοτα', 70], ['αλμυρα', 40], ['quaker', 40], ['λευκο', 30], ['χαρτι', 90], ['υγειασ', 90],
+  ]);
+
+  it('reduces Greek and Latin spellings to one sound', () => {
+    expect(greekSoundKey('δημητριακα')).toBe('dimitriaka');
+    expect(latinSoundKeys('dimitriaka')).toContain('dimitriaka');
+    expect(greekSoundKey('μπισκοτα')).toBe('biskota');
+    expect(latinSoundKeys('mpiskota')).toContain('biskota');
+  });
+
+  it('finds the Greek word a Latin one sounds like', () => {
+    expect(greekFromLatin('dimitriaka', vocab)).toBe('δημητριακα');
+    expect(greekFromLatin('dhmhtriaka', vocab)).toBe('δημητριακα');
+    expect(greekFromLatin('kafes', vocab)).toBe('καφεσ');
+    expect(greekFromLatin('gala', vocab)).toBe('γαλα');
+    expect(greekFromLatin('giaourti', vocab)).toBe('γιαουρτι');
+    expect(greekFromLatin('yaourti', vocab)).toBe('γιαουρτι');
+    expect(greekFromLatin('domates', vocab)).toBe('ντοματεσ');
+    expect(greekFromLatin('lefko', vocab)).toBe('λευκο');
+    expect(greekFromLatin('leuko', vocab)).toBe('λευκο');
+  });
+
+  it('one slip only in long words, and never a brand into a Greek word', () => {
+    expect(greekFromLatin('dimitiaka', vocab)).toBe('δημητριακα');
+    expect(greekFromLatin('almiron', vocab)).toBeNull();
+    expect(correctWord('quaker', vocab)).toBeNull();
+  });
+
+  it('corrects the query word by word', () => {
+    expect(correctQuery(parseQuery('quaker dimitriaka'), vocab)).toBe('quaker δημητριακα');
+    expect(correctQuery(parseQuery('xartia ygeias'), vocab)).toBe('χαρτι υγειασ');
   });
 });
