@@ -68,7 +68,10 @@ const FEW = 8;
 // word costs in lib/search-rank).
 async function recallBoth(query: string, parsed: ParsedQuery, supermarket?: Stores): Promise<LightRow[]> {
   const rows = await recall(query, parsed, supermarket, 'all');
-  if (rows.length >= FEW || parsed.words.length < 2) return rows;
+  // Only to fill out real matches, never instead of them: «ΚΑΦΕ ΛΟΥΜΙΔΗ» with no
+  // Λουμίδης offer showed Nescafé capsules (persona test round 2) — no match at
+  // all must reach the app's «not on offer → the products» view.
+  if (rows.length === 0 || rows.length >= FEW || parsed.words.length < 2) return rows;
   const seen = new Set(rows.map((r) => r.id));
   return [...rows, ...(await recall(query, parsed, supermarket, 'any')).filter((r) => !seen.has(r.id))];
 }

@@ -30,7 +30,10 @@ import { ComparisonSection } from '@/components/offer/comparison-section';
 import { PriceHistory } from '@/components/offer/price-history-chart';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
-const VERDICT_LABEL = { lowest: 'Χαμηλότερη τιμή', good: 'Καλή τιμή' } as const;
+// The verdict is about THIS store's own history, not the other stores: «Χαμηλότερη
+// τιμή» next to a cheaper store in the comparison read as a contradiction to two
+// testers (persona test round 2, 2026-12-02).
+const VERDICT_LABEL = { lowest: 'Η χαμηλότερη τιμή που είχε εδώ', good: 'Κάτω από τη συνηθισμένη τιμή του εδώ' } as const;
 
 export default function OfferScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

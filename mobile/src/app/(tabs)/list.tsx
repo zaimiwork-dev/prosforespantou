@@ -211,7 +211,7 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             Με αλλαγή καταστημάτων η λίστα γίνεται έως {formatPrice(savings)} φθηνότερη
           </Text>
         ) : null}
-        {shareNote === 'copied' ? <Text style={styles.footNote}>Η λίστα αντιγράφηκε. Επικόλλησέ την σε ένα μήνυμα.</Text> : null}
+        {shareNote === 'copied' ? <Text style={styles.footInfo}>Η λίστα αντιγράφηκε. Επικόλλησέ την σε ένα μήνυμα.</Text> : null}
         {shareNote === 'failed' ? <Text style={styles.footNote}>Δεν άνοιξε η κοινοποίηση. Δοκίμασε ξανά.</Text> : null}
         <View style={styles.footActions}>
           <Pressable style={[styles.footBtn, styles.footBtnPrimary]} onPress={share} accessibilityRole="button">
@@ -509,6 +509,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     totalLabel: { ...T.text.body, color: C.ink2 },
     totalValue: { ...T.text.price, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     footNote: { ...T.text.body, color: C.accentText, marginTop: Space[2] },
+    // Good news, not an error: same size as footNote, ink colour.
+    footInfo: { ...T.text.body, color: C.ink2, marginTop: Space[2] },
     footSavings: { ...T.text.secondary, color: C.brandText, marginTop: Space[1] },
     // A text link, not a pill: the column beside the photo is ~200 dp wide and
     // a bordered pill wrapped mid-phrase there.

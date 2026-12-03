@@ -127,7 +127,9 @@ const RARE = 5;
 export function correctWord(word: string, vocab: Map<string, number>): string | null {
   const own = vocab.get(word) ?? 0;
   if (word.length < 4 || own >= RARE) return null;
-  const max = word.length >= 7 ? 2 : 1;
+  // Two edits only for long words: «almiron» (7, a baby milk not on offer)
+  // became «almito» peppers with two (persona test round 2).
+  const max = word.length >= 9 ? 2 : 1;
   const cw = collapse(word);
   let best: { w: string; d: number; n: number } | null = null;
   for (const [w, n] of vocab) {

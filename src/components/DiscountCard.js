@@ -18,7 +18,8 @@ import { baselineForCard } from '@/lib/baseline-price';
 
 // Honest "good deal" labels — only positive verdicts ever reach the card
 // (lib/price-verdict.ts gates on >=3 points + real price spread).
-const VERDICT_LABEL = { lowest: 'Χαμηλότερη τιμή', good: 'Καλή τιμή' };
+// About this store's own price history, not the other stores (persona test 2026-12-02).
+const VERDICT_LABEL = { lowest: 'Χαμηλότερη τιμή του', good: 'Κάτω από το συνηθισμένο' };
 const VERDICT_ICON = { lowest: Icon.Fire, good: Icon.Check };
 
 // `list` names the surface the card sits in ("home:essentials", "deals" …;

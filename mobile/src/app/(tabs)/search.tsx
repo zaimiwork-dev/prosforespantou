@@ -367,7 +367,11 @@ export default function SearchScreen() {
                 </View>
               ) : catalog.rows.length > 0 ? (
                 <View style={styles.noOffer}>
-                  <Text style={styles.noOfferTitle}>Δεν είναι σε προσφορά αυτή τη στιγμή</Text>
+                  {/* «not on offer» only when none is: the catalogue can hold an offer the
+                      offers search left out, and the heading then contradicted the row (round 2). */}
+                  <Text style={styles.noOfferTitle}>
+                    {catalog.rows.some((p) => p.price?.kind === 'offer') ? `Προϊόντα για «${searched}»` : 'Δεν είναι σε προσφορά αυτή τη στιγμή'}
+                  </Text>
                   <Text style={styles.noOfferSub}>Οι τιμές τους στα καταστήματα. Πάτησε ένα για σύγκριση και «Ειδοποίησέ με».</Text>
                   {catalog.rows.map((p) => <ProductRowView key={p.productId} p={p} />)}
                   {catalog.total > catalog.rows.length ? <AllProductsLink query={searched} /> : null}

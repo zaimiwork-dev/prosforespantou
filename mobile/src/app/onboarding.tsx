@@ -2,8 +2,8 @@
 // usage-statistics choice. Large text on purpose (older audience), whatever
 // the text-size setting. Finishing sets `onboarded`, which flips the root
 // layout's guards and lands the shopper on the tabs.
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { setConsentChoice } from '@/lib/analytics';
 import { updateSettings, useSettings } from '@/lib/settings';
@@ -18,7 +18,18 @@ export default function Onboarding() {
   const BIG = useTypeLarge();
   const styles = useMemo(() => makeStyles(BIG), [BIG]);
   const [step, setStep] = useState(0);
-  const { myChains } = useSettings();
+  const { myChains, onlyMine } = useSettings();
+
+  // The phone's Back button goes one step back, not out of the app (a tester
+  // pressed it on the last step and landed on a blank screen, 2026-12-02).
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (step === 0) return false;
+      setStep(step - 1);
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
   const { chains, failed, retry } = useChainList();
 
   const toggleChain = (id: string) =>
@@ -56,6 +67,28 @@ export default function Onboarding() {
                   <ChainTile key={c.id} chain={c} selected={myChains.includes(c.id)} onPress={() => toggleChain(c.id)} />
                 ))}
               </TileGrid>
+            ) : null}
+            {/* Asked here, not only in Settings: two testers who shop at two
+                stores never found «Μόνο τα καταστήματά μου» (round 2). */}
+            {chains.length > 0 ? (
+              myChains.length > 0 ? (
+              <View style={styles.only}>
+                <Text style={styles.text}>Τι να σου δείχνουμε;</Text>
+                {[
+                  { id: false, label: 'Όλα τα καταστήματα, τα δικά μου πρώτα' },
+                  { id: true, label: 'Μόνο τα καταστήματά μου' },
+                ].map((o) => (
+                  <Pressable
+                    key={String(o.id)}
+                    style={[styles.option, onlyMine === o.id && styles.optionOn]}
+                    onPress={() => updateSettings({ onlyMine: o.id })}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: onlyMine === o.id }}>
+                    <Text style={[styles.optionText, onlyMine === o.id && styles.optionTextOn]}>{o.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              ) : null
             ) : failed ? (
               <View style={styles.errorBox}>
                 <Text style={styles.text}>Δεν φορτώθηκαν τα καταστήματα.</Text>
@@ -133,6 +166,11 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     text: { ...T.text.body, color: C.ink },
     muted: { ...T.text.body, color: C.ink3Text },
     errorBox: { gap: Space[3], alignItems: 'flex-start' },
+    only: { gap: Space[2], marginTop: Space[2] },
+    option: { minHeight: 56, justifyContent: 'center', paddingHorizontal: Space[4], paddingVertical: Space[2], borderRadius: Radius.md, borderWidth: 2, borderColor: C.line2, backgroundColor: C.surface },
+    optionOn: { borderColor: C.brand, backgroundColor: C.bgSoft },
+    optionText: { ...T.text.bodyStrong, color: C.ink },
+    optionTextOn: { color: C.brandText },
     footer: { padding: Space[6], paddingTop: Space[3], gap: Space[3] },
     primary: { backgroundColor: C.brand, borderRadius: Radius.pill, minHeight: 56, paddingHorizontal: Space[6], alignItems: 'center', justifyContent: 'center' },
     primaryText: { ...T.text.button, color: '#fff' },

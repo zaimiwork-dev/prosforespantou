@@ -158,6 +158,20 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       for (const d of ess) { seen.add(d.id); if (d.productId) seen.add(`p:${d.productId}`); }
       add({ id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Η φθηνότερη προσφορά, ανά κιλό ή λίτρο', seeAll: null }, ess);
 
+      const depts = orderDepartments(input.interests);
+      const deptRail = (id: string, personal: boolean) =>
+        add(
+          { id: `dept:${id}`, title: deptTitle(id), subtitle: personal ? 'Επειδή τα κοιτάς συχνά' : null, seeAll: { category: id } },
+          pickRail(byDept[id] ?? [], { limit: 10, seen }),
+        );
+
+      // 1b. Departments this shopper keeps coming back to (at most three), right
+      // under the staples: further down, after the big-savings rails, the
+      // 22-year-old tester found them only by scrolling past detergents and
+      // olive oil (persona test round 2, 2026-12-02).
+      const personal = depts.filter((d) => d.personal).slice(0, 3);
+      for (const d of personal) deptRail(d.id, true);
+
       // 2. The shopper's own stores, shared evenly between them.
       if (chains.length > 0 && !allow) {
         add(
@@ -184,17 +198,6 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         { id: 'drops', title: 'Μεγάλες εκπτώσεις', subtitle: 'Με τη μεγαλύτερη μείωση τιμής', seeAll: { sort: 'discount' } },
         pickRail(drops, { limit: RAIL, seen }),
       );
-
-      const depts = orderDepartments(input.interests);
-      const deptRail = (id: string, personal: boolean) =>
-        add(
-          { id: `dept:${id}`, title: deptTitle(id), subtitle: personal ? 'Επειδή τα κοιτάς συχνά' : null, seeAll: { category: id } },
-          pickRail(byDept[id] ?? [], { limit: 10, seen }),
-        );
-
-      // 5. Departments this shopper keeps coming back to (at most three up here).
-      const personal = depts.filter((d) => d.personal).slice(0, 3);
-      for (const d of personal) deptRail(d.id, true);
 
       add(
         { id: 'cheapest', title: 'Φθηνότερα από αλλού', subtitle: 'Το ίδιο προϊόν κοστίζει περισσότερο στα άλλα καταστήματα', seeAll: null },

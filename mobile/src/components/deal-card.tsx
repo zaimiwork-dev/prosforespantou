@@ -32,8 +32,9 @@ function tagFor(deal: Deal): { text: string; tone: 'good' | 'neutral' } | null {
     const others = deal.compareChains - 1;
     return { text: others === 1 ? 'Φθηνότερο από 1 άλλο' : `Φθηνότερο από ${others} άλλα`, tone: 'good' };
   }
-  if (deal.verdict === 'lowest') return { text: 'Χαμηλότερη τιμή', tone: 'good' };
-  if (deal.verdict === 'good') return { text: 'Καλή τιμή', tone: 'good' };
+  // Its own history at this store, not a comparison (see offer/[id] VERDICT_LABEL).
+  if (deal.verdict === 'lowest') return { text: 'Χαμηλότερη τιμή του', tone: 'good' };
+  if (deal.verdict === 'good') return { text: 'Κάτω από το συνηθισμένο', tone: 'good' };
   if (deal.compareChains >= 2) return { text: `Σε ${deal.compareChains} καταστήματα`, tone: 'neutral' };
   return null;
 }

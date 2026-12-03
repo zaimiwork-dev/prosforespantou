@@ -251,7 +251,8 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         };
         const findBoth = async (query: string, parsed: ParsedQuery) => {
           const ids = await findIds(query, parsed, 'all');
-          if (ids.length >= 8 || parsed.words.length < 2) return ids;
+          // Only to fill out real matches, never instead of them (see search-deals).
+          if (ids.length === 0 || ids.length >= 8 || parsed.words.length < 2) return ids;
           return [...new Set([...ids, ...(await findIds(query, parsed, 'any'))])];
         };
 
