@@ -162,7 +162,92 @@ export const xOf = (time: number, d: Domain, left: number, width: number) =>
 export const yOf = (price: number, s: YScale, top: number, height: number) =>
   top + (1 - (price - s.lo) / (s.hi - s.lo)) * height;
 
-// ---- Touch ----------------------------------------------------------------
+// ---- «The price you'd pay» — the one line the chart draws ------------------
+//
+// Owner 2026-12-03: «istoriko timis looks broken, the graph does not make any
+// sense». It drew the regular price only from when we began reading it (weeks)
+// and every earlier offer as a loose red dot, so a shopper could not tell what
+// the price was on any day. Now ONE stepped line: on each day, the offer price
+// if an offer ran, else the regular price.
+//   - An offer runs from its first sighting to its known end (lastSeenAt). Most
+//     old ones have no known end (100k of 124k): drawn ASSUMED_OFFER_DAYS long,
+//     cut short by the next price reading. Measured 12-03 on offers with a
+//     known end: median 11–21 days at the big stores, so 10 does not overstate.
+//   - The regular price is the shelf step in force; where we hold no reading
+//     (before the first, after a dead feed) it is the usual price, marked
+//     `estimate` (drawn dashed, read out as «εκτίμηση»).
+export const ASSUMED_OFFER_DAYS = 10;
+
+export type PaySegment = { from: number; to: number; price: number; kind: 'offer' | 'regular'; estimate: boolean };
+
+export function payLine(t: PriceTimeline, d: Domain): PaySegment[] {
+  const shelf = t.shelf.map((s) => ({ from: ms(s.from), to: ms(s.to), price: s.price })).sort((a, b) => a.from - b.from);
+  const usual = t.stats.shelfUsual ?? t.stats.shelfNow ?? shelf[0]?.price ?? null;
+  const sightings = t.promos.map((p) => ({ at: ms(p.at), until: p.until ? ms(p.until) : null, price: p.price })).sort((a, b) => a.at - b.at);
+  const offers = sightings.map((p, i) => {
+    const next = sightings[i + 1]?.at ?? Infinity;
+    if (p.until != null) {
+      // Known end; at least a day so a one-run sighting stays visible.
+      return { from: p.at, to: Math.min(Math.max(p.until, p.at + DAY), next), price: p.price };
+    }
+    // Unknown end: a regular-price reading after it means it was over by then.
+    const shelfAfter = shelf.find((s) => s.from > p.at)?.from ?? Infinity;
+    return { from: p.at, to: Math.min(p.at + ASSUMED_OFFER_DAYS * DAY, next, shelfAfter), price: p.price };
+  }).filter((o) => o.to > o.from);
+
+  const regularAt = (time: number): { price: number; estimate: boolean } | null => {
+    const step = shelf.find((s) => time >= s.from && time <= s.to);
+    if (step) return { price: step.price, estimate: false };
+    // After the last reading: that price carries on. Before the first: the usual one.
+    const last = shelf[shelf.length - 1];
+    if (last && time > last.to) return { price: last.price, estimate: true };
+    return usual != null ? { price: usual, estimate: true } : null;
+  };
+
+  const cuts = new Set<number>([d.t0, d.t1]);
+  for (const s of shelf) { cuts.add(s.from); cuts.add(s.to); }
+  for (const o of offers) { cuts.add(o.from); cuts.add(o.to); }
+  const xs = [...cuts].filter((c) => c >= d.t0 && c <= d.t1).sort((a, b) => a - b);
+
+  const out: PaySegment[] = [];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i];
+    const b = xs[i + 1];
+    if (b - a < 1000) continue;
+    const mid = (a + b) / 2;
+    let offer: (typeof offers)[number] | undefined;
+    for (const o of offers) if (mid >= o.from && mid < o.to) offer = o; // the latest one wins
+    const reg = offer ? null : regularAt(mid);
+    const seg = offer
+      ? { price: offer.price, kind: 'offer' as const, estimate: false }
+      : reg ? { price: reg.price, kind: 'regular' as const, estimate: reg.estimate } : null;
+    if (!seg) continue;
+    const last = out[out.length - 1];
+    if (last && last.to === a && last.kind === seg.kind && last.estimate === seg.estimate && Math.abs(last.price - seg.price) < EPS) last.to = b;
+    else out.push({ from: a, to: b, ...seg });
+  }
+  return out;
+}
+
+/** The segment's x span, at least `minPx` wide so a one-day offer stays visible. */
+export function segmentX(s: PaySegment, x: (t: number) => number, minPx = 3): { x0: number; x1: number } {
+  const x0 = x(s.from);
+  return { x0, x1: Math.max(x(s.to), x0 + minPx) };
+}
+
+export type PayPick = { at: number; price: number; kind: 'promo' | 'shelf'; estimate: boolean };
+/** What the finger at time `at` is on: the segment in force, else the nearest. */
+export function pickPay(at: number, segs: PaySegment[]): PayPick | null {
+  if (segs.length === 0) return null;
+  let s = segs.find((g) => at >= g.from && at <= g.to);
+  if (!s) s = segs.reduce((best, g) => (Math.min(Math.abs(g.from - at), Math.abs(g.to - at)) < Math.min(Math.abs(best.from - at), Math.abs(best.to - at)) ? g : best));
+  return { at: Math.min(Math.max(at, s.from), s.to), price: s.price, kind: s.kind === 'offer' ? 'promo' : 'shelf', estimate: s.estimate };
+}
+
+/** The read-out's words for a pick. */
+export const pickLabel = (p: PayPick) => (p.kind === 'promo' ? 'Προσφορά' : p.estimate ? 'Κανονική τιμή (εκτίμηση)' : 'Κανονική τιμή');
+
+// ---- Touch (the dot chart before 12-03; kept for its tests) ----------------
 
 export type Picked = { at: number; price: number; kind: 'shelf' | 'promo' };
 /**

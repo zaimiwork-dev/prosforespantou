@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PriceTimeline } from './price-timeline';
-import { headlineFor, offerBands, usualLineFor, visiblePromos, domainFor, thinLine, viewKind, shelfPath } from './price-history-view';
+import { headlineFor, offerBands, usualLineFor, visiblePromos, domainFor, thinLine, viewKind, shelfPath, payLine, pickPay, pickLabel } from './price-history-view';
 
 const NOW = new Date('2026-11-22T12:00:00Z').getTime();
 const DAY = 86400000;
@@ -113,5 +113,70 @@ describe('shelfPath', () => {
 describe('thinLine', () => {
   it('names the day tracking started', () => {
     expect(thinLine(tl({ since: iso(3) }), NOW)).toBe('Παρακολουθούμε αυτή την τιμή από τις 19 Νοε.');
+  });
+});
+
+describe('payLine — the price you would pay, day by day (owner 2026-12-03)', () => {
+  const days = (segs: ReturnType<typeof payLine>) =>
+    segs.map((s) => [Math.round((NOW - s.from) / DAY), Math.round((NOW - s.to) / DAY), s.price, s.kind, s.estimate]);
+  const all = { t0: NOW - 80 * DAY, t1: NOW };
+
+  it('regular price, then each offer for its known span, its assumed span, and today', () => {
+    expect(days(payLine(tl(), all))).toEqual([
+      [80, 70, 2.57, 'regular', false],
+      [70, 60, 1.53, 'offer', false], // known end
+      [60, 30, 2.57, 'regular', false],
+      [30, 20, 1.93, 'offer', false], // end unknown: ASSUMED_OFFER_DAYS
+      [20, 5, 2.57, 'regular', false],
+      [5, 0, 1.93, 'offer', false], // the offer on screen
+    ]);
+  });
+
+  it('before the first regular-price reading the usual price stands in, marked as an estimate', () => {
+    const t = tl({
+      since: iso(60),
+      shelf: [{ from: iso(10), to: iso(0), price: 5.32 }],
+      promos: [{ at: iso(50), until: null, price: 3.15, kind: 'legacy', ongoing: false }],
+    }, { shelfUsual: 5.32, shelfNow: 5.32 });
+    expect(days(payLine(t, { t0: NOW - 60 * DAY, t1: NOW }))).toEqual([
+      [60, 50, 5.32, 'regular', true],
+      [50, 40, 3.15, 'offer', false],
+      [40, 10, 5.32, 'regular', true],
+      [10, 0, 5.32, 'regular', false],
+    ]);
+  });
+
+  it('an assumed offer ends at the next sighting or the next regular-price reading', () => {
+    const t = tl({
+      since: iso(30),
+      shelf: [{ from: iso(24), to: iso(0), price: 3 }],
+      promos: [
+        { at: iso(30), until: null, price: 2, kind: 'mono', ongoing: false },
+        { at: iso(20), until: null, price: 2.2, kind: 'mono', ongoing: false },
+        { at: iso(17), until: iso(15), price: 2.4, kind: 'mono', ongoing: false },
+      ],
+    }, { shelfUsual: 3 });
+    expect(days(payLine(t, { t0: NOW - 30 * DAY, t1: NOW }))).toEqual([
+      [30, 24, 2, 'offer', false], // cut by the shelf reading 24 days ago
+      [24, 20, 3, 'regular', false],
+      [20, 17, 2.2, 'offer', false], // cut by the next sighting
+      [17, 15, 2.4, 'offer', false],
+      [15, 0, 3, 'regular', false],
+    ]);
+  });
+
+  it('after the regular-price feed stops, the last price carries on as an estimate', () => {
+    const t = tl({ since: iso(20), shelf: [{ from: iso(20), to: iso(8), price: 4 }], promos: [] }, { shelfUsual: 3.5 });
+    expect(days(payLine(t, { t0: NOW - 20 * DAY, t1: NOW }))).toEqual([
+      [20, 8, 4, 'regular', false],
+      [8, 0, 4, 'regular', true],
+    ]);
+  });
+
+  it('touch: the segment under the finger, in words', () => {
+    const segs = payLine(tl(), all);
+    const p = pickPay(NOW - 65 * DAY, segs)!;
+    expect([p.price, pickLabel(p)]).toEqual([1.53, 'Προσφορά']);
+    expect(pickLabel(pickPay(NOW - 45 * DAY, segs)!)).toBe('Κανονική τιμή');
   });
 });

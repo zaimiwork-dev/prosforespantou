@@ -8,9 +8,11 @@
 //   1. the lead sentence — «Συνήθως 2,57 €. Σε προσφορά 6 φορές από τον
 //      Σεπτέμβριο, με χαμηλότερη τιμή 1,53 €.» (plus a green pill when today's
 //      price is the lowest we have seen)
-//   2. the chart: the regular price as a stepped line, offers as red dots with
-//      their period shaded (only when the data says when it ran), the usual
-//      price as a dotted line, today's price as the large dot at the right
+//   2. the chart (v4, owner 2026-12-03 «the graph does not make any sense»): ONE
+//      stepped line, the price you would have paid each day — red where an
+//      offer ran (period shaded), dark at the regular price, dashed where the
+//      regular price is an estimate (lib/price-history-view payLine); today's
+//      price is the large dot at the right
 //   3. a reading of whatever the finger or mouse is on, the range chips, a legend
 //
 // The data is the per-SKU, checked timeline (lib/price-timeline via
@@ -31,14 +33,12 @@ import {
   footnote,
   formatDay,
   headlineFor,
-  offerBands,
-  pickAt,
-  shelfPath as buildShelfPath,
+  payLine,
+  pickLabel,
+  pickPay,
+  segmentX,
   thinLine,
-  usualLineFor,
   viewKind,
-  visiblePromos,
-  visibleShelf,
   xOf,
   yOf,
   yScaleFor,
@@ -100,16 +100,14 @@ function Chart({ timeline, price }) {
   }, []);
 
   const shown = Number.isFinite(Number(price)) && Number(price) > 0 ? Number(price) : timeline.stats.currentPrice;
-  const usual = usualLineFor(timeline);
-
   const m = useMemo(() => {
     const d = domainFor(timeline, range, now);
-    const shelf = visibleShelf(timeline, d);
-    const promos = visiblePromos(timeline, d);
-    const bands = offerBands(promos);
-    const y = yScaleFor([...shelf.map((s) => s.price), ...promos.map((p) => p.price), ...(shown != null ? [shown] : []), ...(usual != null ? [usual] : [])]);
-    return { d, shelf, promos, bands, y };
-  }, [timeline, range, now, shown, usual]);
+    const segs = payLine(timeline, d);
+    const y = yScaleFor([...segs.map((s) => s.price), ...(shown != null ? [shown] : [])]);
+    return { d, segs, y };
+  }, [timeline, range, now, shown]);
+  const hasEstimate = m.segs.some((s) => s.estimate);
+  const hasOffer = m.segs.some((s) => s.kind === 'offer');
 
   const plotLeft = LEFT + INSET;
   const plotW = Math.max(width - plotLeft - RIGHT, 1);
@@ -117,15 +115,11 @@ function Chart({ timeline, price }) {
   const px = (t) => xOf(t, m.d, plotLeft, plotW);
   const py = (p) => yOf(p, m.y, TOP, plotH);
 
-  const shelfPath = buildShelfPath(m.shelf, px, py);
-
   const pick = (clientX) => {
     const rect = boxRef.current?.getBoundingClientRect();
     if (!rect) return;
     const t = m.d.t0 + ((clientX - rect.left - plotLeft) / plotW) * (m.d.t1 - m.d.t0);
-    const clamped = Math.min(Math.max(t, m.d.t0), m.d.t1);
-    // A finger is about 24 px wide, expressed in time.
-    setTouch(pickAt(clamped, m.shelf, m.promos, (24 / plotW) * (m.d.t1 - m.d.t0)));
+    setTouch(pickPay(Math.min(Math.max(t, m.d.t0), m.d.t1), m.segs));
   };
 
   const headline = headlineFor(timeline, formatPrice, now);
@@ -146,7 +140,7 @@ function Chart({ timeline, price }) {
         {touch ? (
           <>
             <strong style={{ fontWeight: 800 }}>{formatPrice(touch.price)}</strong>
-            {` · ${formatDay(touch.at, now)} · ${touch.kind === 'promo' ? 'Προσφορά' : 'Κανονική τιμή'}`}
+            {` · ${formatDay(touch.at, now)} · ${pickLabel(touch)}`}
           </>
         ) : (
           'Άγγιξε ή σύρε στο διάγραμμα για τιμή και ημερομηνία'
@@ -185,25 +179,25 @@ function Chart({ timeline, price }) {
               </g>
             ))}
 
-            {m.bands.map((b, i) => (
-              <rect key={`b${i}`} x={px(b.from)} y={TOP} width={Math.max(px(b.to) - px(b.from), 2)} height={plotH} fill="var(--accent)" fillOpacity="0.1" />
-            ))}
-
-            {/* The dotted usual price. Named in the legend, not on the line: a
-                label at its end sat on top of the price line whenever today's
-                shelf price is the usual one. */}
-            {usual != null && (
-              <line x1={plotLeft} x2={plotLeft + plotW} y1={py(usual)} y2={py(usual)} stroke="var(--ink-3)" strokeWidth="1.5" strokeDasharray="5 5" />
-            )}
-
-            {shelfPath && <path d={shelfPath} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeLinejoin="round" />}
-
-            {m.promos.map((p, i) => (p.until != null && p.until > p.at ? (
-              <line key={`s${i}`} x1={px(p.at)} x2={px(p.until)} y1={py(p.price)} y2={py(p.price)} stroke="var(--accent)" strokeWidth="4" strokeLinecap="round" />
-            ) : null))}
-            {m.promos.map((p, i) => (
-              <circle key={`p${i}`} cx={px(p.at)} cy={py(p.price)} r="4.5" fill="var(--accent)" />
-            ))}
+            {/* Offer periods shaded, then the steps' risers, then the line itself. */}
+            {m.segs.map((s, i) => {
+              if (s.kind !== 'offer') return null;
+              const { x0, x1 } = segmentX(s, px);
+              return <rect key={`b${i}`} x={x0} y={TOP} width={x1 - x0} height={plotH} fill="var(--accent)" fillOpacity="0.1" />;
+            })}
+            {m.segs.map((s, i) => {
+              const prev = m.segs[i - 1];
+              if (!prev || prev.to !== s.from) return null;
+              const x = px(s.from);
+              return <line key={`r${i}`} x1={x} x2={x} y1={py(prev.price)} y2={py(s.price)} stroke="var(--ink-3)" strokeWidth="1.5" />;
+            })}
+            {m.segs.map((s, i) => {
+              const { x0, x1 } = segmentX(s, px);
+              const y = py(s.price);
+              return s.kind === 'offer'
+                ? <line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke="var(--accent)" strokeWidth="4" />
+                : <line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke={s.estimate ? 'var(--ink-3)' : 'var(--ink)'} strokeWidth="2.5" strokeDasharray={s.estimate ? '6 5' : undefined} />;
+            })}
 
             {touch && (
               <g>
@@ -221,9 +215,9 @@ function Chart({ timeline, price }) {
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>
-        {m.shelf.length > 0 && <Legend swatch={<span style={{ width: 18, height: 3, background: 'var(--ink)', borderRadius: 2 }} />} label="Κανονική τιμή" />}
-        <Legend swatch={<span style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--accent)' }} />} label="Προσφορά" />
-        {usual != null && <Legend swatch={<span style={{ width: 18, borderTop: '2px dashed var(--ink-3)' }} />} label={`Συνήθως ${formatPrice(usual)}`} />}
+        <Legend swatch={<span style={{ width: 18, height: 3, background: 'var(--ink)', borderRadius: 2 }} />} label="Κανονική τιμή" />
+        {hasOffer && <Legend swatch={<span style={{ width: 18, height: 4, background: 'var(--accent)' }} />} label="Σε προσφορά" />}
+        {hasEstimate && <Legend swatch={<span style={{ width: 18, borderTop: '2px dashed var(--ink-3)' }} />} label="Εκτίμηση" />}
       </div>
 
       <div role="group" aria-label="Διάστημα" style={{ display: 'flex', gap: 8, marginTop: 12 }}>

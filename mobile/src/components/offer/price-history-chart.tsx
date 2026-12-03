@@ -1,12 +1,13 @@
-// «Ιστορικό τιμής» v3 (owner 2026-11-22: refined, readable, the same as the
-// website). Lead sentence on top («Συνήθως 2,57 €. Σε προσφορά 6 φορές…»);
-// the regular (shelf) price is one stepped line; offers are red dots with their
-// period shaded when the data knows it; the usual price is a dotted line; the
-// price on screen is the last, larger dot. All decisions live in the shared
-// src/lib/price-history-view.ts (via price-timeline-model.ts); this only draws.
+// «Ιστορικό τιμής» v4 (owner 2026-12-03: «the graph does not make any sense»).
+// Lead sentence on top («Συνήθως 2,57 €. Σε προσφορά 6 φορές…»); then ONE
+// stepped line — the price you would have paid each day: red where an offer
+// ran (period shaded), dark at the regular price, dashed where the regular
+// price is an estimate; the price on screen is the last, larger dot. All
+// decisions live in the shared src/lib/price-history-view.ts (payLine, via
+// price-timeline-model.ts); this only draws.
 import { useMemo, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
 import type { PriceTimeline } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
@@ -18,21 +19,18 @@ import {
   footnote,
   formatDay,
   headlineFor,
-  offerBands,
-  pickAt,
-  shelfPath as buildShelfPath,
+  payLine,
+  pickLabel,
+  pickPay,
+  segmentX,
   thinLine,
-  usualLineFor,
   viewKind,
-  visiblePromos,
-  visibleShelf,
   xOf,
   yOf,
   yScaleFor,
   type Domain,
-  type Picked,
-  type PromoMark,
-  type Step,
+  type PayPick,
+  type PaySegment,
   type RangeKey,
 } from './price-timeline-model';
 
@@ -59,7 +57,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
   const styles = useMemo(() => makeStyles(T), [T]);
   const [range, setRange] = useState<RangeKey>('ALL');
   const [width, setWidth] = useState(0);
-  const [touch, setTouch] = useState<Picked | null>(null);
+  const [touch, setTouch] = useState<PayPick | null>(null);
   // Fixed per mount: the chart is a snapshot of «now», not a ticking clock.
   const [now] = useState(() => Date.now());
 
@@ -67,23 +65,19 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
   const plotW = Math.max(width - left - INSET - RIGHT, 1);
   const plotH = HEIGHT - TOP - BOTTOM;
 
-  const usual = usualLineFor(timeline);
   const m = useMemo(() => {
     const d = domainFor(timeline, range, now);
-    const shelf = visibleShelf(timeline, d);
-    const promos = visiblePromos(timeline, d);
-    const bands = offerBands(promos);
-    const y = yScaleFor([...shelf.map((s) => s.price), ...promos.map((p) => p.price), price, ...(usual != null ? [usual] : [])]);
-    return { d, shelf, promos, bands, y };
-  }, [timeline, range, now, price, usual]);
+    const segs = payLine(timeline, d);
+    const y = yScaleFor([...segs.map((s) => s.price), price]);
+    return { d, segs, y };
+  }, [timeline, range, now, price]);
 
   const px = (t: number) => xOf(t, m.d, left + INSET, plotW);
   const py = (p: number) => yOf(p, m.y, TOP, plotH);
 
-  const pan = useDragPick(m.d, m.shelf, m.promos, left + INSET, plotW, setTouch);
-
-  // Shelf as one stepped line: horizontal at each price, vertical at the change.
-  const shelfPath = buildShelfPath(m.shelf, px, py);
+  const pan = useDragPick(m.d, m.segs, left + INSET, plotW, setTouch);
+  const hasEstimate = m.segs.some((s) => s.estimate);
+  const hasOffer = m.segs.some((s) => s.kind === 'offer');
 
   const headline = headlineFor(timeline, formatPrice, now);
   const note = footnote(timeline, now);
@@ -103,7 +97,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
         {touch ? (
           <Text style={styles.readoutText}>
             <Text style={styles.readoutStrong}>{formatPrice(touch.price)}</Text>
-            {`  ${formatDay(touch.at, now)} · ${touch.kind === 'promo' ? 'Προσφορά' : 'Κανονική τιμή'}`}
+            {`  ${formatDay(touch.at, now)} · ${pickLabel(touch)}`}
           </Text>
         ) : (
           <Text style={styles.hint}>Πάτησε και σύρε στο γράφημα</Text>
@@ -123,21 +117,27 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
               {m.y.ticks.map((tick) => (
                 <Line key={tick} x1={left} x2={left + INSET + plotW} y1={py(tick)} y2={py(tick)} stroke={C.line} strokeWidth={1} />
               ))}
-              {m.bands.map((b, i) => (
-                <Rect key={`b${i}`} x={px(b.from)} y={TOP} width={Math.max(px(b.to) - px(b.from), 2)} height={plotH} fill={C.accent} fillOpacity={0.1} />
-              ))}
-              {usual != null ? (
-                <Line x1={left + INSET} x2={left + INSET + plotW} y1={py(usual)} y2={py(usual)} stroke={C.ink3} strokeWidth={1.5} strokeDasharray="5 5" />
-              ) : null}
-              {shelfPath ? <Path d={shelfPath} stroke={C.ink} strokeWidth={2.5} fill="none" strokeLinejoin="round" strokeLinecap="butt" /> : null}
-              {m.promos.map((p, i) =>
-                p.until != null && p.until > p.at ? (
-                  <Line key={`s${i}`} x1={px(p.at)} x2={px(p.until)} y1={py(p.price)} y2={py(p.price)} stroke={C.accent} strokeWidth={4} strokeLinecap="round" />
-                ) : null,
-              )}
-              {m.promos.map((p, i) => (
-                <Circle key={`p${i}`} cx={px(p.at)} cy={py(p.price)} r={4.5} fill={C.accent} />
-              ))}
+              {/* Offer periods shaded, then the steps' risers, then the line itself. */}
+              {m.segs.map((s, i) => {
+                if (s.kind !== 'offer') return null;
+                const { x0, x1 } = segmentX(s, px);
+                return <Rect key={`b${i}`} x={x0} y={TOP} width={x1 - x0} height={plotH} fill={C.accent} fillOpacity={0.1} />;
+              })}
+              {m.segs.map((s, i) => {
+                const prev = m.segs[i - 1];
+                if (!prev || prev.to !== s.from) return null;
+                const x = px(s.from);
+                return <Line key={`r${i}`} x1={x} x2={x} y1={py(prev.price)} y2={py(s.price)} stroke={C.ink3} strokeWidth={1.5} />;
+              })}
+              {m.segs.map((s, i) => {
+                const { x0, x1 } = segmentX(s, px);
+                const y = py(s.price);
+                return s.kind === 'offer' ? (
+                  <Line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke={C.accent} strokeWidth={4} strokeLinecap="butt" />
+                ) : (
+                  <Line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke={s.estimate ? C.ink3 : C.ink} strokeWidth={2.5} strokeDasharray={s.estimate ? '6 5' : undefined} />
+                );
+              })}
               {touch ? (
                 <>
                   <Line x1={px(touch.at)} x2={px(touch.at)} y1={TOP} y2={HEIGHT - BOTTOM} stroke={C.ink3} strokeWidth={1} strokeDasharray="3 3" />
@@ -155,13 +155,18 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
         ) : null}
       </View>
 
+      <View style={[styles.dates, { paddingLeft: left + INSET, paddingRight: RIGHT }]}>
+        <Text style={styles.dateText}>{formatDay(m.d.t0, now)}</Text>
+        <Text style={styles.dateText}>Σήμερα</Text>
+      </View>
+
       <View style={styles.legend}>
-        {m.shelf.length > 0 ? <LegendDot color={C.ink} label="Κανονική τιμή" line /> : null}
-        <LegendDot color={C.accent} label="Προσφορά" />
-        {usual != null ? (
+        <LegendDot color={C.ink} label="Κανονική τιμή" line />
+        {hasOffer ? <LegendDot color={C.accent} label="Σε προσφορά" line /> : null}
+        {hasEstimate ? (
           <View style={styles.legendItem}>
             <View style={{ width: 18, borderTopWidth: 2, borderStyle: 'dashed', borderColor: C.ink3 }} />
-            <Text style={styles.legendText}>{`Συνήθως ${formatPrice(usual)}`}</Text>
+            <Text style={styles.legendText}>Εκτίμηση</Text>
           </View>
         ) : null}
       </View>
@@ -193,13 +198,11 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
 
 // Press-and-drag over the plot. The responder is rebuilt when the scales change
 // (range, width) so it never reads stale ones.
-function useDragPick(d: Domain, shelf: Step[], promos: PromoMark[], left: number, plotW: number, setTouch: (p: Picked | null) => void) {
+function useDragPick(d: Domain, segs: PaySegment[], left: number, plotW: number, setTouch: (p: PayPick | null) => void) {
   return useMemo(() => {
     const at = (x: number) => {
       const t = d.t0 + ((x - left) / plotW) * (d.t1 - d.t0);
-      const clamped = Math.min(Math.max(t, d.t0), d.t1);
-      // A finger is about 24 px wide, expressed in time.
-      setTouch(pickAt(clamped, shelf, promos, (24 / plotW) * (d.t1 - d.t0)));
+      setTouch(pickPay(Math.min(Math.max(t, d.t0), d.t1), segs));
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -209,7 +212,7 @@ function useDragPick(d: Domain, shelf: Step[], promos: PromoMark[], left: number
       onPanResponderRelease: () => setTouch(null),
       onPanResponderTerminate: () => setTouch(null),
     });
-  }, [d, shelf, promos, left, plotW, setTouch]);
+  }, [d, segs, left, plotW, setTouch]);
 }
 
 function LegendDot({ color, label, line }: { color: string; label: string; line?: boolean }) {
@@ -232,6 +235,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     hint: { ...T.text.caption, color: C.ink3Text },
     chart: { height: HEIGHT, backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
     tick: { position: 'absolute', left: 4, ...T.text.caption, color: C.ink3Text, textAlign: 'right' },
+    dates: { flexDirection: 'row', justifyContent: 'space-between', marginTop: Space[1] },
+    dateText: { ...T.text.caption, color: C.ink3Text },
     legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Space[4], marginTop: Space[2] },
     legendItem: { flexDirection: 'row', alignItems: 'center', gap: Space[2] },
     legendText: { ...T.text.caption, color: C.ink2 },
