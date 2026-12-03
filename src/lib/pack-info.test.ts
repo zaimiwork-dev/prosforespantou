@@ -150,6 +150,14 @@ describe('piecePrice (owner 2026-12-03: per piece in small letters)', () => {
     expect(piece('LACTA Σοκολάτα 4x100g', 4.4)).toEqual({ units: 4, value: 1.1 });
   });
 
+  it('«5x330ml +1 Δώρο» is six cans (persona test r3)', () => {
+    expect(piece('ΦΙΞ Ελλάς Μπίρα Lager 5x330ml +1 Δώρο', 5.4)).toEqual({ units: 6, value: 0.9 });
+    expect(unitPrice('ΦΙΞ Ελλάς Μπίρα Lager 5x330ml +1 Δώρο', 5.4)).toEqual({ per: 'λίτρο', value: 2.73 });
+    expect(piece('ΦΙΞ Ελλάς Μπίρα Lager 3x500ml +1 Δώρο', 4.42)).toEqual({ units: 4, value: 1.11 });
+    expect(piece('Βεργίνα Μπίρα Κουτί 330ml (9+3 Δώρο)', 8.42)).toEqual({ units: 12, value: 0.7 });
+    expect(piece('FIX Μπύρα 5% Vol. 8x330 ml', 8.69)).toEqual({ units: 8, value: 1.09 });
+  });
+
   it('says nothing for one piece, or when the small line is already per piece', () => {
     expect(piece('ΦΑΓΕ Total 2% 500g', 2.97)).toBeNull();
     expect(piece('ARIEL Pods Big One Alpine 21 κάψουλες', 9.98)).toBeNull(); // €/τεμ. already

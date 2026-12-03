@@ -225,6 +225,9 @@ export default function SearchScreen() {
     current.current = '';
     setSugg(null);
     setStatus('idle');
+    // Keep the cursor in the field: after «×» the next letters went nowhere
+    // until a second tap (persona tests r2 + r3).
+    input.current?.focus();
   };
 
   const typedQ = text.trim();
@@ -280,6 +283,14 @@ export default function SearchScreen() {
           <Text style={styles.noOfferSub}>Οι κανονικές τιμές στα καταστήματα. Πιο κάτω, σχετικές προσφορές.</Text>
           {catalog.rows.slice(0, 4).map((p) => <ProductRowView key={p.productId} p={p} />)}
           <AllProductsLink query={searched} />
+        </View>
+      ) : done && results.length > 0 && noStrong && catalog?.q !== searched ? (
+        // The shelf prices take a moment; say what is coming instead of
+        // showing the pies first (persona test r3: Ρούλα looked too early).
+        <View style={styles.noOffer}>
+          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{searched}» σε προσφορά</Text>
+          <Text style={styles.noOfferSub}>Φέρνουμε τις κανονικές τιμές στα καταστήματα…</Text>
+          <GridSkeleton rows={1} />
         </View>
       ) : done && results.length > 0 ? (
         <AllProductsLink query={searched} />

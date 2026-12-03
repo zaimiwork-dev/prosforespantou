@@ -22,8 +22,16 @@
 import type { FreshChains } from './feed-freshness.ts';
 
 // Sanity cap on snapshot age even for a fresh chain (a product the chain has
-// not listed for half a year is not "on the shelf" at that price).
+// not listed for half a year is not "on the shelf" at that price). Filters
+// recordedAt = the day the price last CHANGED, so it must stay long.
 export const SHELF_PRICE_MAX_AGE_DAYS = 180;
+
+// A price shown with its date («τιμή της 09/08») must have been SEEN lately:
+// every live chain's catalogue run re-stamps lastSeenAt daily (checked 12-04:
+// every item-coded price seen within 30 days at all 8 stores), so a row not
+// seen for a month is an item the store no longer lists (persona test r3:
+// Lidl feta «τιμή της 09/08» in December). Filters lastSeenAt ?? recordedAt.
+export const SHELF_LAST_SEEN_MAX_AGE_DAYS = 30;
 
 export type ShelfSnapshotInput = {
   supermarket: string | null;

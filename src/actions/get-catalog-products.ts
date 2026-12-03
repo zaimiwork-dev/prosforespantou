@@ -9,6 +9,7 @@ import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
+import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
 
 // Browse the FULL catalog (every Product we hold), not just offers. Current
 // offers rank first; non-offer products remain available for deeper browsing /
@@ -123,18 +124,25 @@ async function attachShelfPrices(products: CatalogProduct[], chains?: string[]):
   const snapshots = await prisma.priceSnapshot.findMany({
     // Retired stores (Κρητικός) keep their old rows; their prices are not today's.
     where: { productId: { in: ids }, kind: 'normal', supermarket: chains?.length ? { in: chains } : { notIn: [...RETIRED_SUPERMARKET_IDS] } },
+    // No distinct: the newest CHANGE can be an old row the store no longer
+    // lists while an older-changed row is still seen daily — pick by last seen.
     orderBy: { recordedAt: 'desc' },
-    distinct: ['productId', 'supermarket'],
     select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true },
   });
 
   const byProduct = new Map<string, { price: number; recordedAt: Date; supermarket: string }[]>();
+  // Not seen for a month = the store no longer lists it (lib/shelf-comparison).
+  const cutoff = Date.now() - SHELF_LAST_SEEN_MAX_AGE_DAYS * 86400000;
   for (const s of snapshots) {
     if (!s.supermarket || !Number.isFinite(s.price) || s.price <= 0) continue;
+    if ((s.lastSeenAt ?? s.recordedAt).getTime() < cutoff) continue;
     const list = byProduct.get(s.productId) ?? [];
     // A snapshot is written when the price CHANGES; the daily catalogue run
     // only moves lastSeenAt. The date to print is the last time we saw it.
-    list.push({ price: s.price, recordedAt: s.lastSeenAt ?? s.recordedAt, supermarket: s.supermarket });
+    const seen = s.lastSeenAt ?? s.recordedAt;
+    const same = list.find((x) => x.supermarket === s.supermarket);
+    if (same) { if (seen > same.recordedAt) { same.price = s.price; same.recordedAt = seen; } }
+    else list.push({ price: s.price, recordedAt: seen, supermarket: s.supermarket });
     byProduct.set(s.productId, list);
   }
 

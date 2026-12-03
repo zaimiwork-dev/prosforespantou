@@ -20,6 +20,14 @@ const MULTIPACK_RE = /(\d{1,3})\s*[x*×χ]\s*\d+(?:[.,]\d+)?\s*(?:ml|lt|l\b|gr|g
 // Ariel 21 caps fell back to its product's 29-caps size and showed 0,34 €/τεμ.
 // instead of 0,48 (persona test 2026-12-02).
 const COUNT_RE = /(\d{1,3})\s*(?:τεμαχια|τεμ\.|τεμ(?=[^α-ωa-z]|$)|τμχ|ρολ(?:α|οι)?(?=[^α-ωa-z]|$)|pcs|καψουλ[α-ως]*|καψ\.|caps(?=[^a-z]|$))/;
+// «5x330ml +1 Δώρο»: the gift is extra pieces on top of the multipack — six
+// cans, not five (persona test r3: ΦΙΞ showed 1,08 €/τεμ. instead of 0,90).
+const PLUS_GIFT_RE = /(?:^|[^\d])\+\s*(\d{1,2})\s*(?:τεμ\.?\s*)?δ(?:ωρο)?(?=[^α-ωa-z]|$)/;
+const plusGift = (n: string): number => {
+  const m = n.match(PLUS_GIFT_RE);
+  const extra = m ? parseInt(m[1], 10) : 0;
+  return extra >= 1 && extra <= 24 ? extra : 0;
+};
 // Toilet/kitchen paper: shoppers compare per roll, not per kilo.
 const ROLLS_RE = /(\d{1,3})\s*ρολ(?:α|οι|ο)?(?=[^α-ωa-z]|$)/;
 
@@ -39,7 +47,7 @@ export function parsePack(name: string | null | undefined): PackInfo | null {
   // "6x330ml", "3*250γρ", "20x2γρ" — first factor is the piece count.
   const multi = n.match(MULTIPACK_RE);
   if (multi) {
-    const units = parseInt(multi[1], 10);
+    const units = parseInt(multi[1], 10) + plusGift(n);
     if (units >= 2 && units <= 99) return { units, via: 'multipack' };
   }
 
@@ -126,7 +134,7 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   if (plusQty) {
     qty = plusQty.qty; per = plusQty.per;
   } else if (multi) {
-    const count = parseInt(multi[1], 10);
+    const count = parseInt(multi[1], 10) + plusGift(n);
     const base = toBase(num(multi[2]), multi[3]);
     if (count >= 1 && count <= 99) { qty = count * base.qty; per = base.per; }
   } else {
@@ -182,7 +190,7 @@ export function netQuantity(name: string | null | undefined): { qty: number; per
   if (plusQty) return plusQty;
   const multi = n.match(MULTI_SIZE_RE);
   if (multi) {
-    const count = parseInt(multi[1], 10);
+    const count = parseInt(multi[1], 10) + plusGift(n);
     const base = toBase(num(multi[2]), multi[3]);
     return count >= 1 && count <= 99 ? { qty: count * base.qty, per: base.per } : null;
   }

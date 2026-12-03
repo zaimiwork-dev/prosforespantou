@@ -126,7 +126,11 @@ export function toDealCard(row: Row): DealCard {
   const unit = unitPrice(name, price)
     || (sizeText ? unitPrice(`${name} ${sizeText}`, price) : null)
     || (row.product?.unitInfo ? unitPrice(`${name} ${row.product.unitInfo}`, price) : null);
-  const piece = piecePrice(name, price, unit);
+  // From the same text the unit line came from: Lidl's «FIX Μπύρα 5% Vol.»
+  // states its «8x330 ml» only in the size field (persona test r3).
+  const piece = piecePrice(name, price, unit)
+    || (sizeText ? piecePrice(`${name} ${sizeText}`, price, unit) : null)
+    || (row.product?.unitInfo ? piecePrice(`${name} ${row.product.unitInfo}`, price, unit) : null);
   const baseline = baselineForCard(row);
   const rawSources = row.sources && row.sources.length > 0 ? row.sources : (row.source ? [row.source] : []);
 
