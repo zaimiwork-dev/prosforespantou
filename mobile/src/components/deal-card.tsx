@@ -6,7 +6,7 @@
 //
 // Works at 2-column grid width (~173 dp) and in rails: pass `width` for a rail,
 // leave it out in a grid cell (the card fills its parent).
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -53,7 +53,6 @@ export function DealCardView({
 }) {
   const T = useType();
   const C = T.c;
-  const [imageH, setImageH] = useState(0);
   const styles = useMemo(() => makeStyles(T), [T]);
   const { myChains } = useSettings();
   const chains = useChains();
@@ -126,7 +125,7 @@ export function DealCardView({
         accessibilityRole="button"
         accessibilityLabel={`${deal.name}, ${formatPrice(deal.price)}, ${chain?.name ?? deal.chain ?? ''}`}
         style={({ pressed }) => pressed && styles.pressed}>
-        <View style={styles.imageWrap} onLayout={(e) => setImageH(e.nativeEvent.layout.height)}>
+        <View style={styles.imageWrap}>
           {deal.imageUrl ? (
             <Image source={{ uri: deal.imageUrl }} style={styles.image} contentFit="contain" transition={150} />
           ) : (
@@ -180,22 +179,21 @@ export function DealCardView({
         </Pressable>
       ) : null}
 
-      {/* «+» sits on the photo's bottom-right corner (Wolt/Instacart): beside
-          the price it no longer fit «11,60 €» in a rail card and wrapped. A
-          sibling of the card's Pressable, so a tap never opens the offer. */}
-      {imageH > 0 ? (
-        <Pressable
-          onPress={add}
-          accessibilityRole="button"
-          accessibilityLabel="Προσθήκη στη λίστα"
-          accessibilityState={{ selected: added }}
-          hitSlop={4}
-          style={({ pressed }) => [styles.add, { top: imageH - ADD_SIZE - Space[2] }, added && styles.addDone, pressed && styles.pressed]}>
-          <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
-            <Path d={added ? 'M5 12.5l4.5 4.5L19 7.5' : 'M12 5v14M5 12h14'} />
-          </Svg>
-        </Pressable>
-      ) : null}
+      {/* «+» on the photo's TOP-right corner (Instacart). Beside the price it
+          did not fit «11,60 €»; at the bottom-right it sat just above the name,
+          where a tap meant to open the offer lands — a tester added a baby
+          lotion by mistake (persona test r2). A sibling of the card's
+          Pressable, so a tap never opens the offer. */}
+      <Pressable
+        onPress={add}
+        accessibilityRole="button"
+        accessibilityLabel="Προσθήκη στη λίστα"
+        accessibilityState={{ selected: added }}
+        style={({ pressed }) => [styles.add, added && styles.addDone, pressed && styles.pressed]}>
+        <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+          <Path d={added ? 'M5 12.5l4.5 4.5L19 7.5' : 'M12 5v14M5 12h14'} />
+        </Svg>
+      </Pressable>
 
       {(!struck && deal.baseline) || deal.unit ? (
         <Pressable onPress={open} accessible={false} style={styles.notes}>
@@ -236,7 +234,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       position: 'absolute',
       top: Space[2],
       left: Space[2],
-      right: Space[2],
+      right: Space[2] + ADD_SIZE + 6, // clear of the «+»
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'flex-start',
@@ -259,6 +257,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     was: { textDecorationLine: 'line-through' },
     add: {
       position: 'absolute',
+      top: Space[2],
       right: Space[2],
       width: ADD_SIZE,
       height: ADD_SIZE,

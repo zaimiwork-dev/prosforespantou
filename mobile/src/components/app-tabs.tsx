@@ -17,6 +17,9 @@ export default function AppTabs() {
       // Android shows only the selected tab's label once there are four tabs
       // ('auto'); our shoppers should not have to guess what an icon means.
       labelVisibilityMode="labeled"
+      // The phone's Back goes to the tab you were on before, not straight out of
+      // the app (persona test r2, owner list 12-03).
+      backBehavior="history"
       badgeBackgroundColor={C.accent}
       badgeTextColor="#fff"
       labelStyle={{ color: C.ink2, fontFamily: Fonts.sans600, fontSize: 13 }}>

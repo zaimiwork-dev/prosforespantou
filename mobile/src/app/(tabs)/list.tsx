@@ -28,6 +28,7 @@ import {
 } from '@/lib/shopping-list';
 import { ListBasketCard } from '@/components/list-basket-card';
 import { WatchesView } from '@/components/watches-view';
+import { GearIcon } from '@/components/home/icons';
 import { useWatches } from '@/lib/alerts';
 import { useListPrices } from '@/lib/list-prices';
 import { useSettings } from '@/lib/settings';
@@ -51,7 +52,18 @@ export default function ListScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <Text style={styles.h1} accessibilityRole="header">Λίστα</Text>
+      {/* Settings from here too (persona test r2: a tester looked for the
+          stores choice on the list, where the store totals are). */}
+      <View style={styles.titleRow}>
+        <Text style={[styles.h1, { flex: 1 }]} accessibilityRole="header">Λίστα</Text>
+        <Pressable
+          onPress={() => router.push('/settings')}
+          accessibilityRole="button"
+          accessibilityLabel="Ρυθμίσεις"
+          style={({ pressed }) => [styles.gear, pressed && { opacity: 0.7 }]}>
+          <GearIcon size={26} color={C.brandText} />
+        </Pressable>
+      </View>
       <View style={styles.segment} accessibilityRole="tablist">
         <SegmentButton label={`Λίστα${items.length ? ` (${items.length})` : ''}`} selected={tab === 'list'} onPress={() => setTab('list')} />
         <SegmentButton label={`Αγαπημένα${favCount ? ` (${favCount})` : ''}`} selected={tab === 'favourites'} onPress={() => setTab('favourites')} />
@@ -466,6 +478,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     screen: { flex: 1, backgroundColor: C.bg },
     flex: { flex: 1 },
     h1: { ...T.text.hero, color: C.ink, paddingHorizontal: Space[4], paddingTop: Space[4], marginBottom: Space[3] },
+    titleRow: { flexDirection: 'row', alignItems: 'flex-start', paddingRight: Space[2] },
+    gear: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginTop: Space[3] },
     segment: {
       flexDirection: 'row',
       marginHorizontal: Space[4],

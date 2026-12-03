@@ -204,6 +204,19 @@ function termScore(term: string, name: string, rest: string): number {
 
 export const CATEGORY_INTENT_BOOST = 50;
 
+// Tie-break: the earlier the word stands in the name, the likelier it names
+// the product («Φέτα ΠΟΠ», «Eurofood Φέτα») rather than one of its flavours
+// («Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά») — they all scored 150 and came
+// out in update order (catalogue, 2026-12-03). Never more than popularity.
+const POSITION_BONUS = [6, 4, 2];
+function positionBonus(terms: string[], name: string): number {
+  const words = name.split(/[^a-z0-9α-ωϊϋΐΰσ]+/).filter(Boolean);
+  for (let i = 0; i < Math.min(words.length, POSITION_BONUS.length); i++) {
+    if (terms.some((t) => t.length >= 2 && words[i].startsWith(t))) return POSITION_BONUS[i];
+  }
+  return 0;
+}
+
 export function searchIntentDepartment(query: string, terms = expandSearch(query)): string {
   const direct = categorize(query);
   if (direct !== 'Άλλο') return direct;
@@ -239,6 +252,7 @@ export function scoreSearchResult<T extends SearchableDeal>(
   best -= petPenalty(intentDept, candidateDept);
   best -= alcoholFreePenalty(query, name);
   if (!plain) best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
+  if (!plain) best += positionBonus(terms, name);
   return best;
 }
 
@@ -343,6 +357,7 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   score -= petPenalty(intentDept, candidateDept);
   score -= alcoholFreePenalty(p.raw, name);
   if (!plain) score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
+  if (!plain) score += positionBonus(p.words[0]?.variants ?? [], name);
   // Found but weak (a word missing): stays in the list, below the full matches.
   return Math.max(score, 0.5);
 }

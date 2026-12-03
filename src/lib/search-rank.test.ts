@@ -161,6 +161,12 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(strong('φετα', [deal('Παραδοσιακό Κολιός φετάκι σε σκαφάκι 180g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(1);
   });
 
+  it('ties go to the name where the word comes first (catalogue «φετα», 2026-12-03)', () => {
+    const names = ['Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά Καλαμών 190γρ.', 'Eurofood Φέτα ΠΟΠ Καστοριάς', 'Φέτα Π.Ο.Π.'];
+    expect(rankSearchResults('φετα', names.map((n) => ({ productName: n, category: null }))).map((d) => d.productName))
+      .toEqual(['Φέτα Π.Ο.Π.', 'Eurofood Φέτα ΠΟΠ Καστοριάς', 'Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά Καλαμών 190γρ.']);
+  });
+
   it('«0% λιπαρά» yoghurt is not a beer', () => {
     expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });
