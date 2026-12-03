@@ -7,6 +7,11 @@ describe('sharpChainImage', () => {
       .toBe('https://s1.sklavenitis.gr/images/ProductDetail/files/ProductMedia/Products/1468530/1.jpg');
   });
 
+  it('turns a Bazaar 264 px cache copy into the original', () => {
+    expect(sharpChainImage('https://www.bazaar-online.gr/image/cache//catalog/product-upload/8008110001803_1-264x264.jpg'))
+      .toBe('https://www.bazaar-online.gr/image/catalog/product-upload/8008110001803_1.jpg');
+  });
+
   it('leaves every other URL alone, and an already sharp one', () => {
     const big = 'https://s1.sklavenitis.gr/images/ProductDetail/files/ProductMedia/Products/1/1.jpg';
     expect(sharpChainImage(big)).toBe(big);

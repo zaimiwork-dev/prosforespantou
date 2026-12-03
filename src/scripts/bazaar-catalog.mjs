@@ -33,6 +33,7 @@ dotenv.config();
 
 import { load as loadHtml } from 'cheerio';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
+import { sharpChainImage } from '../lib/chain-images.ts';
 import { normalizeBarcode } from './lib/ingest-offers.mjs';
 import { installProxyFromEnv } from './lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, pace, sleep } from './lib/polite-http.mjs';
@@ -137,7 +138,8 @@ function extractItems(html, slug) {
       name,
       price,
       barcode: barcodeFromImage(imageUrl),
-      imageUrl,
+      // The 1200 px original, not the 264 px cache copy (lib/chain-images).
+      imageUrl: sharpChainImage(imageUrl),
       category: slug,
       baseline: !isOffer, // promo price → keep Product + mapping, skip baseline
     });

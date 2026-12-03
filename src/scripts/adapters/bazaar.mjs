@@ -29,6 +29,7 @@
 import { load as loadHtml } from 'cheerio';
 import { ingestOffers, printReport, normalizeBarcode } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
+import { sharpChainImage } from '../../lib/chain-images.ts';
 import { installProxyFromEnv } from '../lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 
@@ -107,7 +108,8 @@ function extractItems(html) {
       chainItemcode: String(sku),
       barcode: barcodeFromImage(imageUrl),
       unit,
-      imageUrl,
+      // The 1200 px original, not the 264 px cache copy (lib/chain-images).
+      imageUrl: sharpChainImage(imageUrl),
       offerType: originalPrice && originalPrice > price ? 'strikethrough' : 'mono',
     });
   });
