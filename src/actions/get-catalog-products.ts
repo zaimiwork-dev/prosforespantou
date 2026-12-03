@@ -285,7 +285,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           },
           select,
         });
-        const scorers = queries.map(makeScorer).filter((f): f is NonNullable<typeof f> => f !== null);
+        const scorers = queries.map((q) => makeScorer(q)).filter((f): f is NonNullable<typeof f> => f !== null);
         if (scorers.length === 0) return { products: [], total: 0 };
         const scoreOf = (d: Parameters<(typeof scorers)[number]>[0]) => Math.max(...scorers.map((f) => f(d)));
         const scored = rows
