@@ -26,6 +26,7 @@ import { OfferSkeleton } from '@/components/offer/offer-skeleton';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { DealCardView } from '@/components/deal-card';
 import { ComparisonSection } from '@/components/offer/comparison-section';
+import { useSettings } from '@/lib/settings';
 import { PriceHistory } from '@/components/offer/price-history-chart';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
@@ -109,7 +110,10 @@ export default function OfferScreen() {
 }
 
 function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode }) {
-  const { offer, comparison, timeline, similar } = data;
+  const { offer, comparison, timeline, similar: allSimilar } = data;
+  const { onlyMine, myChains } = useSettings();
+  // «Μόνο τα καταστήματά μου»: similar offers from their stores only (r3).
+  const similar = onlyMine && myChains.length > 0 ? allSimilar.filter((d) => d.chain != null && myChains.includes(d.chain)) : allSimilar;
   const T = useType();
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();

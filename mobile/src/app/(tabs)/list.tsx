@@ -229,6 +229,13 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             <Text style={styles.totalValue}>{formatPrice(total)}</Text>
           </View>
         ) : null}
+        {offers.length > 0 && notes.length > 0 ? (
+          // Say what the total leaves out (persona test r3: «14,83 €» without
+          // the milk and coffee she had written, and nothing said so).
+          <Text style={styles.totalNote}>
+            {notes.length === 1 ? 'Χωρίς 1 προϊόν που έγραψες, γιατί δεν έχει τιμή' : `Χωρίς ${notes.length} προϊόντα που έγραψες, γιατί δεν έχουν τιμή`}
+          </Text>
+        ) : null}
         {savings >= 0.095 ? (
           <Text style={styles.footSavings}>
             Με αλλαγή καταστημάτων η λίστα γίνεται έως {formatPrice(savings)} φθηνότερη
@@ -529,6 +536,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     footer: { backgroundColor: C.surface, borderTopWidth: 1, borderTopColor: C.line, padding: Space[4] },
     totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     totalLabel: { ...T.text.body, color: C.ink2 },
+    totalNote: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
     totalValue: { ...T.text.price, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     footNote: { ...T.text.body, color: C.accentText, marginTop: Space[2] },
     // Good news, not an error: same size as footNote, ink colour.

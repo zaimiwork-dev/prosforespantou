@@ -4,13 +4,15 @@
 // raised as a white card. Offer rows open that chain's product page; shelf rows
 // («Κανονική τιμή», a price we saw on the chain's shelf, not an offer) are
 // never tappable.
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { formatShortDate } from '@shared/expiry-label';
 import type { ComparisonRow, DealCard } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
+import { useSettings } from '@/lib/settings';
+import { scopeComparison } from './comparison-scope';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
 type Row = {
@@ -27,7 +29,9 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
-  const rows: Row[] = ([
+  const { onlyMine, myChains } = useSettings();
+  const [showAll, setShowAll] = useState(false);
+  const allRows: Row[] = ([
     { key: current.id, chain: current.chain, price: current.price, unit: current.unit, kind: 'current' as const },
     ...comparison.map((r, i): Row =>
       r.type === 'offer'
@@ -35,6 +39,7 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
         : { key: `shelf-${r.chain}-${i}`, chain: r.chain, price: r.price, unit: null, kind: 'shelf', checkedAt: r.checkedAt || r.recordedAt },
     ),
   ] as Row[]).sort((a, b) => a.price - b.price);
+  const { shown: rows, hidden } = scopeComparison(allRows, onlyMine ? myChains : null, showAll);
   const cheapest = rows[0];
   const lead = rows[0].kind === 'current' && rows.length > 1 ? rows[1].price - rows[0].price : 0;
 
@@ -99,6 +104,16 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
           </View>
         );
       })}
+      {hidden > 0 ? (
+        <Pressable
+          style={styles.similar}
+          onPress={() => setShowAll(true)}
+          accessibilityRole="button">
+          <Text style={styles.similarText}>
+            {hidden === 1 ? 'Δες και 1 ακόμα κατάστημα' : `Δες και τα άλλα ${hidden} καταστήματα`}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
