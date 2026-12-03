@@ -115,7 +115,7 @@ export async function searchDeals(query: string, supermarket?: string | string[]
       if (topIds.length === 0) return [];
       // About as good as the best match (lib/search-rank isStrongMatch); the
       // app's price sorts keep these first. The website ignores it.
-      const strong = new Set(ranked.filter((r) => isStrongMatch(r.score, ranked[0].score)).map((r) => r.deal.id));
+      const strong = new Set(ranked.filter((r) => isStrongMatch(r.score, ranked[0].score, r.plain)).map((r) => r.deal.id));
 
       const full = await prisma.discount.findMany({
         where: withPublicDealVisibility({ id: { in: topIds } }),

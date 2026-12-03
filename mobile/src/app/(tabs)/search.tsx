@@ -52,6 +52,9 @@ export default function SearchScreen() {
   const [status, setStatus] = useState<Status>('idle');
   const [results, setResults] = useState<DealCard[]>([]);
   const [strong, setStrong] = useState<Set<string> | null>(null);
+  // Offers found, but none IS the thing («φετα» at a store with no feta on
+  // offer: only pies «με φέτα»). Then the catalogue's prices come first.
+  const [noStrong, setNoStrong] = useState(false);
   const [searched, setSearched] = useState('');
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
@@ -146,9 +149,11 @@ export default function SearchScreen() {
         const found = dedupeCards(res.deals);
         setResults(found);
         setStrong(typeof res.strong === 'number' ? new Set(res.deals.slice(0, res.strong).map((d) => d.id)) : null);
+        const none = res.strong === 0 && found.length > 0;
+        setNoStrong(none);
         setCatalog(null);
         setStatus('done');
-        if (found.length === 0) {
+        if (found.length === 0 || none) {
           api.products(q, 0, c.signal, only ? st.myChains : undefined)
             .then((p) => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: p.products.slice(0, 12), total: p.total }); })
             .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
@@ -267,11 +272,24 @@ export default function SearchScreen() {
           </Pressable>
         ) : null}
       </View>
-      {done && results.length > 0 ? <AllProductsLink query={searched} /> : null}
+      {done && results.length > 0 && noStrong && catalog?.q === searched && catalog.rows.length > 0 ? (
+        <View style={styles.noOffer}>
+          {/* Roula, persona test r2: «Να βρίσκω φέτα όταν γράφω φέτα». The thing
+              itself at its shelf price first, the offers that only contain it below. */}
+          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{searched}» σε προσφορά</Text>
+          <Text style={styles.noOfferSub}>Οι κανονικές τιμές στα καταστήματα. Πιο κάτω, σχετικές προσφορές.</Text>
+          {catalog.rows.slice(0, 4).map((p) => <ProductRowView key={p.productId} p={p} />)}
+          <AllProductsLink query={searched} />
+        </View>
+      ) : done && results.length > 0 ? (
+        <AllProductsLink query={searched} />
+      ) : null}
       {done && results.length > 0 ? (
         <View style={styles.resultsHead}>
           <Text style={styles.count} accessibilityLiveRegion="polite">
-            {view.length === results.length
+            {noStrong && view.length === results.length
+              ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'σχετική προσφορά' : 'σχετικές προσφορές'}`
+              : view.length === results.length
               ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'αποτέλεσμα' : 'αποτελέσματα'} για «${searched}»`
               : `${view.length.toLocaleString('el-GR')} από ${results.length.toLocaleString('el-GR')} αποτελέσματα για «${searched}»`}
           </Text>

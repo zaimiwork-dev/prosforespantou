@@ -221,7 +221,8 @@ export function scoreSearchResult<T extends SearchableDeal>(
   query: string,
   deal: T,
   terms = expandSearch(query),
-  intentDept = searchIntentDepartment(query, terms)
+  intentDept = searchIntentDepartment(query, terms),
+  plain = false, // how the WORDS match, without the department boost and popularity
 ): number {
   if (terms.length === 0) return 0;
 
@@ -234,10 +235,10 @@ export function scoreSearchResult<T extends SearchableDeal>(
   }
   if (best === 0) return 0;
   const candidateDept = deal.category || categorize(deal.productName);
-  if (intentDept !== 'Άλλο' && candidateDept === intentDept) best += CATEGORY_INTENT_BOOST;
+  if (!plain && intentDept !== 'Άλλο' && candidateDept === intentDept) best += CATEGORY_INTENT_BOOST;
   best -= petPenalty(intentDept, candidateDept);
   best -= alcoholFreePenalty(query, name);
-  best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
+  if (!plain) best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
   return best;
 }
 
@@ -251,22 +252,32 @@ export function rankSearchResults<T extends SearchableDeal>(query: string | stri
 // (only «με φέτα», a typed word missing, a 0% beer, pet food). The app's price
 // sorts order the strong ones first: sorting by €/λίτρο had put pies above
 // feta, fresh milk above baby milk and 0% beers above beer (persona test r2).
+// Also absolute: the words must name the product (a whole word or a word start
+// in the name, every word there) — «Μελιτζάνες Ιμάμ με φέτα» is never a strong
+// «φετα» match, even at a store that has no feta on offer (then there are
+// none, and the app says so). `plain` = the score without the department
+// boost and popularity: whole word 100, word start 70, «με …» 55, pet food /
+// 0% beer / a missing word lower.
 export const STRONG_GAP = 40;
-export function isStrongMatch(score: number, topScore: number): boolean {
-  return score >= topScore - STRONG_GAP;
+export const STRONG_PLAIN_MIN = 61;
+export function isStrongMatch(score: number, topScore: number, plain = Infinity): boolean {
+  return score >= topScore - STRONG_GAP && plain >= STRONG_PLAIN_MIN;
 }
 
-export function rankSearchScored<T extends SearchableDeal>(query: string | string[], deals: T[], bonus?: (deal: T) => number): { deal: T; score: number }[] {
+export function rankSearchScored<T extends SearchableDeal>(query: string | string[], deals: T[], bonus?: (deal: T) => number): { deal: T; score: number; plain: number }[] {
   // Several queries (the typed one and its spelling correction): a row scores
   // its best under any of them.
-  const scorers = (Array.isArray(query) ? query : [query]).map(makeScorer).filter((x): x is NonNullable<typeof x> => x !== null);
+  const queries = Array.isArray(query) ? query : [query];
+  const scorers = queries.map((q) => makeScorer(q)).filter((x): x is NonNullable<typeof x> => x !== null);
+  const plainScorers = queries.map((q) => makeScorer(q, true)).filter((x): x is NonNullable<typeof x> => x !== null);
   if (scorers.length === 0) return [];
   const score = (deal: SearchableDeal) => Math.max(...scorers.map((f) => f(deal)));
-  const scored: { deal: T; score: number }[] = [];
+  const scored: { deal: T; score: number; plain: number }[] = [];
   for (const deal of deals) {
     const s = score(deal);
     if (s === 0) continue;
-    scored.push({ deal, score: s + (bonus ? bonus(deal) : 0) });
+    const plain = Math.max(...plainScorers.map((f) => f(deal)));
+    scored.push({ deal, score: s + (bonus ? bonus(deal) : 0), plain });
   }
   return scored.sort((a, b) => b.score - a.score);
 }
@@ -311,7 +322,7 @@ function alcoholFreePenalty(query: string, name: string): number {
   return BEER.test(name) && ALCOHOL_FREE.test(name) && !ASKS_ALCOHOL_FREE.test(normalizeSearchText(query)) ? ALCOHOL_FREE_PENALTY : 0;
 }
 
-export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDept: string): number {
+export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDept: string, plain = false): number {
   if (p.words.length === 0) return 0;
   const name = normalizeSearchText(deal.productName);
   const rest = `${normalizeSearchText(deal.description)} ${normalizeSearchText(deal.category)}`;
@@ -328,17 +339,18 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   if (missing === 0 && p.words.length > 1 && name.includes(p.words.map((w) => w.text).join(' '))) score += PHRASE_HIT;
   for (const n of p.numbers) score += numberScore(n, name);
   const candidateDept = deal.category || categorize(deal.productName);
-  if (intentDept !== 'Άλλο' && candidateDept === intentDept) score += CATEGORY_INTENT_BOOST;
+  if (!plain && intentDept !== 'Άλλο' && candidateDept === intentDept) score += CATEGORY_INTENT_BOOST;
   score -= petPenalty(intentDept, candidateDept);
   score -= alcoholFreePenalty(p.raw, name);
-  score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
+  if (!plain) score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
   // Found but weak (a word missing): stays in the list, below the full matches.
   return Math.max(score, 0.5);
 }
 
 // The scorer for a query: the original one-word scoring, or the several-words
 // one. null for an empty query. Used by the offers search and the catalogue.
-export function makeScorer(query: string): ((deal: SearchableDeal) => number) | null {
+// plain: without the department boost and popularity (see isStrongMatch).
+export function makeScorer(query: string, plain = false): ((deal: SearchableDeal) => number) | null {
   const terms = expandSearch(query);
   if (terms.length === 0) return null;
   const parsed = parseQuery(query);
@@ -350,8 +362,8 @@ export function makeScorer(query: string): ((deal: SearchableDeal) => number) | 
     // every «ντομάτα» but scored them 0 and dropped them — 15 results against
     // 60 (persona test round 2).
     const variants = [...new Set([...terms, ...parsed.words[0].variants])];
-    return (deal) => scoreSearchResult(query, deal, variants, intentDept);
+    return (deal) => scoreSearchResult(query, deal, variants, intentDept, plain);
   }
-  if (parsed.words.length === 0) return (deal) => scoreSearchResult(query, deal, terms, intentDept);
-  return (deal) => scoreParsedQuery(parsed, deal, intentDept);
+  if (parsed.words.length === 0) return (deal) => scoreSearchResult(query, deal, terms, intentDept, plain);
+  return (deal) => scoreParsedQuery(parsed, deal, intentDept, plain);
 }

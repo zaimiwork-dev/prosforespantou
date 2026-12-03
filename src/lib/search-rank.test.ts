@@ -119,7 +119,7 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
   const strong = (query: string, deals: ReturnType<typeof deal>[]) => {
     const ranked = rankSearchScored(query, deals);
     const top = ranked[0]?.score ?? 0;
-    return ranked.filter((r) => isStrongMatch(r.score, top)).map((r) => r.deal.productName);
+    return ranked.filter((r) => isStrongMatch(r.score, top, r.plain)).map((r) => r.deal.productName);
   };
 
   it('«φετα»: feta is strong, pies and dishes «με φέτα» are only also-found', () => {
@@ -150,6 +150,15 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(strong('μπύρα', beers)).toEqual(['Βεργίνα Μπίρα Lager 330ml. 5+1Δώρο']);
     expect(strong('μπυρα χωρις αλκοολ', beers)).toContain('Βεργίνα Μπίρα Χωρίς Αλκοόλ 330ml. 5+1Δώρο');
     expect(rankSearchResults('amstel free', beers)[0].productName).toBe('AMSTEL Free Μπύρα 0.0% 330ml');
+  });
+
+  it('a store with no feta on offer has NO strong «φετα» match (only dishes)', () => {
+    expect(strong('φετα', [
+      deal('Alfa Μπουγάτσα Θεσσαλονίκης Με Μυζήθρα & Φέτα 450γρ.', 'Τυριά & Αλλαντικά'),
+      deal('Melissa Τορτελίνι Με Φέτα 250γρ.', 'Είδη Παντοπωλείου'),
+    ])).toEqual([]);
+    // «φετάκι» is feta (word start), whatever department the store files it in
+    expect(strong('φετα', [deal('Παραδοσιακό Κολιός φετάκι σε σκαφάκι 180g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(1);
   });
 
   it('«0% λιπαρά» yoghurt is not a beer', () => {
