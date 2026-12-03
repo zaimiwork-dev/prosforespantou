@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PriceTimeline } from './price-timeline';
-import { headlineFor, offerBands, usualLineFor, visiblePromos, domainFor, thinLine, viewKind, shelfPath, payLine, pickPay, pickLabel } from './price-history-view';
+import { headlineFor, offerBands, usualLineFor, visiblePromos, domainFor, thinLine, viewKind, shelfPath, payLine, pickPay, pickLabel, verdictAgrees } from './price-history-view';
 
 const NOW = new Date('2026-11-22T12:00:00Z').getTime();
 const DAY = 86400000;
@@ -178,5 +178,23 @@ describe('payLine — the price you would pay, day by day (owner 2026-12-03)', (
     const p = pickPay(NOW - 65 * DAY, segs)!;
     expect([p.price, pickLabel(p)]).toEqual([1.53, 'Προσφορά']);
     expect(pickLabel(pickPay(NOW - 45 * DAY, segs)!)).toBe('Κανονική τιμή');
+  });
+});
+
+describe('verdictAgrees (persona test r3)', () => {
+  const t = (shelfUsual: number | null, lowest: number | null, reliable = true) =>
+    ({ reliable, quality: 'ok', stats: { shelfUsual, lowest: lowest == null ? null : { price: lowest, at: '2026-11-01T00:00:00Z' } } }) as never;
+  it('hides «below usual» when the item usually costs less', () => {
+    expect(verdictAgrees('good', 16.99, t(16.55, 16.55))).toBe(false);
+    expect(verdictAgrees('good', 14.99, t(16.55, 14.99))).toBe(true);
+  });
+  it('hides «lowest» when the item was cheaper before', () => {
+    expect(verdictAgrees('lowest', 3.2, t(3.9, 2.99))).toBe(false);
+    expect(verdictAgrees('lowest', 2.99, t(3.9, 2.99))).toBe(true);
+  });
+  it('keeps the verdict without a reliable history', () => {
+    expect(verdictAgrees('good', 16.99, t(16.55, 16.55, false))).toBe(true);
+    expect(verdictAgrees('good', 16.99, null)).toBe(true);
+    expect(verdictAgrees(null, 1, null)).toBe(false);
   });
 });

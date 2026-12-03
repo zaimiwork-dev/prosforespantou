@@ -360,3 +360,21 @@ export function chartLabel(t: PriceTimeline, fmt: PriceFmt, now: number = Date.n
   const h = headlineFor(t, fmt, now);
   return ['Ιστορικό τιμής.', h.pill ? `${h.pill}.` : '', h.sentence ?? '', footnote(t, now) ?? ''].filter(Boolean).join(' ');
 }
+
+// The nightly «Κάτω από το συνηθισμένο» / «Η χαμηλότερη τιμή» verdict is computed
+// over the PRODUCT's history, which can mix pack sizes; the chart under it is
+// this item's own. When the two disagree the page contradicted itself (persona
+// test r3: Lidl olive oil 16,99 € «κάτω από τη συνηθισμένη τιμή» over a chart
+// saying «Συνήθως 16,55 €»). The item's own history wins; without a reliable
+// one the verdict stands.
+export function verdictAgrees(
+  verdict: 'lowest' | 'good' | null | undefined,
+  price: number,
+  t: PriceTimeline | null | undefined,
+): boolean {
+  if (!verdict) return false;
+  if (!t || !t.reliable || t.quality !== 'ok') return true;
+  const EPS = 0.005;
+  if (verdict === 'good') return t.stats.shelfUsual == null || price < t.stats.shelfUsual - EPS;
+  return t.stats.lowest == null || price <= t.stats.lowest.price + EPS;
+}

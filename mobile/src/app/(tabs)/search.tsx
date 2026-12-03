@@ -56,6 +56,8 @@ export default function SearchScreen() {
   // offer: only pies «με φέτα»). Then the catalogue's prices come first.
   const [noStrong, setNoStrong] = useState(false);
   const [searched, setSearched] = useState('');
+  // A 55-letter query ran off both sides of the screen in the messages (r3).
+  const shown = searched.length > 32 ? `${searched.slice(0, 30).trimEnd()}…` : searched;
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
   const [sort, setSort] = useState<SortKey>('relevance');
@@ -279,7 +281,7 @@ export default function SearchScreen() {
         <View style={styles.noOffer}>
           {/* Roula, persona test r2: «Να βρίσκω φέτα όταν γράφω φέτα». The thing
               itself at its shelf price first, the offers that only contain it below. */}
-          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{searched}» σε προσφορά</Text>
+          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{shown}» σε προσφορά</Text>
           <Text style={styles.noOfferSub}>Οι κανονικές τιμές στα καταστήματα. Πιο κάτω, σχετικές προσφορές.</Text>
           {catalog.rows.slice(0, 4).map((p) => <ProductRowView key={p.productId} p={p} />)}
           <AllProductsLink query={searched} />
@@ -288,7 +290,7 @@ export default function SearchScreen() {
         // The shelf prices take a moment; say what is coming instead of
         // showing the pies first (persona test r3: Ρούλα looked too early).
         <View style={styles.noOffer}>
-          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{searched}» σε προσφορά</Text>
+          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{shown}» σε προσφορά</Text>
           <Text style={styles.noOfferSub}>Φέρνουμε τις κανονικές τιμές στα καταστήματα…</Text>
           <GridSkeleton rows={1} />
         </View>
@@ -301,8 +303,8 @@ export default function SearchScreen() {
             {noStrong && view.length === results.length
               ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'σχετική προσφορά' : 'σχετικές προσφορές'}`
               : view.length === results.length
-              ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'αποτέλεσμα' : 'αποτελέσματα'} για «${searched}»`
-              : `${view.length.toLocaleString('el-GR')} από ${results.length.toLocaleString('el-GR')} αποτελέσματα για «${searched}»`}
+              ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'αποτέλεσμα' : 'αποτελέσματα'} για «${shown}»`
+              : `${view.length.toLocaleString('el-GR')} από ${results.length.toLocaleString('el-GR')} αποτελέσματα για «${shown}»`}
           </Text>
           <ResultBar
             chains={chainFacetList}
@@ -402,7 +404,7 @@ export default function SearchScreen() {
                   {/* «not on offer» only when none is: the catalogue can hold an offer the
                       offers search left out, and the heading then contradicted the row (round 2). */}
                   <Text style={styles.noOfferTitle}>
-                    {catalog.rows.some((p) => p.price?.kind === 'offer') ? `Προϊόντα για «${searched}»` : 'Δεν είναι σε προσφορά αυτή τη στιγμή'}
+                    {catalog.rows.some((p) => p.price?.kind === 'offer') ? `Προϊόντα για «${shown}»` : 'Δεν είναι σε προσφορά αυτή τη στιγμή'}
                   </Text>
                   <Text style={styles.noOfferSub}>Οι τιμές τους στα καταστήματα. Πάτησε ένα για σύγκριση ή για να το βάλεις στα αγαπημένα.</Text>
                   {catalog.rows.map((p) => <ProductRowView key={p.productId} p={p} />)}
@@ -410,7 +412,7 @@ export default function SearchScreen() {
                 </View>
               ) : (
                 <View style={styles.state}>
-                  <Text style={styles.stateText}>Δεν βρήκαμε «{searched}». Δοκίμασε μια πιο γενική λέξη.</Text>
+                  <Text style={styles.stateText}>Δεν βρήκαμε «{shown}». Δοκίμασε μια πιο γενική λέξη.</Text>
                 </View>
               )}
               <AisleGrid categories={meta?.categories} onPick={(c) => openAisle(c.id)} title="Ή ψάξε ανά διάδρομο" />

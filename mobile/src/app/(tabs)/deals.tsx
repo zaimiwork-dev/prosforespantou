@@ -38,7 +38,12 @@ const asSort = (v?: string): DealSort | undefined => SORTS.find((s) => s.id === 
 
 function initialFilters(chain?: string, category?: string, sort?: DealSort): Filters {
   if (chain || category || sort) {
-    return { ...NO_FILTERS, chains: chain ? [chain] : [], categories: category ? [category] : [], sort: sort ?? NO_FILTERS.sort };
+    // A sort or aisle link («Μεγάλες εκπτώσεις › Όλες») keeps «Μόνο τα
+    // καταστήματά μου»: it opened all 15.081 offers while the home said 3.642
+    // for their stores (persona test r3). A link naming a store shows that store.
+    const st = getSettings();
+    const mine = !chain && st.onlyMine && st.myChains.length > 0;
+    return { ...NO_FILTERS, chains: chain ? [chain] : [], categories: category ? [category] : [], sort: sort ?? NO_FILTERS.sort, mine };
   }
   return { ...NO_FILTERS, mine: getSettings().myChains.length > 0 };
 }

@@ -27,6 +27,7 @@ import { StaleBanner } from '@/components/ui/stale-banner';
 import { DealCardView } from '@/components/deal-card';
 import { ComparisonSection } from '@/components/offer/comparison-section';
 import { useSettings } from '@/lib/settings';
+import { verdictAgrees } from '@/components/offer/price-timeline-model';
 import { PriceHistory } from '@/components/offer/price-history-chart';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
@@ -208,7 +209,8 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
           <Text style={offer.piece ? styles.unitSub : styles.unitText}>{formatUnitPrice(offer.unit)}</Text>
         </View>
       ) : null}
-      {offer.verdict && !muted ? <Text style={styles.verdict}>{VERDICT_LABEL[offer.verdict]}</Text> : null}
+      {/* Only when this item's own price history agrees (lib/price-history-view). */}
+      {offer.verdict && !muted && verdictAgrees(offer.verdict, offer.price, timeline) ? <Text style={styles.verdict}>{VERDICT_LABEL[offer.verdict]}</Text> : null}
 
       <ListActions offer={offer} />
 
