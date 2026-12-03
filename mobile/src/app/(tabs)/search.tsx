@@ -30,6 +30,7 @@ import {
   applyFacets,
   chainFacets,
   departmentFacets,
+  sizeFacets,
   hasSelection,
   sortDeals,
   toggle,
@@ -160,6 +161,13 @@ export default function SearchScreen() {
             .then((p) => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: p.products.slice(0, 12), total: p.total }); })
             .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
         }
+        // The search teaches the home its department: the commonest department
+        // among the full matches, when it clearly leads (lib/interest).
+        const top = res.deals.slice(0, Math.min(res.strong ?? 10, 10));
+        const counts = new Map<string, number>();
+        for (const d of top) if (d.category && d.category !== 'Άλλο') counts.set(d.category, (counts.get(d.category) ?? 0) + 1);
+        const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+        if (best && best[1] >= Math.max(2, Math.ceil(top.length / 2))) noteInterest('search', { category: best[0] });
         if (lastTracked.current !== q) {
           lastTracked.current = q;
           track('search', { query: q, resultCount: found.length });
@@ -242,6 +250,7 @@ export default function SearchScreen() {
 
   const chainFacetList = useMemo(() => chainFacets(results), [results]);
   const deptFacetList = useMemo(() => departmentFacets(results, 4), [results]);
+  const sizeFacetList = useMemo(() => sizeFacets(results), [results]);
   const view = useMemo(() => sortDeals(applyFacets(results, sel), sort, strong), [results, sel, sort, strong]);
 
   const chainOf = (id: string) => chains.find((c) => c.id === id);
@@ -309,6 +318,8 @@ export default function SearchScreen() {
           <ResultBar
             chains={chainFacetList}
             departments={deptFacetList}
+            sizes={sizeFacetList}
+            onToggleSize={(id) => setSel((s) => ({ ...s, sizes: toggle(s.sizes ?? [], id) }))}
             chainName={(id) => chainOf(id)?.name ?? id}
             chainColor={(id) => chainOf(id)?.color}
             departmentLabel={categoryLabel}

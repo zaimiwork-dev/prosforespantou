@@ -75,10 +75,11 @@ export function DealCardView({
   // strip wraps and the name drops below the badge (styles.strip).
   const chainName = chain?.name ?? deal.chain ?? '';
   // The site's rule: «−N%» when a real old price exists, else the chain's own
-  // sticker text («SUPER ΤΙΜΗ», «1+1»), else «ΜΟΝΟ».
+  // sticker text («SUPER ΤΙΜΗ», «1+1»), else «ΠΡΟΣΦΟΡΑ» (was «ΜΟΝΟ»: testers in
+  // rounds 2 and 3 did not know what it meant).
   const badge = deal.percent
     ? `−${deal.percent}%`
-    : !deal.originalPrice ? (deal.sticker ?? 'ΜΟΝΟ').toLocaleUpperCase('el') : null;
+    : !deal.originalPrice ? (deal.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
   const struck = deal.originalPrice != null;
   // At most one chip: an urgent expiry beats the staple label.
   const eyebrow =
@@ -155,7 +156,9 @@ export function DealCardView({
             </Text>
           ) : null}
           {/* Two lines reserved so prices line up across a grid row. */}
-          <Text style={styles.title} numberOfLines={2}>
+          {/* Three lines: at two, «ΝΟΥΝΟΥ Γάλα … 1,5%» and «… 3,6%» lost the
+              part that differs and looked like duplicates (persona test r3). */}
+          <Text style={styles.title} numberOfLines={3}>
             {deal.title || deal.name}
           </Text>
           {deal.size ? (

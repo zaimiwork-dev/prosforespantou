@@ -13,6 +13,7 @@ import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { useSettings } from '@/lib/settings';
 import { scopeComparison } from './comparison-scope';
+import { splitNameAndSize } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
 type Row = {
@@ -22,6 +23,9 @@ type Row = {
   unit: DealCard['unit'];
   kind: 'current' | 'offer' | 'shelf';
   checkedAt?: string;
+  // Each store's pack size, so the shopper sees the rows buy the same thing
+  // (persona test r3). null when the name states none.
+  size: string | null;
 };
 
 export function ComparisonSection({ current, comparison }: { current: DealCard; comparison: ComparisonRow[] }) {
@@ -32,11 +36,11 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
   const { onlyMine, myChains } = useSettings();
   const [showAll, setShowAll] = useState(false);
   const allRows: Row[] = ([
-    { key: current.id, chain: current.chain, price: current.price, unit: current.unit, kind: 'current' as const },
+    { key: current.id, chain: current.chain, price: current.price, unit: current.unit, kind: 'current' as const, size: current.size },
     ...comparison.map((r, i): Row =>
       r.type === 'offer'
-        ? { key: r.deal.id, chain: r.deal.chain, price: r.deal.price, unit: r.deal.unit, kind: 'offer' }
-        : { key: `shelf-${r.chain}-${i}`, chain: r.chain, price: r.price, unit: null, kind: 'shelf', checkedAt: r.checkedAt || r.recordedAt },
+        ? { key: r.deal.id, chain: r.deal.chain, price: r.deal.price, unit: r.deal.unit, kind: 'offer', size: r.deal.size }
+        : { key: `shelf-${r.chain}-${i}`, chain: r.chain, price: r.price, unit: null, kind: 'shelf', checkedAt: r.checkedAt || r.recordedAt, size: splitNameAndSize(r.name).size },
     ),
   ] as Row[]).sort((a, b) => a.price - b.price);
   const { shown: rows, hidden } = scopeComparison(allRows, onlyMine ? myChains : null, showAll);
@@ -73,6 +77,7 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
             <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
             <View style={styles.mid}>
               <Text style={styles.chain}>{name}</Text>
+              {row.size ? <Text style={styles.note}>{row.size}</Text> : null}
               {best ? <Text style={styles.best}>Φθηνότερα</Text> : null}
               {row.kind === 'current' ? <Text style={styles.current}>Αυτή η προσφορά</Text> : null}
               {row.kind === 'shelf' ? (

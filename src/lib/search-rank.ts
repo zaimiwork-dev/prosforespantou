@@ -253,6 +253,7 @@ export function scoreSearchResult<T extends SearchableDeal>(
   best -= alcoholFreePenalty(query, name);
   if (!plain) best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
   if (!plain) best += positionBonus(terms, name);
+  if (!plain) best -= unaskedVariants(query, name);
   return best;
 }
 
@@ -336,6 +337,24 @@ function alcoholFreePenalty(query: string, name: string): number {
   return BEER.test(name) && ALCOHOL_FREE.test(name) && !ASKS_ALCOHOL_FREE.test(normalizeSearchText(query)) ? ALCOHOL_FREE_PENALTY : 0;
 }
 
+// A variant the search did not ask for ranks a little lower: «ΦΑΓΕ Total 2%
+// 1kg» showed the lactose-free tub first (persona test r3). A tie-break, never
+// enough to hide it.
+export const UNASKED_VARIANT = 8;
+const VARIANTS: { name: RegExp; asked: RegExp }[] = [
+  { name: /χωρισ λακτοζη|lactose[ -]?free|lacto[ -]?free/, asked: /λακτοζ|lacto/ },
+  { name: /χωρισ γλουτενη|gluten[ -]?free/, asked: /γλουτεν|gluten/ },
+  { name: /(^|[^a-zα-ω])(light|λαιτ)([^a-zα-ω]|$)/, asked: /light|λαιτ/ },
+  { name: /(^|[^a-zα-ω])zero([^a-zα-ω]|$)/, asked: /zero|ζερο|χωρισ ζαχαρη/ },
+  { name: /(^|[^a-zα-ω])(bio|βιολογικ)/, asked: /bio|βιολογ/ },
+];
+function unaskedVariants(query: string, name: string): number {
+  const q = normalizeSearchText(query);
+  let n = 0;
+  for (const v of VARIANTS) if (v.name.test(name) && !v.asked.test(q)) n++;
+  return n * UNASKED_VARIANT;
+}
+
 export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDept: string, plain = false): number {
   if (p.words.length === 0) return 0;
   const name = normalizeSearchText(deal.productName);
@@ -358,6 +377,7 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   score -= alcoholFreePenalty(p.raw, name);
   if (!plain) score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
   if (!plain) score += positionBonus(p.words[0]?.variants ?? [], name);
+  if (!plain) score -= unaskedVariants(p.raw, name);
   // Found but weak (a word missing): stays in the list, below the full matches.
   return Math.max(score, 0.5);
 }

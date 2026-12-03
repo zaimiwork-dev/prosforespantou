@@ -8,6 +8,8 @@ import {
   sortDeals,
   splitHighlight,
   toggle,
+  nappySize,
+  sizeFacets,
 } from './search-model';
 
 const deal = (id: string, over: Partial<DealCard> = {}): DealCard =>
@@ -120,5 +122,21 @@ describe('splitHighlight', () => {
 
   it('handles a two-word query', () => {
     expect(join(splitHighlight('Nescafe Classic Gold', 'nescafe cl'))).toBe('[Nescafe Cl]assic Gold');
+  });
+});
+
+describe('nappy sizes (persona test r3)', () => {
+  it('reads the size from the name', () => {
+    expect(nappySize('Pampers Active Baby Πάνες Νο5 (11-16kg) 42τεμ')).toBe('Νο 5');
+    expect(nappySize('PAMPERS Premium Care Pants No 4+ 38 τεμάχια')).toBe('Νο 4+');
+    expect(nappySize('Babylino Sensitive Πάνες Νο.6 (15-30kg)')).toBe('Νο 6');
+    expect(nappySize('Pampers Μωρομάντηλα 99% Water 3x60')).toBeNull();
+    expect(nappySize('ΝΟΥΝΟΥ Γάλα 1lt')).toBeNull();
+  });
+  it('offers size chips only for several sized nappies, and filters by them', () => {
+    const ds = ['Pampers Πάνες Νο5 42τεμ', 'Pampers Πάνες Νο1 24τεμ', 'Pampers Pants Νο5 38τεμ', 'Pampers Μωρομάντηλα 3x60'].map((name, i) => deal(String(i), { name }));
+    expect(sizeFacets(ds)).toEqual([{ id: 'Νο 1', count: 1 }, { id: 'Νο 5', count: 2 }]);
+    expect(applyFacets(ds, { chains: [], categories: [], sizes: ['Νο 5'] }).map((d) => d.id)).toEqual(['0', '2']);
+    expect(sizeFacets(ds.slice(0, 1))).toEqual([]);
   });
 });

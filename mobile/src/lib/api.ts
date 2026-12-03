@@ -133,7 +133,8 @@ export type SuggestResponse = {
 
 export type ComparisonRow =
   | { type: 'offer'; deal: DealCard }
-  | { type: 'shelf'; chain: string; price: number; recordedAt: string; checkedAt: string };
+  // name: the store's own item name (added 2026-12-04; absent on an older server).
+  | { type: 'shelf'; chain: string; price: number; recordedAt: string; checkedAt: string; name?: string | null };
 
 export type PriceHistory = {
   points: { recordedAt: string; price: number; supermarket: string; kind: string | null }[];

@@ -167,6 +167,13 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
       .toEqual(['Φέτα Π.Ο.Π.', 'Eurofood Φέτα ΠΟΠ Καστοριάς', 'Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά Καλαμών 190γρ.']);
   });
 
+  it('a variant the search did not ask for comes after (ΦΑΓΕ lactose-free, persona test r3)', () => {
+    const names = ['ΦΑΓΕ Total 2% Χωρίς Λακτόζη 1kg', 'ΦΑΓΕ Total 2% 1kg'];
+    const rank = (q: string) => rankSearchResults(q, names.map((n) => ({ productName: n, category: 'Γαλακτοκομικά & Είδη Ψυγείου' }))).map((d) => d.productName);
+    expect(rank('ΦΑΓΕ Total 2% 1kg')[0]).toBe('ΦΑΓΕ Total 2% 1kg');
+    expect(rank('φαγε total χωρις λακτοζη')[0]).toBe('ΦΑΓΕ Total 2% Χωρίς Λακτόζη 1kg');
+  });
+
   it('«0% λιπαρά» yoghurt is not a beer', () => {
     expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });

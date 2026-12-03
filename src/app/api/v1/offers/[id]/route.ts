@@ -79,7 +79,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         .filter((r) => r.rowType === 'shelf' || r.supermarket !== offer.supermarket)
         .map((r) =>
         r.rowType === 'shelf'
-          ? { type: 'shelf', chain: r.supermarket, price: r.price, recordedAt: r.recordedAt, checkedAt: r.checkedAt }
+          ? { type: 'shelf', chain: r.supermarket, price: r.price, recordedAt: r.recordedAt, checkedAt: r.checkedAt, name: r.name ?? null }
           : { type: 'offer', deal: toDealCard(r as never) },
       ),
       history,

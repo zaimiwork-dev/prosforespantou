@@ -159,11 +159,6 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         if (rows.length > 0) sections.push({ ...s, rows });
       };
 
-      // 1. Staples at their cheapest per kilo/litre — already one per staple.
-      const ess = keep(essentials as Row[]).slice(0, 14);
-      for (const d of ess) { seen.add(d.id); if (d.productId) seen.add(`p:${d.productId}`); }
-      add({ id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Η φθηνότερη προσφορά, ανά κιλό ή λίτρο', seeAll: null }, ess);
-
       const depts = orderDepartments(input.interests);
       const deptRail = (id: string, personal: boolean) =>
         add(
@@ -171,12 +166,17 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
           pickRail(byDept[id] ?? [], { limit: 10, seen }),
         );
 
-      // 1b. Departments this shopper keeps coming back to (at most three), right
-      // under the staples: further down, after the big-savings rails, the
-      // 22-year-old tester found them only by scrolling past detergents and
-      // olive oil (persona test round 2, 2026-12-02).
+      // 1. Departments this shopper keeps coming back to (at most three), FIRST.
+      // Under the 14 staples the 22-year-old tester still never reached them —
+      // «app for grandmas, all detergents and olive oil» (persona tests r2, r3).
+      // Without any interests the home starts with the staples as before.
       const personal = depts.filter((d) => d.personal).slice(0, 3);
       for (const d of personal) deptRail(d.id, true);
+
+      // 2. Staples at their cheapest per kilo/litre — already one per staple.
+      const ess = keep(essentials as Row[]).filter((d) => !seen.has(d.id)).slice(0, 14);
+      for (const d of ess) { seen.add(d.id); if (d.productId) seen.add(`p:${d.productId}`); }
+      add({ id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Η φθηνότερη προσφορά, ανά κιλό ή λίτρο', seeAll: null }, ess);
 
       // 2. The shopper's own stores, shared evenly between them.
       if (chains.length > 0 && !allow) {

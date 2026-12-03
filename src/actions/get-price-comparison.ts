@@ -190,12 +190,12 @@ export async function getPriceComparison(discountId: string) {
         const codeless = [...new Set(allSnaps.filter((sn) => !sn.chainItemcode).map((sn) => sn.productId))];
         const productNames = codeless.length === 0 ? [] : await prisma.product.findMany({ where: { id: { in: codeless } }, select: { id: true, name: true } });
         const nameOfProduct = new Map(productNames.map((p) => [p.id, p.name]));
-        const sized = allSnaps.filter((sn) => {
-          const name = sn.supermarket && sn.chainItemcode
-            ? nameOfItem.get(itemKey({ chain: sn.supermarket, code: sn.chainItemcode }))
-            : nameOfProduct.get(sn.productId);
-          return sameNetSize(source.productName, name);
-        });
+        const nameOf = (sn: (typeof allSnaps)[number]) => (sn.supermarket && sn.chainItemcode
+          ? nameOfItem.get(itemKey({ chain: sn.supermarket, code: sn.chainItemcode }))
+          : nameOfProduct.get(sn.productId)) ?? null;
+        const sized = allSnaps
+          .filter((sn) => sameNetSize(source.productName, nameOf(sn)))
+          .map((sn) => ({ ...sn, name: nameOf(sn) }));
         const shelfRows = pickShelfRows({ snapshots: sized, excludedChains, freshChains, now });
         return [...offerRows, ...shelfRows];
       } catch (error) {

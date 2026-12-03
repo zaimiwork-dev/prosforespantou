@@ -11,8 +11,10 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { createPersistedStore } from './shopping-list';
 
-export type InterestKind = 'view' | 'list_add' | 'favourite' | 'filter';
-export const WEIGHTS: Record<InterestKind, number> = { view: 1, filter: 2, list_add: 3, favourite: 3 };
+// search: the department of a search's full matches (persona test r3 — Μαρία
+// searched beer, Monster and Alpro and the home did not notice).
+export type InterestKind = 'view' | 'search' | 'list_add' | 'favourite' | 'filter';
+export const WEIGHTS: Record<InterestKind, number> = { view: 1, search: 1, filter: 2, list_add: 3, favourite: 3 };
 
 export const HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_KEYS = 60; // keeps the stored profile small

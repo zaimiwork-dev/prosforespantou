@@ -11,24 +11,28 @@ import { SORT_LABELS, SORT_ORDER, type Facet, type SortKey } from './search-mode
 export function ResultBar({
   chains,
   departments,
+  sizes = [],
   chainName,
   chainColor,
   departmentLabel,
   selected,
   onToggleChain,
   onToggleDepartment,
+  onToggleSize = () => {},
   onClear,
   sort,
   onSort,
 }: {
   chains: Facet[];
   departments: Facet[];
+  sizes?: Facet[];
   chainName: (id: string) => string;
   chainColor: (id: string) => string | undefined;
   departmentLabel: (id: string) => string;
-  selected: { chains: string[]; categories: string[] };
+  selected: { chains: string[]; categories: string[]; sizes?: string[] };
   onToggleChain: (id: string) => void;
   onToggleDepartment: (id: string) => void;
+  onToggleSize?: (id: string) => void;
   onClear: () => void;
   sort: SortKey;
   onSort: (s: SortKey) => void;
@@ -37,8 +41,8 @@ export function ResultBar({
   const C = T.c;
   const s = useMemo(() => makeStyles(T), [T]);
   const [open, setOpen] = useState(false);
-  const any = selected.chains.length + selected.categories.length > 0;
-  const facetCount = chains.length + departments.length;
+  const any = selected.chains.length + selected.categories.length + (selected.sizes?.length ?? 0) > 0;
+  const facetCount = chains.length + departments.length + sizes.length;
 
   return (
     <View>
@@ -49,6 +53,15 @@ export function ResultBar({
               <Text style={s.clearText}>Καθαρισμός</Text>
             </Pressable>
           ) : null}
+          {/* Nappy sizes first: «Νο 5» is what a parent is looking for (r3). */}
+          {sizes.map((f) => (
+            <Chip
+              key={`s:${f.id}`}
+              label={`${f.id} (${f.count})`}
+              selected={selected.sizes?.includes(f.id) ?? false}
+              onPress={() => onToggleSize(f.id)}
+            />
+          ))}
           {chains.map((f) => (
             <Chip
               key={`c:${f.id}`}

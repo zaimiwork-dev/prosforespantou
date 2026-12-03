@@ -134,7 +134,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
   // Same badge rule as the card: «−N%», else the chain's own sticker, else ΜΟΝΟ.
   const badge = offer.percent
     ? `−${offer.percent}%`
-    : !offer.originalPrice ? (offer.sticker ?? 'ΜΟΝΟ').toLocaleUpperCase('el') : null;
+    : !offer.originalPrice ? (offer.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
   const updated = formatFullDate(offer.updatedAt);
 
   // Once per visit to the page (not per re-render): focus fires again when the

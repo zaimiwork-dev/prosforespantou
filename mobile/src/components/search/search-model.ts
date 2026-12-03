@@ -33,9 +33,30 @@ export const chainFacets = (deals: DealCard[]): Facet[] => countBy(deals, (d) =>
 export const departmentFacets = (deals: DealCard[], max = 4): Facet[] =>
   countBy(deals, (d) => (d.category && d.category !== 'Άλλο' ? d.category : null)).slice(0, max);
 
-export type Selection = { chains: string[]; categories: string[] };
-export const NO_SELECTION: Selection = { chains: [], categories: [] };
-export const hasSelection = (s: Selection) => s.chains.length > 0 || s.categories.length > 0;
+// Nappy size from the name («Pampers Active Baby Νο5 (11-16kg)», «Pants No 4+»):
+// «pampers» brought 60 results with size 1 first and no way to pick size 5
+// (persona test r3, a father of a 10-month-old). null when not a nappy or no size.
+const NAPPY = /παν(α|εσ|ακ)|pants|βρακακ|pampers|babylino|huggies|libero/;
+const NAPPY_SIZE = /(?:^|[^a-zα-ω0-9])(?:no|νο|n°|nr|size|μεγεθοσ)\.?\s*([1-8])(\+?)(?![0-9])/;
+export function nappySize(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const n = name.toLowerCase().replace(/ς/g, 'σ').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  if (!NAPPY.test(n)) return null;
+  const m = n.match(NAPPY_SIZE);
+  return m ? `Νο ${m[1]}${m[2]}` : null;
+}
+
+// Size chips only when the results really are nappies of several sizes.
+export function sizeFacets(deals: DealCard[]): Facet[] {
+  const f = countBy(deals, (d) => nappySize(d.name));
+  const sized = f.reduce((a, x) => a + x.count, 0);
+  if (f.length < 2 || sized < 3) return [];
+  return f.sort((a, b) => a.id.localeCompare(b.id, 'el', { numeric: true }));
+}
+
+export type Selection = { chains: string[]; categories: string[]; sizes?: string[] };
+export const NO_SELECTION: Selection = { chains: [], categories: [], sizes: [] };
+export const hasSelection = (s: Selection) => s.chains.length > 0 || s.categories.length > 0 || (s.sizes?.length ?? 0) > 0;
 
 export function toggle(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
@@ -47,7 +68,8 @@ export function applyFacets(deals: DealCard[], s: Selection): DealCard[] {
   return deals.filter(
     (d) =>
       (s.chains.length === 0 || (d.chain != null && s.chains.includes(d.chain))) &&
-      (s.categories.length === 0 || s.categories.includes(d.category)),
+      (s.categories.length === 0 || s.categories.includes(d.category)) &&
+      (!s.sizes || s.sizes.length === 0 || s.sizes.includes(nappySize(d.name) ?? '')),
   );
 }
 
