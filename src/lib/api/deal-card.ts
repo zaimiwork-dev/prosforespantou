@@ -113,7 +113,8 @@ export function resolveImage(row: Pick<Row, 'imageUrl' | 'product'>): string | n
 const stickerOf = stickerText;
 
 export function toDealCard(row: Row): DealCard {
-  const name = row.productName || row.product?.name || '';
+  // Lidl writes some names with a leading «- » («- Κιμάς βόειος XXL», round 4).
+  const name = (row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '');
   const parts = splitNameAndSize(name);
   const price = row.discountedPrice;
   const original = row.originalPrice ?? null;

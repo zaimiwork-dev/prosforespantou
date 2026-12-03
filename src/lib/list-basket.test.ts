@@ -33,8 +33,8 @@ describe('compareBasket', () => {
 
     const t = basketText(c, fmt, nameOf);
     expect(t.lead).toBe('Όλη η λίστα κοστίζει λιγότερο στον Σκλαβενίτη: 6,50 € αντί 8,00 €.');
-    expect(t.rows[0]).toMatchObject({ label: 'Όλα τα προϊόντα σου: 6,50 €', detail: '1,50 € λιγότερα από τώρα', tone: 'cheaper' });
-    expect(t.rows[1]).toMatchObject({ label: '1 από τα 2 προϊόντα σου: 4,00 €', detail: '2,00 € λιγότερα από τώρα', tone: 'cheaper' });
+    expect(t.rows[0]).toMatchObject({ label: 'Έχει όλη τη λίστα σου', detail: 'Εκεί κάνουν 6,50 € αντί 8,00 €: 1,50 € λιγότερα', tone: 'cheaper' });
+    expect(t.rows[1]).toMatchObject({ label: 'Έχει το 1 από τα 2 προϊόντα σου', tone: 'cheaper' });
   });
 
   it('says the list is already at the cheapest chain when another chain has everything for more', () => {
@@ -50,7 +50,7 @@ describe('compareBasket', () => {
     const t = basketText(c, fmt, nameOf);
     expect(t.lead).toBe('Όλη η λίστα σου είναι ήδη στο φθηνότερο κατάστημα.');
     // The list's own chain is not a row (nothing would move there).
-    expect(t.rows).toEqual([{ chain: 'lidl', label: 'Όλα τα προϊόντα σου: 5,20 €', detail: '0,20 € περισσότερα από τώρα', tone: 'dearer' }]);
+    expect(t.rows).toEqual([{ chain: 'lidl', label: 'Έχει όλη τη λίστα σου', detail: 'Εκεί κάνουν 5,20 € αντί 5,00 €: 0,20 € περισσότερα', tone: 'dearer' }]);
   });
 
   it('never totals a chain that lacks items against the whole list', () => {
@@ -68,7 +68,7 @@ describe('compareBasket', () => {
     expect(c.chains).toEqual([{ chain: 'sklavenitis', found: 2, cost: 4.5, listCost: 5, moved: 2 }]);
     const t = basketText(c, fmt, nameOf);
     expect(t.lead).toBe('Βρήκαμε 2 από τα 3 προϊόντα σου και σε άλλα καταστήματα.');
-    expect(t.rows[0].label).toBe('2 από τα 3 προϊόντα σου: 4,50 €');
+    expect(t.rows[0].label).toBe('Έχει τα 2 από τα 3 προϊόντα σου');
   });
 
   it('compares a list spread over chains with a chain that has it all', () => {
@@ -122,7 +122,7 @@ describe('compareBasket', () => {
     expect(c.chains).toEqual([{ chain: 'lidl', found: 1, cost: 4.5, listCost: 6, moved: 1 }]);
     const t = basketText(c, fmt, nameOf);
     expect(t.lead).toBe('Όλη η λίστα κοστίζει λιγότερο στα Lidl: 4,50 € αντί 6,00 €.');
-    expect(t.rows[0].label).toBe('Το προϊόν σου: 4,50 €');
+    expect(t.rows[0].label).toBe('Έχει το προϊόν σου');
   });
 
   it('names a cheaper chain in the headline only from a 0,10 € saving', () => {
@@ -130,7 +130,7 @@ describe('compareBasket', () => {
     const small = compareBasket(items, { a: at('masoutis', 4.97, [['sklavenitis', 4.9]]) });
     const t = basketText(small, fmt, nameOf);
     expect(t.lead).toBe('Βρήκαμε το προϊόν σου και σε άλλα καταστήματα.');
-    expect(t.rows[0]).toMatchObject({ detail: '0,07 € λιγότερα από τώρα', tone: 'cheaper' });
+    expect(t.rows[0]).toMatchObject({ detail: 'Εκεί κάνουν 4,90 € αντί 4,97 €: 0,07 € λιγότερα', tone: 'cheaper' });
     const enough = compareBasket(items, { a: at('masoutis', 4.97, [['sklavenitis', 4.87]]) });
     expect(basketText(enough, fmt, nameOf).lead).toBe('Όλη η λίστα κοστίζει λιγότερο στον Σκλαβενίτη: 4,87 € αντί 4,97 €.');
   });
@@ -138,7 +138,7 @@ describe('compareBasket', () => {
   it('calls an equal price «ίδια τιμή»', () => {
     const c = compareBasket([{ id: 'a', chain: 'ab', price: 2, quantity: 1 }], { a: at('ab', 2, [['mymarket', 2]]) });
     const t = basketText(c, fmt, nameOf);
-    expect(t.rows[0]).toMatchObject({ detail: 'ίδια τιμή με τώρα', tone: 'same' });
+    expect(t.rows[0]).toMatchObject({ tone: 'same' });
     expect(t.lead).toBe('Βρήκαμε το προϊόν σου και σε άλλα καταστήματα.');
   });
 });

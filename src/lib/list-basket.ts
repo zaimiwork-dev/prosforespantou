@@ -205,15 +205,20 @@ export function basketText(
   const rows = c.chains.map((b) => {
     const diff = round2(b.cost - b.listCost);
     const tone: 'cheaper' | 'dearer' | 'same' = diff < -CENT ? 'cheaper' : diff > CENT ? 'dearer' : 'same';
+    // Both numbers spelled out (persona tests r3+r4: «7 από 12: 15,87 € –
+    // 1,96 € περισσότερα από τώρα» made three shoppers work out what was
+    // compared with what). Label = what the store has; detail = those items
+    // there vs on the list as it is now.
     const what = b.found === c.items
-      ? (c.items === 1 ? 'Το προϊόν σου' : 'Όλα τα προϊόντα σου')
-      : `${b.found} από τα ${c.items} προϊόντα σου`;
+      ? (c.items === 1 ? 'Έχει το προϊόν σου' : 'Έχει όλη τη λίστα σου')
+      : `Έχει ${b.found === 1 ? 'το' : 'τα'} ${b.found} από τα ${c.items} προϊόντα σου`;
+    const those = b.found === c.items ? '' : ' αυτά';
     const detail = tone === 'cheaper'
-      ? `${fmt(-diff)} λιγότερα από τώρα`
+      ? `Εκεί${those} κάνουν ${fmt(b.cost)} αντί ${fmt(b.listCost)}: ${fmt(-diff)} λιγότερα`
       : tone === 'dearer'
-        ? `${fmt(diff)} περισσότερα από τώρα`
-        : 'ίδια τιμή με τώρα';
-    return { chain: b.chain, label: `${what}: ${fmt(b.cost)}`, detail, tone };
+        ? `Εκεί${those} κάνουν ${fmt(b.cost)} αντί ${fmt(b.listCost)}: ${fmt(diff)} περισσότερα`
+        : `Εκεί${those} κάνουν ${fmt(b.cost)}, όσο και τώρα`;
+    return { chain: b.chain, label: what, detail, tone };
   });
 
   return { lead, rows, note };

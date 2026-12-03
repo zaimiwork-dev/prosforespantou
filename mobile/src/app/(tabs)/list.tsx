@@ -234,7 +234,8 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
           // Say what the total leaves out (persona test r3: «14,83 €» without
           // the milk and coffee she had written, and nothing said so).
           <Text style={styles.totalNote}>
-            {notes.length === 1 ? 'Χωρίς 1 προϊόν που έγραψες, γιατί δεν έχει τιμή' : `Χωρίς ${notes.length} προϊόντα που έγραψες, γιατί δεν έχουν τιμή`}
+            {/* Name them (round 4: «which 2?»). */}
+            {`Χωρίς ${notes.map((n) => n.name).slice(0, 4).join(', ')}${notes.length > 4 ? ` και ${notes.length - 4} ακόμα` : ''}: τα έγραψες εσύ, δεν έχουν τιμή`}
           </Text>
         ) : null}
         {savings >= 0.095 ? (
