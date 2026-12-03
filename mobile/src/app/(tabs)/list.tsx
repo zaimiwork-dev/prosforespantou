@@ -30,6 +30,7 @@ import { ListBasketCard } from '@/components/list-basket-card';
 import { WatchesView } from '@/components/watches-view';
 import { useWatches } from '@/lib/alerts';
 import { useListPrices } from '@/lib/list-prices';
+import { useSettings } from '@/lib/settings';
 import { atChain, cheaperElsewhere, type CheaperElsewhere } from '@shared/list-basket';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
 
@@ -76,7 +77,8 @@ function SegmentButton({ label, selected, onPress }: { label: string; selected: 
       accessibilityRole="tab"
       accessibilityState={{ selected }}
       style={[styles.segBtn, selected && styles.segBtnOn]}>
-      <Text style={[styles.segText, selected && styles.segTextOn]}>{label}</Text>
+      {/* One line: on narrower phones the three labels wrapped (round 2). */}
+      <Text style={[styles.segText, selected && styles.segTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{label}</Text>
     </Pressable>
   );
 }
@@ -94,7 +96,15 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   const offers = useMemo(() => items.filter((i) => !isNote(i)), [items]);
   const notes = useMemo(() => items.filter(isNote), [items]);
   const { groups, total } = useMemo(() => groupByChain(offers), [offers]);
-  const prices = useListPrices(offers);
+  const allPrices = useListPrices(offers);
+  // «Μόνο τα καταστήματά μου»: hints and the store card compare only those
+  // stores (round 2 — a tester saw «Πιο φθηνά στο …» for stores she never visits).
+  const { myChains, onlyMine } = useSettings();
+  const prices = useMemo(() => {
+    if (!onlyMine || myChains.length === 0) return allPrices;
+    const keep = new Set(myChains);
+    return Object.fromEntries(Object.entries(allPrices).map(([id, p]) => [id, { ...p, elsewhere: p.elsewhere.filter((e) => keep.has(e.chain)) }]));
+  }, [allPrices, onlyMine, myChains]);
   // «Πιο φθηνά στο …» per item: the same prices as the store card above.
   const alternatives = useMemo(() => {
     const out: Record<string, CheaperElsewhere> = {};
@@ -344,7 +354,11 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
           {expired ? (
             <Text style={styles.expired}>Έληξε</Text>
           ) : (
-            <Text style={[styles.itemPrice, item.checked && styles.done]}>{formatPrice(item.price * item.quantity)}</Text>
+            <View>
+              <Text style={[styles.itemPrice, item.checked && styles.done]}>{formatPrice(item.price * item.quantity)}</Text>
+              {/* «3 × 3,98 €»: the line total alone did not say what one costs (round 2). */}
+              {item.quantity > 1 ? <Text style={styles.each}>{item.quantity} × {formatPrice(item.price)}</Text> : null}
+            </View>
           )}
           <Pressable
             onPress={() => removeFromList(item.id)}
@@ -496,6 +510,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     itemName: { ...T.text.title, color: C.ink },
     done: { textDecorationLine: 'line-through', color: C.ink3Text },
     itemPrice: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+    each: { ...T.text.caption, color: C.ink3Text, fontVariant: ['tabular-nums'] },
     expired: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, color: C.accentText },
     priceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
     stepRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: Space[1] },

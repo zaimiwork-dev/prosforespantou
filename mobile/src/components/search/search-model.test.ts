@@ -75,7 +75,13 @@ describe('sortDeals', () => {
 
   it('cycles the sort pill', () => {
     expect(nextSort('relevance')).toBe('price');
-    expect(nextSort('unit')).toBe('relevance');
+    expect(nextSort('unit')).toBe('discount');
+    expect(nextSort('discount')).toBe('relevance');
+  });
+
+  it('«Μεγαλύτερη έκπτωση» puts the biggest printed saving first, no saving last', () => {
+    const mk = (id: string, percent: number | null) => ({ id, price: 1, percent, baseline: null, unit: null }) as never;
+    expect(sortDeals([mk('a', 10), mk('b', null), mk('c', 40)], 'discount').map((d: { id: string }) => d.id)).toEqual(['c', 'a', 'b']);
   });
 });
 

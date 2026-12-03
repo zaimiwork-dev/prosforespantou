@@ -63,7 +63,7 @@ export function HomeHero({ total, chainCount }: { total: number; chainCount: num
           <>
             <Text style={[T.text.body, s.trustText]}>·</Text>
             <Text style={[T.text.body, s.trustText]}>
-              <Text style={[T.text.bodyStrong, { color: C.ink }]}>{chainCount}</Text> αλυσίδες
+              <Text style={[T.text.bodyStrong, { color: C.ink }]}>{chainCount}</Text> {chainCount === 1 ? 'αλυσίδα' : 'αλυσίδες'}
             </Text>
           </>
         ) : null}

@@ -25,6 +25,9 @@ const InputSchema = z.object({
   scope: z.enum(['withImage', 'all']).optional().default('withImage'),
   category: z.string().max(80).optional().default('all'),
   supermarket: z.string().max(40).optional().default('all'),
+  // The app's «Μόνο τα καταστήματά μου» (round 2, 2026-12-03): only products
+  // these stores sell, with their offers / regular prices / items.
+  chains: z.array(z.string().regex(/^[a-z]{2,20}$/)).max(10).optional(),
 });
 
 export type CatalogProduct = {
@@ -86,11 +89,11 @@ function mapRows(rows: any[]): CatalogProduct[] {
 // The store item each tile opens: the mapping at the chain whose price the
 // tile shows (offer, else shelf), else the product's first-seen chain, else any
 // live store. One query per page.
-async function attachItems(products: CatalogProduct[]): Promise<CatalogProduct[]> {
+async function attachItems(products: CatalogProduct[], chains?: string[]): Promise<CatalogProduct[]> {
   const ids = products.map((p) => p.id);
   if (ids.length === 0) return products;
   const maps = await prisma.chainProductMapping.findMany({
-    where: { productId: { in: ids }, supermarket: { notIn: [...RETIRED_SUPERMARKET_IDS] } },
+    where: { productId: { in: ids }, supermarket: chains?.length ? { in: chains } : { notIn: [...RETIRED_SUPERMARKET_IDS] } },
     select: { productId: true, supermarket: true, chainItemcode: true },
   });
   const byProduct = new Map<string, { supermarket: string; chainItemcode: string }[]>();
@@ -113,13 +116,13 @@ async function attachItems(products: CatalogProduct[]): Promise<CatalogProduct[]
 // snapshot, preferring the product's own chain, else the newest overall.
 // One indexed query per page (≤ page-size ids), latest row per (product,
 // chain) via orderBy+distinct — same pattern ingestBaseline uses.
-async function attachShelfPrices(products: CatalogProduct[]): Promise<CatalogProduct[]> {
+async function attachShelfPrices(products: CatalogProduct[], chains?: string[]): Promise<CatalogProduct[]> {
   const ids = products.filter((p) => !p.offer).map((p) => p.id);
   if (ids.length === 0) return products;
 
   const snapshots = await prisma.priceSnapshot.findMany({
     // Retired stores (Κρητικός) keep their old rows; their prices are not today's.
-    where: { productId: { in: ids }, kind: 'normal', supermarket: { notIn: [...RETIRED_SUPERMARKET_IDS] } },
+    where: { productId: { in: ids }, kind: 'normal', supermarket: chains?.length ? { in: chains } : { notIn: [...RETIRED_SUPERMARKET_IDS] } },
     orderBy: { recordedAt: 'desc' },
     distinct: ['productId', 'supermarket'],
     select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true },
@@ -154,7 +157,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
   return await Sentry.withServerActionInstrumentation('getCatalogProducts', { recordResponse: true }, async () => {
     const parsed = InputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) return { products: [], total: 0 };
-    const { search, limit, offset, mode, scope, category, supermarket } = parsed.data;
+    const { search, limit, offset, mode, scope, category, supermarket, chains } = parsed.data;
     const now = new Date();
 
     const q = search.trim();
@@ -166,6 +169,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
     const currentOfferWhere: any = activePublicDealWhere(now);
     if (mode === 'offers' && category && category !== 'all') currentOfferWhere.category = category;
     if (supermarket && supermarket !== 'all') currentOfferWhere.supermarket = supermarket;
+    else if (chains?.length) currentOfferWhere.supermarket = { in: chains };
     const filteredToOffers = mode === 'offers';
 
     try {
@@ -223,6 +227,9 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         const brandNorm = Prisma.sql`translate(unaccent(lower(COALESCE(p.brand, ''))), 'ς', 'σ')`;
         const likeAny = (variants: string[]) => variants.slice(0, 12).map((v) => `%${v}%`);
         const barcode = /^\d{6,14}$/.test(q) ? Prisma.sql` OR COALESCE(p.barcode, '') LIKE ${'%' + q + '%'}` : Prisma.empty;
+        const chainsClause = chains?.length
+          ? Prisma.sql`AND EXISTS (SELECT 1 FROM chain_product_mappings m WHERE m.product_id = p.id AND m.supermarket = ANY (${chains}::text[]))`
+          : Prisma.empty;
 
         // Several words, any order (lib/search-query, persona test 2026-12-02):
         // every word somewhere in the name or brand ('all'), or any word as the
@@ -242,6 +249,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
             WHERE 1 = 1
               ${imageClause}
               ${productSupermarketClause}
+              ${chainsClause}
               AND (${Prisma.join(parts, how === 'all' ? ' AND ' : ' OR ')}${barcode})
             ORDER BY (${nameNorm} LIKE ${head + '%'} OR ${nameNorm} LIKE ${'% ' + head + '%'}) DESC,
               p.updated_at DESC
@@ -304,7 +312,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           });
 
         const page = scored.slice(offset, offset + limit).map((x) => x.p);
-        return { products: await attachItems(await attachShelfPrices(mapRows(page))), total: scored.length };
+        return { products: await attachItems(await attachShelfPrices(mapRows(page), chains), chains), total: scored.length };
       }
 
       const baseWhere = compactWhere(baseParts);
@@ -319,7 +327,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           }),
           prisma.product.count({ where: baseWhere }),
         ]);
-        return { products: await attachItems(await attachShelfPrices(mapRows(rows))), total };
+        return { products: await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), total };
       }
 
       const withOfferWhere = compactWhere([...baseParts, { discounts: { some: currentOfferWhere } }]);
@@ -342,7 +350,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         rows.push(...offerRows.slice(offset, offset + limit));
       }
       // offers-mode rows all carry an offer; attachShelfPrices no-ops cheaply.
-      return { products: await attachItems(await attachShelfPrices(mapRows(rows))), total: offerTotal };
+      return { products: await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), total: offerTotal };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error fetching catalog products:', error);

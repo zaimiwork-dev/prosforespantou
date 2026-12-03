@@ -192,7 +192,7 @@ export default function DealsScreen() {
   const arranged = useMemo(() => arrangeDeals(raw, sort), [raw, sort]);
   const cardWidth = (width - Space[4] * 2 - Space[3]) / 2;
 
-  const nActive = activeCount(filters);
+  const nActive = activeCount(filters, myChains);
   const sortLabel = SORTS.find((x) => x.id === sort)?.label ?? 'Δημοφιλή';
 
   const header = (

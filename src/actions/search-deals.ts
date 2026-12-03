@@ -13,7 +13,7 @@ type LightRow = { id: string; supermarket: string | null; productName: string | 
 // The shopper's own stores (app, «all stores, mine first»): a matching offer
 // there ranks a little higher — a tie-breaker, not a filter. Two testers'
 // «Πιο σχετικά» led with stores they never visit (persona test round 2).
-export const PREFER_BONUS = 8;
+const PREFER_BONUS = 8;
 
 // Stage 1 — broad candidate recall in SQL (substring LIKE across all
 // spellings). Deliberately over-fetches and orders by hotScore: the old

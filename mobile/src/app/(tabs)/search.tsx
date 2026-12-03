@@ -147,7 +147,7 @@ export default function SearchScreen() {
         setCatalog(null);
         setStatus('done');
         if (found.length === 0) {
-          api.products(q, 0, c.signal)
+          api.products(q, 0, c.signal, only ? st.myChains : undefined)
             .then((p) => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: p.products.slice(0, 12), total: p.total }); })
             .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
         }

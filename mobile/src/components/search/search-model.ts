@@ -3,14 +3,16 @@
 // the screen so it can be unit-tested (no react-native in here).
 import type { DealCard } from '@/lib/api';
 
-export type SortKey = 'relevance' | 'price' | 'unit';
+export type SortKey = 'relevance' | 'price' | 'unit' | 'discount';
 
 export const SORT_LABELS: Record<SortKey, string> = {
   relevance: 'Πιο σχετικά',
   price: 'Φθηνότερο',
   unit: 'Φθηνότερο ανά κιλό/λίτρο',
+  // As in the Προσφορές tab (round 2: a tester missed it in search).
+  discount: 'Μεγαλύτερη έκπτωση',
 };
-export const SORT_ORDER: SortKey[] = ['relevance', 'price', 'unit'];
+export const SORT_ORDER: SortKey[] = ['relevance', 'price', 'unit', 'discount'];
 export const nextSort = (s: SortKey): SortKey => SORT_ORDER[(SORT_ORDER.indexOf(s) + 1) % SORT_ORDER.length];
 
 export type Facet = { id: string; count: number };
@@ -59,7 +61,13 @@ function perKiloOrLitre(d: DealCard): number | null {
 // Stable: equal keys keep the server's order. Returns a new array.
 export function sortDeals(deals: DealCard[], sort: SortKey): DealCard[] {
   if (sort === 'relevance') return deals;
-  const keyed = deals.map((d, i) => ({ d, i, k: sort === 'price' ? d.price : perKiloOrLitre(d) }));
+  // The saving the card prints (published was-price, else the «κανονικά ~»
+  // baseline), biggest first — so the key is negated.
+  const saving = (d: DealCard) => {
+    const p = d.percent ?? d.baseline?.percent ?? null;
+    return p && p > 0 ? -p : null;
+  };
+  const keyed = deals.map((d, i) => ({ d, i, k: sort === 'price' ? d.price : sort === 'discount' ? saving(d) : perKiloOrLitre(d) }));
   keyed.sort((a, b) => {
     if (a.k === null && b.k === null) return a.i - b.i;
     if (a.k === null) return 1;

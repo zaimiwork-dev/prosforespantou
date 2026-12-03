@@ -202,8 +202,9 @@ export const api = {
     get<SearchResponse>(`/search${query({ q: text, chain, prefer: prefer && prefer.length > 0 ? prefer.join(',') : undefined })}`, signal),
   suggest: (text: string, signal?: AbortSignal) => get<SuggestResponse>(`/suggest${query({ q: text })}`, signal),
   offer: (id: string, signal?: AbortSignal) => get<OfferResponse>(`/offers/${encodeURIComponent(id)}`, signal),
-  products: (text: string, offset = 0, signal?: AbortSignal) =>
-    get<ProductsResponse>(`/products${query({ q: text, offset: offset || undefined })}`, signal),
+  // chains: «Μόνο τα καταστήματά μου» — only products those stores sell.
+  products: (text: string, offset = 0, signal?: AbortSignal, chains?: string[]) =>
+    get<ProductsResponse>(`/products${query({ q: text, offset: offset || undefined, chains: chains && chains.length > 0 ? chains.join(',') : undefined })}`, signal),
   // «Λάθος τιμή ή στοιχείο; Πες μας» (POST /api/v1/reports, added 2026-12-02).
   report: (body: { offerId?: string; chain?: string; code?: string; reason: 'price' | 'ended' | 'details' | 'other'; note?: string; name?: string; price?: number }) =>
     send<{ ok: true }>('POST', '/reports', body),

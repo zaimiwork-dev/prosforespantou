@@ -34,8 +34,10 @@ export function effectiveChains(f: Filters, myChains: string[]): string[] {
   return Array.from(new Set([...(f.mine ? myChains : []), ...f.chains]));
 }
 
-export function activeCount(f: Filters): number {
-  return (f.mine ? 1 : 0) + f.chains.length + f.categories.length;
+// Stores counted one by one («Τα καταστήματά μου» with 3 stores = 3, not 1 —
+// round 2), plus categories.
+export function activeCount(f: Filters, myChains: string[] = []): number {
+  return effectiveChains(f, myChains).length + f.categories.length;
 }
 
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -109,6 +111,7 @@ function SheetBody({
   // Pending total for the draft. Only the settled request writes state, and
   // «loading» is derived by comparing keys, so no setState runs in the effect body.
   const ids = useMemo(() => effectiveChains(draft, myChains), [draft, myChains]);
+  const storeScoped = ids.length > 0;
   const key = `${ids.join(',')}|${draft.categories.join(',')}|${draft.sort}`;
   const [count, setCount] = useState<{ key: string; n: number | null }>({ key: '', n: null });
   useEffect(() => {
@@ -129,7 +132,7 @@ function SheetBody({
   const settled = count.key === key;
   const total = settled ? count.n : null;
 
-  const hasAny = activeCount(draft) > 0 || draft.sort !== 'hot';
+  const hasAny = activeCount(draft, myChains) > 0 || draft.sort !== 'hot';
   const label = !settled ? 'Φόρτωση…' : total === null ? 'Δες τις προσφορές' : total === 0 ? 'Καμία προσφορά' : `Δες ${total.toLocaleString('el-GR')} προσφορές`;
 
   const tiles = [
@@ -188,7 +191,9 @@ function SheetBody({
                       <Text style={[T.text.chip, { color: C.ink, flex: 1 }, on && { fontFamily: Fonts.sans700 }]} numberOfLines={2}>
                         {c.label}
                       </Text>
-                      <Text style={[T.text.caption, { color: C.ink3Text }]}>{c.offers.toLocaleString('el-GR')}</Text>
+                      {/* All-store counts: hidden once stores are chosen, where they
+                          would exceed the total shown (round 2, 2026-12-03). */}
+                      {storeScoped ? null : <Text style={[T.text.caption, { color: C.ink3Text }]}>{c.offers.toLocaleString('el-GR')}</Text>}
                     </Pressable>
                   );
                 })}

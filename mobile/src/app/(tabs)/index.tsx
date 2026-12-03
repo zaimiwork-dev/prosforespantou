@@ -139,7 +139,8 @@ export default function HomeScreen() {
     <View style={{ paddingHorizontal: Space[4] }}>
       {feed.stale ? <StaleBanner updatedAt={feed.updatedAt} onRetry={refresh} /> : null}
       <HomeHeader listCount={listCount} />
-      <HomeHero total={data?.total ?? meta?.total ?? 0} chainCount={meta?.chains.length ?? 0} />
+      {/* «Μόνο τα καταστήματά μου»: their count, not «9 αλυσίδες» (round 2). */}
+      <HomeHero total={data?.total ?? meta?.total ?? 0} chainCount={only ? myChains.length : meta?.chains.length ?? 0} />
       {metaError ? <MetaFallback onRetry={retryMeta} /> : null}
     </View>
   );

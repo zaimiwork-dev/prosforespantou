@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { api, ApiError, type ProductRow } from '@/lib/api';
+import { getSettings } from '@/lib/settings';
 import { ProductRowView } from '@/components/product-row';
 import { Fonts, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
@@ -29,7 +30,8 @@ export default function ProductsScreen() {
     busy.current = true;
     if (offset === 0) setStatus('loading');
     try {
-      const res = await api.products(q.trim(), offset);
+      const st = getSettings();
+      const res = await api.products(q.trim(), offset, undefined, st.onlyMine && st.myChains.length > 0 ? st.myChains : undefined);
       setRows((prev) => {
         const merged = offset === 0 ? res.products : [...prev, ...res.products];
         const seen = new Set<string>();
