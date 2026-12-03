@@ -134,6 +134,11 @@ describe('net size (persona test round 2, 2026-12-02)', () => {
     expect(sameNetSize(kg, 'ΦΑΓΕ Total Στραγγιστό 2% Χωρίς Λακτόζη')).toBe(true);
     expect(sameNetSize('Γάλα 1lt', 'Γάλα 1L')).toBe(true);
   });
+  it('toilet paper in «τεμ.» is priced per roll (round 4)', () => {
+    expect(unitPrice('SOFTEX Classic Cotton Χαρτί Υγείας 3 Φύλλων 8τεμ 624g', 2.77)).toEqual({ per: 'ρολό', value: 0.35 });
+    expect(unitPrice('ZEWA Χαρτί Κουζίνας 2 τεμ.', 2.4)).toEqual({ per: 'ρολό', value: 1.2 });
+  });
+
   it('capsules are pieces and rolls are priced per roll', () => {
     expect(unitPrice('ARIEL Pods Big One Alpine 21 κάψουλες', 9.98)).toEqual({ per: 'τεμ.', value: 0.48 });
     expect(unitPrice('CARE Χαρτί Υγείας 4 Φύλλα 16 Ρολά 1.968kg', 5.52)).toEqual({ per: 'ρολό', value: 0.35 });

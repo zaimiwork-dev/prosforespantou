@@ -350,6 +350,8 @@ const VARIANTS: { name: RegExp; asked: RegExp }[] = [
   // «γαλα» put chocolate milk first; «λαδι 5 λιτρα» sunflower oil (round 4).
   { name: /κακαο|σοκολατουχ/, asked: /κακαο|σοκολ|cocoa|choco/ },
   { name: /ηλιελαιο|σπορελαιο|αραβοσιτελαιο|sunflower/, asked: /ηλιελ|σπορελ|αραβοσ|sunflower|ηλιοτροπ/ },
+  // «γαλα βρεφικο 2» brought baby body milk and creams (round 4).
+  { name: /γαλαs+σωματοσ|bodys*milk|γαλακτωμα|καθαρισμου|κρεμα/, asked: /σωματ|body|γαλακτωμ|καθαρισ|κρεμ/ },
 ];
 function unaskedVariants(query: string, name: string): number {
   const q = normalizeSearchText(query);

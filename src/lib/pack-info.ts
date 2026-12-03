@@ -116,6 +116,12 @@ export function unitPrice(name: string | null | undefined, price: number | null 
     const r = parseInt(rolls[1], 10);
     if (r >= 2 && r <= 200) return { per: 'ρολό', value: round2(price / r) };
   }
+  // Toilet / kitchen paper counted in «τεμ.» («SOFTEX … Χαρτί Υγείας 3 Φύλλων
+  // 8τεμ 624g») is rolls too — it sorted per kilo (persona test round 4).
+  if (/χαρτι\s+(υγει|κουζιν)|χαρτοπετσετα\s+ρολ|ρολο\s+κουζιν/.test(n)) {
+    const pack = parsePack(name);
+    if (pack && pack.via !== 'gift' && pack.units >= 2 && pack.units <= 64) return { per: 'ρολό', value: round2(price / pack.units) };
+  }
 
   // Detergent doses win over volume.
   const doses = n.match(DOSES_RE);

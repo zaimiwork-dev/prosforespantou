@@ -46,14 +46,10 @@ export function ResultBar({
 
   return (
     <View>
-      {facetCount > 1 || any ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipsRow} contentContainerStyle={s.chips}>
-          {any ? (
-            <Pressable onPress={onClear} accessibilityRole="button" accessibilityLabel="Καθαρισμός φίλτρων" hitSlop={4} style={s.clear}>
-              <Text style={s.clearText}>Καθαρισμός</Text>
-            </Pressable>
-          ) : null}
-          {/* Nappy sizes first: «Νο 5» is what a parent is looking for (r3). */}
+      {/* Nappy sizes on their own wrapping row: in the scrolling row «Νο 5» sat
+          off-screen (persona round 4, a father of a size-5 baby). */}
+      {sizes.length > 0 ? (
+        <View style={s.sizes}>
           {sizes.map((f) => (
             <Chip
               key={`s:${f.id}`}
@@ -62,6 +58,15 @@ export function ResultBar({
               onPress={() => onToggleSize(f.id)}
             />
           ))}
+        </View>
+      ) : null}
+      {facetCount > 1 || any ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipsRow} contentContainerStyle={s.chips}>
+          {any ? (
+            <Pressable onPress={onClear} accessibilityRole="button" accessibilityLabel="Καθαρισμός φίλτρων" hitSlop={4} style={s.clear}>
+              <Text style={s.clearText}>Καθαρισμός</Text>
+            </Pressable>
+          ) : null}
           {chains.map((f) => (
             <Chip
               key={`c:${f.id}`}
@@ -119,6 +124,7 @@ export function ResultBar({
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
+    sizes: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2], marginBottom: Space[3] },
     chipsRow: { marginHorizontal: -Space[4], marginBottom: Space[3], flexGrow: 0 },
     chips: { paddingHorizontal: Space[4], gap: Space[2], alignItems: 'center' },
     clear: { minHeight: 44, justifyContent: 'center', paddingRight: Space[2] },

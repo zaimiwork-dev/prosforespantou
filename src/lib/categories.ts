@@ -75,6 +75,12 @@ const RULES: { dept: string; terms: string[] }[] = [
   // ("ενισχυτικό αρώματος ρούχων", "αρωματικό χώρου"), 'σαπουν' ("πράσινο
   // σαπούνι πλυντηρίου"). The big historical leak: the personal-care 'λακ'
   // (hairspray) substring ate every "μαΛΑΚτικό"/"ανταΛΑΚτικό" — 381 rows.
+  // Clothing and Lidl's non-food brands are no supermarket aisle: «Esmara
+  // Παντελόνι τζιν» landed in Ποτά & κάβα via '=τζιν' (gin) — persona round 4.
+  { dept: 'Άλλο', terms: [
+    'παντελον', 'esmara', 'livergy', 'lupilu', 'pepperts', 'crivit', 'parkside', 'silvercrest',
+    'μπλουζα', 'πουκαμισ', 'φουτερ', 'πιτζαμ', 'καλτσ', 'κολαν ', 'φορεμα', 'μπουφαν',
+  ] },
   { dept: 'Είδη Καθαρισμού & Σπιτιού', terms: [
     // 'μαλακτικο' masculine = fabric softener; hair conditioner is feminine
     // ("μαλακτική κρέμα") and stays in Προσωπική Φροντίδα.

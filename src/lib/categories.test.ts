@@ -241,3 +241,10 @@ describe('categorize — native aliases', () => {
     expect(categorize('ΜΕΒΓΑΛ HIGH PROTEIN ΠΟΥΤΙΓΚΑ ΚΑΚΑΟ 200ΓΡ', 'Ενηλίκων')).toBe('Γαλακτοκομικά & Είδη Ψυγείου');
   });
 });
+
+describe('clothing is not gin (persona round 4)', () => {
+  it('jeans are not drinks; gin still is', () => {
+    expect(categorize('Esmara Παντελόνι τζιν')).toBe('Άλλο');
+    expect(categorize("GORDON'S Τζιν 700ml")).toBe('Κάβα');
+  });
+});
