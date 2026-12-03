@@ -236,6 +236,7 @@ export function scoreSearchResult<T extends SearchableDeal>(
   const candidateDept = deal.category || categorize(deal.productName);
   if (intentDept !== 'Άλλο' && candidateDept === intentDept) best += CATEGORY_INTENT_BOOST;
   best -= petPenalty(intentDept, candidateDept);
+  best -= alcoholFreePenalty(query, name);
   best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
   return best;
 }
@@ -243,6 +244,19 @@ export function scoreSearchResult<T extends SearchableDeal>(
 // Rank a candidate list for a query. Returns matches only, best first.
 // bonus: added to a row that matched at all (the app's «your stores» nudge).
 export function rankSearchResults<T extends SearchableDeal>(query: string | string[], deals: T[], bonus?: (deal: T) => number): T[] {
+  return rankSearchScored(query, deals, bonus).map((x) => x.deal);
+}
+
+// A match about as good as the best one is «strong»; the rest were also found
+// (only «με φέτα», a typed word missing, a 0% beer, pet food). The app's price
+// sorts order the strong ones first: sorting by €/λίτρο had put pies above
+// feta, fresh milk above baby milk and 0% beers above beer (persona test r2).
+export const STRONG_GAP = 40;
+export function isStrongMatch(score: number, topScore: number): boolean {
+  return score >= topScore - STRONG_GAP;
+}
+
+export function rankSearchScored<T extends SearchableDeal>(query: string | string[], deals: T[], bonus?: (deal: T) => number): { deal: T; score: number }[] {
   // Several queries (the typed one and its spelling correction): a row scores
   // its best under any of them.
   const scorers = (Array.isArray(query) ? query : [query]).map(makeScorer).filter((x): x is NonNullable<typeof x> => x !== null);
@@ -254,7 +268,7 @@ export function rankSearchResults<T extends SearchableDeal>(query: string | stri
     if (s === 0) continue;
     scored.push({ deal, score: s + (bonus ? bonus(deal) : 0) });
   }
-  return scored.sort((a, b) => b.score - a.score).map((x) => x.deal);
+  return scored.sort((a, b) => b.score - a.score);
 }
 
 // ── Several words, sizes, numbers (lib/search-query, 2026-12-02) ──────────
@@ -286,6 +300,17 @@ function petPenalty(intentDept: string, candidateDept: string | null | undefined
   return candidateDept === PETS && intentDept !== PETS ? PET_PENALTY : 0;
 }
 
+// «μπύρα» sorted by €/λίτρο showed alcohol-free beers on top (persona test r2:
+// «η φθηνότερη μπύρα είναι... χωρίς αλκοόλ. Άκυρο»). They rank below beer
+// unless the search asks for them («μπυρα χωρις αλκοολ», «amstel free», «0%»).
+export const ALCOHOL_FREE_PENALTY = 45;
+const BEER = /μπυρ|μπιρ|beer|bier|radler/;
+const ALCOHOL_FREE = new RegExp(`χωρισ αλκοολ|αλκοολ 0|alcohol[ -]?free|non[ -]?alcoholic|(^|${B})(ανευ|free|zero)(?=${B}|$)|(^|${B})0[.,]0(?![0-9])|(^|${B})0 ?%`);
+const ASKS_ALCOHOL_FREE = new RegExp(`χωρισ|ανευ|free|zero|αλκοολ|(^|${B})0(?![0-9])`);
+function alcoholFreePenalty(query: string, name: string): number {
+  return BEER.test(name) && ALCOHOL_FREE.test(name) && !ASKS_ALCOHOL_FREE.test(normalizeSearchText(query)) ? ALCOHOL_FREE_PENALTY : 0;
+}
+
 export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDept: string): number {
   if (p.words.length === 0) return 0;
   const name = normalizeSearchText(deal.productName);
@@ -305,6 +330,7 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   const candidateDept = deal.category || categorize(deal.productName);
   if (intentDept !== 'Άλλο' && candidateDept === intentDept) score += CATEGORY_INTENT_BOOST;
   score -= petPenalty(intentDept, candidateDept);
+  score -= alcoholFreePenalty(p.raw, name);
   score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
   // Found but weak (a word missing): stays in the list, below the full matches.
   return Math.max(score, 0.5);

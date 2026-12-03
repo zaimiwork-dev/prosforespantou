@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { expandSearch, rankSearchResults } from './search-rank';
+import { expandSearch, isStrongMatch, rankSearchResults, rankSearchScored } from './search-rank';
 
 // Real rows from the live DB — searching "γάλα" used to return the lotion and
 // the soaps before any milk (substring match + expiry ordering).
@@ -111,5 +111,48 @@ describe('rankSearchResults — a word after «με» is an ingredient', () => {
     const ketchup = { productName: 'Κύκνος Κέτσαπ Χωρίς Ζάχαρη Top Down 360γρ.', category: null, hotScore: 30 };
     const sugar = { productName: 'ΩΜΕΓΑ Ζάχαρη Άχνη 400g', category: null, hotScore: 0 };
     expect(rankSearchResults('ζάχαρη', [ketchup, sugar])[0]).toBe(sugar);
+  });
+});
+
+describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-12-03)', () => {
+  const deal = (productName: string, category: string) => ({ productName, category });
+  const strong = (query: string, deals: ReturnType<typeof deal>[]) => {
+    const ranked = rankSearchScored(query, deals);
+    const top = ranked[0]?.score ?? 0;
+    return ranked.filter((r) => isStrongMatch(r.score, top)).map((r) => r.deal.productName);
+  };
+
+  it('«φετα»: feta is strong, pies and dishes «με φέτα» are only also-found', () => {
+    expect(strong('φετα', [
+      deal('ALFA Κοζανίτικη Πίτα Κιχί Πράσο Φέτα 800gr', 'Κατεψυγμένα'),
+      deal('Παλίρροια Μελιτζάνες Ιμάμ Με Φέτα 350γρ.', 'Τυριά & Αλλαντικά'),
+      deal('ΔΩΔΩΝΗ Φέτα ΠΟΠ 400g', 'Τυριά & Αλλαντικά'),
+    ])).toEqual(['ΔΩΔΩΝΗ Φέτα ΠΟΠ 400g']);
+  });
+
+  it('«γαλα 2ης βρεφικης»: fresh milk and shower gel are only also-found', () => {
+    expect(strong('γαλα 2ης βρεφικης', [
+      deal('Τρίκκη Φρέσκο Γάλα Πλήρες 3,5% 1lt', 'Γαλακτοκομικά & Είδη Ψυγείου'),
+      deal('Palmolive Αφρόλουτρο Γάλα & Μέλι 650ml', 'Προσωπική Φροντίδα'),
+      deal('ALMIRON 2 Βρεφικό Γάλα 2ης Βρεφικής Ηλικίας 800g', 'Βρεφικά'),
+    ])).toEqual(['ALMIRON 2 Βρεφικό Γάλα 2ης Βρεφικής Ηλικίας 800g']);
+  });
+
+  it('«μπύρα»: alcohol-free beers come after beer, unless asked for', () => {
+    const beers = [
+      deal('Βεργίνα Μπίρα Χωρίς Αλκοόλ 330ml. 5+1Δώρο', 'Κάβα'),
+      deal('Βεργίνα Alcohol Free Μπίρα Κουτί 330ml', 'Κάβα'),
+      deal('EDELMEISTER μπύρα 0% αλκοόλ 500ml', 'Κάβα'),
+      deal('AMSTEL Free Μπύρα 0.0% 330ml', 'Κάβα'),
+      deal('ΦΙΞ Άνευ Μπίρα 330ml', 'Κάβα'),
+      deal('Βεργίνα Μπίρα Lager 330ml. 5+1Δώρο', 'Κάβα'),
+    ];
+    expect(strong('μπύρα', beers)).toEqual(['Βεργίνα Μπίρα Lager 330ml. 5+1Δώρο']);
+    expect(strong('μπυρα χωρις αλκοολ', beers)).toContain('Βεργίνα Μπίρα Χωρίς Αλκοόλ 330ml. 5+1Δώρο');
+    expect(rankSearchResults('amstel free', beers)[0].productName).toBe('AMSTEL Free Μπύρα 0.0% 330ml');
+  });
+
+  it('«0% λιπαρά» yoghurt is not a beer', () => {
+    expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });
 });

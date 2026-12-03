@@ -51,6 +51,7 @@ export default function SearchScreen() {
   const [text, setText] = useState('');
   const [status, setStatus] = useState<Status>('idle');
   const [results, setResults] = useState<DealCard[]>([]);
+  const [strong, setStrong] = useState<Set<string> | null>(null);
   const [searched, setSearched] = useState('');
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
@@ -144,6 +145,7 @@ export default function SearchScreen() {
         if (c.signal.aborted || current.current !== q) return;
         const found = dedupeCards(res.deals);
         setResults(found);
+        setStrong(typeof res.strong === 'number' ? new Set(res.deals.slice(0, res.strong).map((d) => d.id)) : null);
         setCatalog(null);
         setStatus('done');
         if (found.length === 0) {
@@ -230,7 +232,7 @@ export default function SearchScreen() {
 
   const chainFacetList = useMemo(() => chainFacets(results), [results]);
   const deptFacetList = useMemo(() => departmentFacets(results, 4), [results]);
-  const view = useMemo(() => sortDeals(applyFacets(results, sel), sort), [results, sel, sort]);
+  const view = useMemo(() => sortDeals(applyFacets(results, sel), sort, strong), [results, sel, sort, strong]);
 
   const chainOf = (id: string) => chains.find((c) => c.id === id);
   const categoryLabel = (id: string) => meta?.categories.find((c) => c.id === id)?.label ?? id;

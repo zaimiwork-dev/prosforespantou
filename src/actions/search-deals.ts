@@ -3,7 +3,7 @@
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import * as Sentry from "@sentry/nextjs";
-import { expandSearch, rankSearchResults } from '@/lib/search-rank';
+import { expandSearch, isStrongMatch, rankSearchScored } from '@/lib/search-rank';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
@@ -109,16 +109,23 @@ export async function searchDeals(query: string, supermarket?: string | string[]
       // product) are fetched for the 60 that are returned, not for all 300
       // candidates — that fetch was the larger half of the search time.
       const preferred = new Set(prefer);
-      const topIds = rankSearchResults(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined)
-        .slice(0, 60).map((r) => r.id);
+      const ranked = rankSearchScored(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined)
+        .slice(0, 60);
+      const topIds = ranked.map((r) => r.deal.id);
       if (topIds.length === 0) return [];
+      // About as good as the best match (lib/search-rank isStrongMatch); the
+      // app's price sorts keep these first. The website ignores it.
+      const strong = new Set(ranked.filter((r) => isStrongMatch(r.score, ranked[0].score)).map((r) => r.deal.id));
 
       const full = await prisma.discount.findMany({
         where: withPublicDealVisibility({ id: { in: topIds } }),
         include: { store: true, leaflet: true, product: true },
       });
       const byId = new Map(full.map((row) => [row.id, row]));
-      return topIds.flatMap((id) => byId.get(id) ?? []);
+      return topIds.flatMap((id) => {
+        const row = byId.get(id);
+        return row ? [{ ...row, strongMatch: strong.has(id) }] : [];
+      });
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error searching deals:', error);

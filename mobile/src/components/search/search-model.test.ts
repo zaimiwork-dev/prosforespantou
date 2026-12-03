@@ -68,6 +68,13 @@ describe('sortDeals', () => {
     expect(ids('unit')).toEqual(['b', 'e', 'a', 'c', 'd']);
   });
 
+  it('keeps the full matches first in a price sort (persona test r2: pies above feta)', () => {
+    const strong = new Set(['a', 'c', 'e']);
+    expect(sortDeals(list, 'price', strong).map((d) => d.id)).toEqual(['a', 'c', 'e', 'd', 'b']);
+    expect(sortDeals(list, 'relevance', strong).map((d) => d.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(sortDeals(list, 'price', new Set()).map((d) => d.id)).toEqual(['d', 'b', 'a', 'c', 'e']);
+  });
+
   it('does not change the input array', () => {
     sortDeals(list, 'price');
     expect(list.map((d) => d.id)).toEqual(['a', 'b', 'c', 'd', 'e']);

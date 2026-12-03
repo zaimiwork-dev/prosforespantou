@@ -26,7 +26,10 @@ export async function GET(req: Request) {
     const chains = parsed.data.chain?.split(',');
     const rows = await searchDeals(parsed.data.q, chains && chains.length > 1 ? chains : chains?.[0], parsed.data.prefer?.split(',') ?? []);
     const t1 = performance.now();
-    const body = { query: parsed.data.q, deals: rows.map(toDealCard) };
+    // strong: how many of the first deals are full matches (the rest were also
+    // found — only «με φέτα», a word missing, 0% beer). Additive, 2026-12-03.
+    const strong = rows.findIndex((r) => !r.strongMatch);
+    const body = { query: parsed.data.q, deals: rows.map(toDealCard), strong: strong === -1 ? rows.length : strong };
     return timed(ok(body), { db: t1 - t0, cards: performance.now() - t1 });
   } catch (error) {
     Sentry.captureException(error);

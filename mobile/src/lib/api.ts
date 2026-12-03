@@ -108,7 +108,9 @@ export type DealsQuery = {
 
 export type DealsResponse = { deals: DealCard[]; total: number; nextOffset: number | null };
 
-export type SearchResponse = { query: string; deals: DealCard[] };
+// strong: how many of the first deals are full matches; the rest were also
+// found («με φέτα», a word missing, 0% beer). Absent on an older server.
+export type SearchResponse = { query: string; deals: DealCard[]; strong?: number };
 
 // GET /api/v1/products — the whole catalogue, on offer or not (added 2026-12-02).
 export type ProductsResponse = { query: string; products: ProductRow[]; total: number; nextOffset: number | null };

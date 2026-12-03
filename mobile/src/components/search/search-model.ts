@@ -59,8 +59,12 @@ function perKiloOrLitre(d: DealCard): number | null {
 }
 
 // Stable: equal keys keep the server's order. Returns a new array.
-export function sortDeals(deals: DealCard[], sort: SortKey): DealCard[] {
+// strong: the ids the server called full matches. A price sort orders those
+// first and the also-found after (persona test r2: «φετα» by €/κιλό put pies
+// on top, «μπύρα» by €/λίτρο put 0% beers on top).
+export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string> | null): DealCard[] {
   if (sort === 'relevance') return deals;
+  const tier = (d: DealCard) => (strong && strong.size > 0 && !strong.has(d.id) ? 1 : 0);
   // The saving the card prints (published was-price, else the «κανονικά ~»
   // baseline), biggest first — so the key is negated.
   const saving = (d: DealCard) => {
@@ -69,6 +73,8 @@ export function sortDeals(deals: DealCard[], sort: SortKey): DealCard[] {
   };
   const keyed = deals.map((d, i) => ({ d, i, k: sort === 'price' ? d.price : sort === 'discount' ? saving(d) : perKiloOrLitre(d) }));
   keyed.sort((a, b) => {
+    const t = tier(a.d) - tier(b.d);
+    if (t !== 0) return t;
     if (a.k === null && b.k === null) return a.i - b.i;
     if (a.k === null) return 1;
     if (b.k === null) return -1;
