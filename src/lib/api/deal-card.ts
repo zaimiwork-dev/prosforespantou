@@ -118,7 +118,8 @@ export function toDealCard(row: Row): DealCard {
     ?? (original && price ? Math.round((1 - price / original) * 100) : null);
   // Lidl writes the pack size in the description («650 g»): it is the item's
   // own statement, so it comes before the product record's unitInfo.
-  const sizeText = isSizeText(row.description) ? (row.description as string).trim() : null;
+  const desc = row.description?.trim() ?? '';
+  const sizeText = desc.length <= 24 && isSizeText(desc) ? desc : null;
   const unit = unitPrice(name, price)
     || (sizeText ? unitPrice(`${name} ${sizeText}`, price) : null)
     || (row.product?.unitInfo ? unitPrice(`${name} ${row.product.unitInfo}`, price) : null);
