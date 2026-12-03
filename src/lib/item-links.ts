@@ -7,7 +7,9 @@
 //
 // Links come from the barcode (automatic), the AI check (once per pair of
 // items — src/scripts/link-items.mjs, verify-comparisons.mjs) or the owner
-// (admin «Συγκρίσεις»). Only DIRECT links count: A~B and B~C do not make A~C.
+// (admin «Συγκρίσεις»). Links form GROUPS (2026-12-03, see linkGraph): A~B and
+// B~C make A, B and C one product — with the size check and an explicit
+// «different» on a pair still applied per pair.
 //
 // Pure + strip-safe (imported by the server action and the .mjs scripts).
 
@@ -26,13 +28,38 @@ export type LinkRow = {
 /** item key (chain#code) → the items it is linked to, in both directions. */
 export type LinkGraph = Map<string, ItemRef[]>;
 
+// A group bigger than this is not «one product at nine stores» but links that
+// chained different variants together: such a group falls back to direct links.
+export const MAX_GROUP = 16;
+
+// Same-item GROUPS (owner 2026-12-03: «find why these errors happen and fix the
+// core issue»). Links used to count one step only: Μασούτης = Bazaar and Bazaar
+// = My Market, yet My Market never saw Μασούτης — a Quaker sold at all six
+// stores compared against one. Every item now reaches every other member of its
+// group (connected components of the 'same' links). Guards that stay per pair:
+// the net-size check, and an explicit 'different' verdict on the pair
+// (lib/comparison-count). A group above MAX_GROUP keeps direct links only.
 export function linkGraph(rows: LinkRow[]): LinkGraph {
-  const g: LinkGraph = new Map();
+  const direct: LinkGraph = new Map();
   const add = (from: ItemRef, to: ItemRef) => {
     const k = itemKey(from);
-    const list = g.get(k) ?? [];
+    const list = direct.get(k) ?? [];
     if (!list.some((r) => r.chain === to.chain && r.code === to.code)) list.push(to);
-    g.set(k, list);
+    direct.set(k, list);
+  };
+  const refOf = new Map<string, ItemRef>();
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    let r = k;
+    while (parent.get(r) !== r) r = parent.get(r) as string;
+    let c = k;
+    while (parent.get(c) !== r) { const n = parent.get(c) as string; parent.set(c, r); c = n; }
+    return r;
+  };
+  const node = (ref: ItemRef) => {
+    const k = itemKey(ref);
+    if (!parent.has(k)) { parent.set(k, k); refOf.set(k, ref); }
+    return k;
   };
   for (const r of rows) {
     if (r.verdict !== 'same' || !r.codeA || !r.codeB || r.chainA === r.chainB) continue;
@@ -40,6 +67,21 @@ export function linkGraph(rows: LinkRow[]): LinkGraph {
     const b = { chain: r.chainB, code: r.codeB };
     add(a, b);
     add(b, a);
+    const ra = find(node(a));
+    const rb = find(node(b));
+    if (ra !== rb) parent.set(ra, rb);
+  }
+  const members = new Map<string, ItemRef[]>();
+  for (const k of parent.keys()) {
+    const root = find(k);
+    members.set(root, [...(members.get(root) ?? []), refOf.get(k) as ItemRef]);
+  }
+  const g: LinkGraph = new Map();
+  for (const [k] of parent) {
+    const group = members.get(find(k)) ?? [];
+    g.set(k, group.length > MAX_GROUP
+      ? direct.get(k) ?? []
+      : group.filter((m) => itemKey(m) !== k));
   }
   return g;
 }
@@ -62,16 +104,37 @@ const LINK_SELECT = { chainA: true, codeA: true, chainB: true, codeB: true, verd
 export async function loadLinksFor(prisma: LinkReader, items: { chain: string | null | undefined; code: string | null | undefined }[]): Promise<LinkGraph> {
   const refs = items.filter((i): i is ItemRef => !!i.chain && !!i.code);
   if (refs.length === 0) return new Map();
-  const rows = await prisma.comparisonVerdict.findMany({
-    where: {
-      verdict: 'same',
-      OR: refs.flatMap((r) => [
-        { chainA: r.chain, codeA: r.code },
-        { chainB: r.chain, codeB: r.code },
-      ]),
-    },
-    select: LINK_SELECT,
-  });
+  // The whole group, not one step: walk the links outward (a few queries; a
+  // group is a handful of items) until nothing new turns up.
+  const rows: LinkRow[] = [];
+  const seenRows = new Set<string>();
+  const known = new Set(refs.map(itemKey));
+  let frontier = refs;
+  for (let depth = 0; depth < 4 && frontier.length > 0 && known.size <= MAX_GROUP * Math.max(1, refs.length); depth++) {
+    const got: LinkRow[] = await prisma.comparisonVerdict.findMany({
+      where: {
+        verdict: 'same',
+        OR: frontier.flatMap((r) => [
+          { chainA: r.chain, codeA: r.code },
+          { chainB: r.chain, codeB: r.code },
+        ]),
+      },
+      select: LINK_SELECT,
+    });
+    const next: ItemRef[] = [];
+    for (const r of got) {
+      const key = `${r.chainA}#${r.codeA}|${r.chainB}#${r.codeB}`;
+      if (seenRows.has(key)) continue;
+      seenRows.add(key);
+      rows.push(r);
+      for (const side of [{ chain: r.chainA, code: r.codeA }, { chain: r.chainB, code: r.codeB }]) {
+        if (!side.code) continue;
+        const k = itemKey(side as ItemRef);
+        if (!known.has(k)) { known.add(k); next.push(side as ItemRef); }
+      }
+    }
+    frontier = next;
+  }
   return linkGraph(rows);
 }
 

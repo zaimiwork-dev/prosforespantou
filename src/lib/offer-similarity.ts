@@ -246,7 +246,7 @@ function rawWordTokens(name: string | null | undefined): string[] {
 }
 
 // Does any token carry one of these roots as its stem?
-function hasRoot(tokens: string[], roots: string[]): boolean {
+function hasRoot(tokens: string[], roots: string[], abbrevs: Set<string> = new Set()): boolean {
   for (const tok of tokens) {
     // ignore very short tokens to avoid spurious prefix hits ("με", "ro")
     if (tok.length < 3) continue;
@@ -254,22 +254,36 @@ function hasRoot(tokens: string[], roots: string[]): boolean {
     // inflection: "λεμονι".startsWith("λεμον")). The reverse direction let a
     // generic short word like "χωρίς" match a longer root and over-block.
     if (roots.some((r) => tok.startsWith(r))) return true;
+    // …except a written abbreviation («ΣΟΚ.», «ΓΑΛΑΚΤ.»): Γαλαξίας shortens
+    // almost every name, and «ΤΡΑΓ.ΜΠΟΥΚΙΕΣ ΣΟΚ.ΓΑΛΑΚΤ.» read as a different
+    // flavour from «Σοκολάτα Γάλακτος» — the same barcode was hidden from the
+    // comparison (owner 2026-12-03).
+    if (abbrevs.has(tok) && roots.some((r) => r.startsWith(tok))) return true;
   }
   return false;
 }
 
+// Tokens written as abbreviations: at least 3 letters directly followed by a dot.
+function abbreviations(name: string | null | undefined): Set<string> {
+  const n = (name ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ς/g, 'σ');
+  const out = new Set<string>();
+  for (const m of n.matchAll(/([a-zα-ω]{3,})\./g)) out.add(m[1]);
+  return out;
+}
+
 function markerFamilies(name: string | null | undefined): Set<number> {
   const tokens = rawWordTokens(name);
+  const abbrevs = abbreviations(name);
   const fams = new Set<number>();
   MARKER_FAMILIES.forEach((roots, idx) => {
-    if (hasRoot(tokens, roots)) fams.add(idx);
+    if (hasRoot(tokens, roots, abbrevs)) fams.add(idx);
   });
   // Anchored families occupy their own index range so they can't collide with
   // the plain ones. They contribute only inside their domain — see the note on
   // ANCHORED_FAMILIES for why 'γάλακτος' outside a chocolate name must not count.
   ANCHORED_FAMILIES.forEach((fam, i) => {
-    if (!hasRoot(tokens, fam.anchors)) return;
-    if (hasRoot(tokens, fam.roots)) fams.add(MARKER_FAMILIES.length + i);
+    if (!hasRoot(tokens, fam.anchors, abbrevs)) return;
+    if (hasRoot(tokens, fam.roots, abbrevs)) fams.add(MARKER_FAMILIES.length + i);
   });
   return fams;
 }

@@ -16,9 +16,16 @@ describe('linkGraph', () => {
     expect(linkedItems(g, { chain: 'ab', code: '2' })).toEqual([]);
   });
 
-  it('is not transitive: A~B and B~C do not make A~C', () => {
+  it('links form groups: A~B and B~C make A~C (owner 2026-12-03)', () => {
     const g = linkGraph([row('ab', '1', 'masoutis', '9'), row('masoutis', '9', 'lidl', '7')]);
-    expect(linkedItems(g, { chain: 'ab', code: '1' })).toEqual([{ chain: 'masoutis', code: '9' }]);
+    expect(linkedItems(g, { chain: 'ab', code: '1' })).toEqual(expect.arrayContaining([{ chain: 'masoutis', code: '9' }, { chain: 'lidl', code: '7' }]));
+    expect(linkedItems(g, { chain: 'lidl', code: '7' })).toHaveLength(2);
+  });
+
+  it('an oversized group (chained variants) falls back to direct links', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => row('ab', String(i), 'masoutis', String(i + 1)));
+    const g = linkGraph(rows);
+    expect(linkedItems(g, { chain: 'ab', code: '0' })).toEqual([{ chain: 'masoutis', code: '1' }]);
   });
 
   it('ignores a row inside one chain and an item without a code', () => {
@@ -31,11 +38,13 @@ describe('linkGraph', () => {
 describe('loadLinksFor', () => {
   it('asks only for «same» rows touching the given items, and nothing without codes', async () => {
     const calls: unknown[] = [];
-    const prisma = { comparisonVerdict: { findMany: async (args: unknown) => { calls.push(args); return [row('ab', '1', 'masoutis', '9')]; } } };
+    // First call: ab#1's links; then the group is walked outward from masoutis#9.
+    const prisma = { comparisonVerdict: { findMany: async (args: unknown) => { calls.push(args); return calls.length === 1 ? [row('ab', '1', 'masoutis', '9')] : [row('masoutis', '9', 'lidl', '7')]; } } };
     const g = await loadLinksFor(prisma, [{ chain: 'ab', code: '1' }]);
-    expect(linkedItems(g, { chain: 'ab', code: '1' })).toEqual([{ chain: 'masoutis', code: '9' }]);
+    expect(linkedItems(g, { chain: 'ab', code: '1' })).toEqual(expect.arrayContaining([{ chain: 'masoutis', code: '9' }, { chain: 'lidl', code: '7' }]));
     expect(JSON.stringify(calls[0])).toContain('"verdict":"same"');
+    const before = calls.length;
     await loadLinksFor(prisma, [{ chain: 'ab', code: null }]);
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(before);
   });
 });

@@ -16,7 +16,7 @@ import { sameNetSize } from './pack-info.ts';
 import { filterComparable } from './offer-similarity.ts';
 import { pickShelfRows, type ShelfSnapshotInput } from './shelf-comparison.ts';
 import type { FreshChains } from './feed-freshness.ts';
-import { filterByVerdict, type VerdictLookup } from './comparison-verdict.ts';
+import { filterByVerdict, pairKeyOf, type VerdictLookup } from './comparison-verdict.ts';
 
 export type ComparisonCandidate = {
   // Offer id — only used to drop an offer that is both in the cluster and linked.
@@ -96,13 +96,25 @@ export function comparisonRivals({
   const sizedRows = pool.filter((d) =>
     d.supermarket !== source.supermarket && sameSize(source.productName, d.productName));
   const sideOf = (d: ComparisonCandidate) => ({ chain: d.supermarket, code: d.chainItemcode, name: d.productName });
-  const vetted = filterByVerdict(sideOf(source), sizedRows, sideOf, verdictOf);
-  const comparable = filterComparable(
+  // Items in the source's same-item GROUP (lib/item-links: barcode, name-exact,
+  // AI or owner links) are proven the same product: they skip the name guard
+  // and the per-pair verdict requirement — only an explicit «different» on the
+  // pair hides one. The guards stay for rows that only share a product record
+  // (mappings can be wrong). Before (2026-12-03) a Quaker known at six stores
+  // showed one: Γαλαξίας's abbreviated name failed the guard, Μασούτης was two
+  // links away.
+  const linkedKeys = new Set(linkedOffers.filter((d) => d.supermarket && d.chainItemcode).map((d) => `${d.supermarket}#${d.chainItemcode}`));
+  const isLinked = (d: ComparisonCandidate) => Boolean(d.supermarket && d.chainItemcode && linkedKeys.has(`${d.supermarket}#${d.chainItemcode}`));
+  const trusted = sizedRows.filter((d) => isLinked(d) && verdictOf(pairKeyOf(sideOf(source), sideOf(d))) !== 'different');
+  const vetted = filterByVerdict(sideOf(source), sizedRows.filter((d) => !isLinked(d)), sideOf, verdictOf);
+  const guarded = filterComparable(
     source.productName,
     vetted,
     (d) => d.productName,
     (d) => d.supermarket
-  ).slice(0, 8);
+  );
+  // One row per store (its cheapest), at most eight.
+  const comparable = cheapestPerChain([...trusted, ...guarded]).slice(0, 8);
   for (const d of comparable) {
     if (d.supermarket && d.supermarket !== source.supermarket) {
       rows.push({ supermarket: d.supermarket, price: d.discountedPrice ?? null, rowType: 'offer', ...(d.id ? { offerId: d.id } : {}) });
@@ -126,6 +138,17 @@ export function comparisonRivals({
   }
 
   return rows;
+}
+
+// One candidate per store: the cheapest (ties keep the first).
+export function cheapestPerChain<T extends { supermarket: string | null; discountedPrice?: number | null }>(rows: T[]): T[] {
+  const best = new Map<string, T>();
+  for (const d of rows) {
+    const k = d.supermarket ?? '';
+    const cur = best.get(k);
+    if (!cur || (d.discountedPrice ?? Infinity) < (cur.discountedPrice ?? Infinity)) best.set(k, d);
+  }
+  return [...best.values()].sort((a, b) => (a.discountedPrice ?? Infinity) - (b.discountedPrice ?? Infinity));
 }
 
 export function comparisonChainCount(args: ComparisonArgs): number {

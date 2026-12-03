@@ -6,6 +6,7 @@ import { sameSize } from '@/lib/packaging';
 import { sameNetSize } from '@/lib/pack-info';
 import { itemKey } from '@/lib/comparison-verdict';
 import { filterComparable } from '@/lib/offer-similarity';
+import { cheapestPerChain } from '@/lib/comparison-count';
 import { filterByVerdict, loadVerdictLookup, pairKeyOf } from '@/lib/comparison-verdict';
 import { linkedItems, loadLinksFor } from '@/lib/item-links';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
@@ -98,17 +99,26 @@ export async function getPriceComparison(discountId: string) {
         const sourceSide = { chain: source.supermarket, code: source.chainItemcode, name: source.productName };
         const sideOf = (d: (typeof sizedRows)[number]) => ({ chain: d.supermarket, code: d.chainItemcode, name: d.productName });
         const verdictOf = await loadVerdictLookup(prisma, sizedRows.map((d) => pairKeyOf(sourceSide, sideOf(d))));
-        const vetted = filterByVerdict(sourceSide, sizedRows, sideOf, verdictOf);
+        // Items in the same-item GROUP (lib/item-links) are proven the same
+        // product: no name guard, no per-pair verdict requirement — only an
+        // explicit «different» on the pair hides one (lockstep with
+        // comparisonRivals; owner 2026-12-03: a Quaker at six stores showed one).
+        const linkedKeys = new Set(linked.map((l) => `${l.chain}#${l.code}`));
+        const isLinked = (d: (typeof sizedRows)[number]) => Boolean(d.supermarket && d.chainItemcode && linkedKeys.has(`${d.supermarket}#${d.chainItemcode}`));
+        const trusted = sizedRows.filter((d) => isLinked(d) && verdictOf(pairKeyOf(sourceSide, sideOf(d))) !== 'different');
+        const vetted = filterByVerdict(sourceSide, sizedRows.filter((d) => !isLinked(d)), sideOf, verdictOf);
 
         // Mis-mapped productIds (several chain SKUs on one canonical product)
         // would otherwise render DIFFERENT products as "the same item elsewhere"
         // — see lib/offer-similarity. Guard on actual name similarity.
-        const comparable = filterComparable(
+        const guarded = filterComparable(
           source.productName,
           vetted,
           (d) => d.productName,
           (d) => d.supermarket
-        ).slice(0, 8);
+        );
+        // One row per store (its cheapest), at most eight.
+        const comparable = cheapestPerChain([...trusted, ...guarded]).slice(0, 8);
 
         const offerRows = comparable.map((d) => ({
           ...d,

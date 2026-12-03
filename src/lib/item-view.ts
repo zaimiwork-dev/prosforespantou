@@ -50,7 +50,20 @@ export async function loadItemView(prisma: Reader, chain: string, code: string):
       brand: mapping.product.brand ?? null,
       unitInfo: mapping.product.unitInfo ?? null,
     },
-    prices: (now?.points ?? []).slice().sort((a, b) => a.price - b.price),
+    // One row per store: its live offer when it has one, else its regular
+    // price. The store's own offer AND own regular price read as «My Market
+    // twice» (owner 2026-12-03).
+    prices: onePerStore(now?.points ?? []),
     timeline,
   };
+}
+
+// Cheapest first, one point per store, an offer preferred over a regular price.
+export function onePerStore(points: PricePoint[]): PricePoint[] {
+  const best = new Map<string, PricePoint>();
+  for (const p of points) {
+    const cur = best.get(p.chain);
+    if (!cur || (p.kind === 'offer' && cur.kind !== 'offer') || (p.kind === cur.kind && p.price < cur.price)) best.set(p.chain, p);
+  }
+  return [...best.values()].sort((a, b) => a.price - b.price);
 }

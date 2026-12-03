@@ -138,11 +138,12 @@ export default function Onboarding() {
         ) : (
           <>
             <View style={styles.choices}>
-              <Pressable style={styles.choice} onPress={() => choose('accepted')} accessibilityRole="button">
-                <Text style={styles.choiceText}>Ναι</Text>
-              </Pressable>
+              {/* «Ναι» on the right, where the forward action sits (owner 2026-12-03). */}
               <Pressable style={styles.choice} onPress={() => choose('rejected')} accessibilityRole="button">
                 <Text style={styles.choiceText}>Όχι</Text>
+              </Pressable>
+              <Pressable style={styles.choice} onPress={() => choose('accepted')} accessibilityRole="button">
+                <Text style={styles.choiceText}>Ναι</Text>
               </Pressable>
             </View>
             <Pressable style={styles.linkBtn} onPress={() => setStep(1)} accessibilityRole="button">

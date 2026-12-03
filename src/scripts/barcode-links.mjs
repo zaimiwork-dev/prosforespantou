@@ -12,11 +12,12 @@
 //    comparison_verdicts row, verdict 'same', model 'barcode' (final; read by
 //    every comparison through lib/item-links + lib/comparison-verdict, so it
 //    adds comparisons with no AI call). An existing «unsure» AI verdict yields
-//    to the barcode; an AI «different» or an owner decision is never
-//    overwritten — those are printed as conflicts to look at.
+//    to the barcode, and so does an AI «different» (2026-12-03) unless the two
+//    names state different net sizes; an owner decision is never overwritten.
 //
 // dotenv first (ESM hoist trap).
 import dotenv from 'dotenv';
+import fs from 'node:fs';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config();
@@ -29,6 +30,7 @@ async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const { attachByName, barcodePairs } = await import('../lib/barcode-links.ts');
   const { pairKeyOf } = await import('../lib/comparison-verdict.ts');
+  const { sameSize } = await import('../lib/packaging.ts');
 
   const listings = await prisma.$queryRawUnsafe(
     `SELECT id::text, source, chain, name, barcode, chain_itemcode AS "chainItemcode" FROM item_barcodes`);
@@ -92,11 +94,16 @@ async function run() {
     const e = existing.get(key);
     if (!e) create.push(row);
     else if (e.model === 'barcode') already++;
-    else if (e.model !== 'owner' && e.verdict === 'unsure') upgrade.push(row);
+    // Barcode proof beats an AI guess, «unsure» AND «different» (owner
+    // 2026-12-03: gpt-oss called same-barcode pairs «different» — Kellogg's
+    // Extra 450g, Illy Iper 18 — and they stayed hidden). Never an owner
+    // decision, and never two names stating different net sizes (a multipack
+    // can carry its unit's barcode).
+    else if (e.model !== 'owner' && e.verdict !== 'same' && sameSize(p.a.name, p.b.name)) upgrade.push({ ...row, was: e.verdict });
     else if (e.verdict === 'same') already++;
     else conflicts.push({ ...row, was: `${e.verdict} (${e.model})` });
   }
-  console.log(`   links: ${create.length} new, ${upgrade.length} «unsure» → same, ${already} already same, ${conflicts.length} conflicts (AI «different» or owner — left alone)`);
+  console.log(`   links: ${create.length} new, ${upgrade.length} AI «unsure»/«different» → same, ${already} already same, ${conflicts.length} conflicts (owner, or different net sizes — left alone)`);
   for (const c of conflicts.slice(0, 15)) console.log(`     ≠ ${c.was}: ${c.chainA} «${c.nameA}» | ${c.chainB} «${c.nameB}» (${c.reason})`);
   if (DRY_RUN) {
     for (const r of create.slice(0, 15)) console.log(`     + ${r.chainA} «${r.nameA}» = ${r.chainB} «${r.nameB}» (${r.reason})`);
@@ -105,9 +112,71 @@ async function run() {
       await prisma.comparisonVerdict.createMany({ data: create.slice(i, i + 500), skipDuplicates: true });
     }
     for (const r of upgrade) {
-      await prisma.comparisonVerdict.update({ where: { pairKey: r.pairKey }, data: { verdict: 'same', reason: `${r.reason} · was unsure`, model: 'barcode' } });
+      await prisma.comparisonVerdict.update({ where: { pairKey: r.pairKey }, data: { verdict: 'same', reason: `${r.reason} · was ${r.was}`, model: 'barcode' } });
     }
   }
+  // 3. PRODUCT RECORD (2026-12-03): a store item filed under a product whose
+  //    barcode another store's item carries is linked to that item when its
+  //    own name agrees with it (same pieces + net size, no flavour/quantity/
+  //    number conflict, similar names). My Market's «Quaker Τραγανές Μπουκιές
+  //    Σοκολάτα Γάλακτος 450gr» sat on the barcode product of Bazaar's and
+  //    Γαλαξίας's but had no link, so it compared with one store while the
+  //    product is sold at six. Model 'product-barcode' (not final: weaker than
+  //    the item's own barcode). New pairs, and AI «unsure» ones; never an AI
+  //    «different» or an owner decision.
+  const { variantConflict, quantityConflict, numberConflict, nameSimilarity, COMPARISON_SIMILARITY_FLOOR } = await import('../lib/offer-similarity.ts');
+  // Auto-link only at high name agreement: similarity cannot tell «Flex 3» from
+  // «Flex 3 Sensitive» or «Normal» from «Anatomic» (0.5–0.7, as low as true
+  // pairs like «C.POPS» / «Coco Pops»). Lower agreement → a candidate for the
+  // AI judge (PRODUCT_CANDIDATES file), never an automatic link.
+  const AUTO = 0.8;
+  const basicAgree = (a, b) => sameSize(a, b) && !variantConflict(a, b) && !quantityConflict(a, b) && !numberConflict(a, b)
+    && nameSimilarity(a, b) >= COMPARISON_SIMILARITY_FLOOR;
+  const agree = (a, b) => basicAgree(a, b) && nameSimilarity(a, b) >= AUTO;
+  const productCandidates = [];
+  const anchorsByBarcode = new Map();
+  for (const t of tagged) anchorsByBarcode.set(t.barcode, [...(anchorsByBarcode.get(t.barcode) ?? []), t.item]);
+  const withOwnBarcode = new Set(tagged.map((t) => `${t.item.chain}#${t.item.code}`));
+  const productLinks = [];
+  const productUpgrades = [];
+  const seenProductPairs = new Set();
+  for (const m of live) {
+    if (!m.productBarcode || withOwnBarcode.has(`${m.chain}#${m.code}`)) continue;
+    const name = storeName(m) || m.productName;
+    for (const anchor of anchorsByBarcode.get(m.productBarcode) ?? []) {
+      if (anchor.chain === m.chain) continue;
+      if (!agree(name, anchor.name)) {
+        if (basicAgree(name, anchor.name)) productCandidates.push({ a: { chain: m.chain, code: m.code, name }, b: anchor, barcode: m.productBarcode });
+        continue;
+      }
+      const key = pairKeyOf({ chain: m.chain, code: m.code, name }, { chain: anchor.chain, code: anchor.code, name: anchor.name });
+      if (seenProductPairs.has(key)) continue;
+      seenProductPairs.add(key);
+      const row = {
+        pairKey: key, chainA: m.chain, codeA: m.code, nameA: name, chainB: anchor.chain, codeB: anchor.code, nameB: anchor.name,
+        verdict: 'same', reason: `same product record as barcode ${m.productBarcode}`, model: 'product-barcode',
+      };
+      const e = existing.get(key);
+      if (!e) productLinks.push(row);
+      else if (e.verdict === 'unsure' && e.model !== 'owner') productUpgrades.push(row);
+    }
+  }
+  console.log(`   product-record links: ${productLinks.length} new, ${productUpgrades.length} AI «unsure» → same; ${productCandidates.length} lower-agreement pairs for the AI judge`);
+  if (process.env.PRODUCT_CANDIDATES) {
+    fs.writeFileSync(process.env.PRODUCT_CANDIDATES, productCandidates.map((c) => JSON.stringify(c)).join('\n'));
+    console.log(`   candidates written to ${process.env.PRODUCT_CANDIDATES}`);
+  }
+  if (DRY_RUN) {
+    for (const r of productLinks.slice(0, 12)) console.log(`     ~ ${r.chainA} «${r.nameA}» = ${r.chainB} «${r.nameB}»`);
+  } else {
+    for (let i = 0; i < productLinks.length; i += 500) {
+      await prisma.comparisonVerdict.createMany({ data: productLinks.slice(i, i + 500), skipDuplicates: true });
+    }
+    for (const r of productUpgrades) {
+      await prisma.comparisonVerdict.update({ where: { pairKey: r.pairKey }, data: { verdict: 'same', reason: `${r.reason} · was unsure`, model: 'product-barcode' } });
+    }
+  }
+
   console.log(`🏁 barcode links done${DRY_RUN ? ' (DRY_RUN — nothing written)' : ''}`);
   await prisma.$disconnect();
 }
