@@ -57,7 +57,7 @@ export default function DealsScreen() {
   const styles = useMemo(() => makeStyles(T), [T]);
   const { width } = useWindowDimensions();
   const { chains } = useChainList();
-  const { myChains } = useSettings();
+  const { myChains, onlyMine } = useSettings();
   const categories = useMeta().meta?.categories ?? NO_CATEGORIES;
   const listRef = useRef<FlatList<DealCard>>(null);
   const params = useLocalSearchParams<{ chain?: string; category?: string; sort?: string }>();
@@ -97,6 +97,15 @@ export default function DealsScreen() {
 
   // A new ?chain / ?category / ?sort from the home screen replaces the filters
   // (state adjusted during render, the supported alternative to an effect).
+  // Settings «Όλα / Μόνο τα καταστήματά μου» changed: follow it (round 4 —
+  // the tab stayed on «4 καταστήματα» after switching to «Όλα»).
+  const scopeKey = `${onlyMine ? 1 : 0}|${mineKey}`;
+  const [seenScope, setSeenScope] = useState(scopeKey);
+  if (seenScope !== scopeKey) {
+    setSeenScope(scopeKey);
+    setFilters((f) => ({ ...f, mine: onlyMine && myChains.length > 0 }));
+  }
+
   const paramKey = `${pChain ?? ''}|${pCategory ?? ''}|${pSort ?? ''}`;
   const [seenParams, setSeenParams] = useState(paramKey);
   if (seenParams !== paramKey) {
