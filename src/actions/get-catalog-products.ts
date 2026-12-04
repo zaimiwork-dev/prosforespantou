@@ -4,7 +4,7 @@ import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
-import { expandSearch, makeScorer, normalizeSearchText } from '@/lib/search-rank';
+import { expandSearch, makeScorer, normalizeSearchText, lacksAskedFreeFrom } from '@/lib/search-rank';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
@@ -313,7 +313,9 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         });
         const scorers = queries.map((q) => makeScorer(q)).filter((f): f is NonNullable<typeof f> => f !== null);
         if (scorers.length === 0) return { products: [], total: 0 };
-        const scoreOf = (d: Parameters<(typeof scorers)[number]>[0]) => Math.max(...scorers.map((f) => f(d)));
+        // The free-from rule always from the query as typed (lib/search-rank).
+        const scoreOf = (d: Parameters<(typeof scorers)[number]>[0]) =>
+          (lacksAskedFreeFrom(queries[0], normalizeSearchText(d.productName)) ? 0 : Math.max(...scorers.map((f) => f(d))));
         const scored = rows
           .map((p: any) => {
             const offer = p.discounts[0] ?? null;

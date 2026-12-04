@@ -295,7 +295,9 @@ export function rankSearchScored<T extends SearchableDeal>(query: string | strin
   const scorers = queries.map((q) => makeScorer(q)).filter((x): x is NonNullable<typeof x> => x !== null);
   const plainScorers = queries.map((q) => makeScorer(q, true)).filter((x): x is NonNullable<typeof x> => x !== null);
   if (scorers.length === 0) return [];
-  const score = (deal: SearchableDeal) => Math.max(...scorers.map((f) => f(deal)));
+  const typed = queries[0] ?? '';
+  const score = (deal: SearchableDeal) =>
+    (lacksAskedFreeFrom(typed, normalizeSearchText(deal.productName)) ? 0 : Math.max(...scorers.map((f) => f(deal))));
   const scored: { deal: T; score: number; plain: number }[] = [];
   for (const deal of deals) {
     const s = score(deal);
@@ -369,7 +371,9 @@ const VARIANTS: { name: RegExp; asked: RegExp }[] = [
 // When the search asks for lactose- or gluten-free, a name that does not say
 // so is not a result at all.
 const FREE_FROM = [VARIANTS[0], VARIANTS[1]];
-function lacksAskedFreeFrom(query: string, name: string): boolean {
+// Exported: callers that also rank a spelling-corrected query apply it with the
+// query AS TYPED — a correction must never drop «gluten» and let regular pasta in.
+export function lacksAskedFreeFrom(query: string, name: string): boolean {
   const q = normalizeSearchText(query);
   return FREE_FROM.some((v) => v.asked.test(q) && !v.name.test(name));
 }
