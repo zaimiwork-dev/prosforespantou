@@ -86,7 +86,12 @@ function perKiloOrLitre(d: DealCard): number | null {
 // on top, «μπύρα» by €/λίτρο put 0% beers on top).
 export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string> | null): DealCard[] {
   if (sort === 'relevance') return deals;
-  const tier = (d: DealCard) => (strong && strong.size > 0 && !strong.has(d.id) ? 1 : 0);
+  // Pet food goes last in a price sort unless the results are mostly pet food:
+  // «μοσχαρι» by €/κιλό put dog and cat food first (persona round 4).
+  const pets = deals.filter((d) => d.category === 'Είδη Κατοικιδίων').length;
+  const petLast = pets > 0 && pets < deals.length / 2;
+  const tier = (d: DealCard) =>
+    (strong && strong.size > 0 && !strong.has(d.id) ? 1 : 0) + (petLast && d.category === 'Είδη Κατοικιδίων' ? 2 : 0);
   // The saving the card prints (published was-price, else the «κανονικά ~»
   // baseline), biggest first — so the key is negated.
   const saving = (d: DealCard) => {

@@ -240,6 +240,7 @@ export function scoreSearchResult<T extends SearchableDeal>(
   if (terms.length === 0) return 0;
 
   const name = normalizeSearchText(deal.productName);
+  if (lacksAskedFreeFrom(query, name)) return 0;
   const rest = `${normalizeSearchText(deal.description)} ${normalizeSearchText(deal.category)}`;
   let best = 0;
   for (const term of terms) {
@@ -253,7 +254,11 @@ export function scoreSearchResult<T extends SearchableDeal>(
   best -= alcoholFreePenalty(query, name);
   if (!plain) best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
   if (!plain) best += positionBonus(terms, name);
-  if (!plain) best -= unaskedVariants(query, name);
+  // In the plain score an unasked variant is not the thing at all: «ΦΑΓΕ Total
+  // 2% 1kg» at stores with only the lactose-free tub on offer should say «not
+  // on offer» and show the regular one's shelf price (persona round 4).
+  if (plain && unaskedVariants(query, name) > 0) best = Math.min(best, STRONG_PLAIN_MIN - 11);
+  else if (!plain) best -= unaskedVariants(query, name);
   return best;
 }
 
@@ -351,8 +356,20 @@ const VARIANTS: { name: RegExp; asked: RegExp }[] = [
   { name: /κακαο|σοκολατουχ/, asked: /κακαο|σοκολ|cocoa|choco/ },
   { name: /ηλιελαιο|σπορελαιο|αραβοσιτελαιο|sunflower/, asked: /ηλιελ|σπορελ|αραβοσ|sunflower|ηλιοτροπ/ },
   // «γαλα βρεφικο 2» brought baby body milk and creams (round 4).
-  { name: /γαλαs+σωματοσ|bodys*milk|γαλακτωμα|καθαρισμου|κρεμα/, asked: /σωματ|body|γαλακτωμ|καθαρισ|κρεμ/ },
+  { name: /γαλα\s+σωματοσ|body\s*milk|γαλακτωμα|καθαρισμου|κρεμα/, asked: /σωματ|body|γαλακτωμ|καθαρισ|κρεμ/ },
+  // «αυγα» put an egg-white chocolate product before eggs (round 4).
+  { name: /ασπραδι|egg\s*white/, asked: /ασπραδ|white/ },
 ];
+// Free-from searches are a safety question (persona round 4, a coeliac
+// dietitian): «Barilla χωρίς γλουτένη» also listed regular Barilla penne.
+// When the search asks for lactose- or gluten-free, a name that does not say
+// so is not a result at all.
+const FREE_FROM = [VARIANTS[0], VARIANTS[1]];
+function lacksAskedFreeFrom(query: string, name: string): boolean {
+  const q = normalizeSearchText(query);
+  return FREE_FROM.some((v) => v.asked.test(q) && !v.name.test(name));
+}
+
 function unaskedVariants(query: string, name: string): number {
   const q = normalizeSearchText(query);
   let n = 0;
@@ -363,6 +380,7 @@ function unaskedVariants(query: string, name: string): number {
 export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDept: string, plain = false): number {
   if (p.words.length === 0) return 0;
   const name = normalizeSearchText(deal.productName);
+  if (lacksAskedFreeFrom(p.raw, name)) return 0;
   const rest = `${normalizeSearchText(deal.description)} ${normalizeSearchText(deal.category)}`;
   let sum = 0;
   let missing = 0;
@@ -382,7 +400,8 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   score -= alcoholFreePenalty(p.raw, name);
   if (!plain) score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
   if (!plain) score += positionBonus(p.words[0]?.variants ?? [], name);
-  if (!plain) score -= unaskedVariants(p.raw, name);
+  if (plain && unaskedVariants(p.raw, name) > 0) score = Math.min(score, STRONG_PLAIN_MIN - 11);
+  else if (!plain) score -= unaskedVariants(p.raw, name);
   // Found but weak (a word missing): stays in the list, below the full matches.
   return Math.max(score, 0.5);
 }

@@ -182,6 +182,19 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(oil[0].productName).toBe('ΜΙΝΕΡΒΑ Ελαιόλαδο Εξαιρετικό Παρθένο 5lt');
   });
 
+  it('an unasked variant is never a full match (ΦΑΓΕ lactose-free only on offer, round 4)', () => {
+    expect(strong('ΦΑΓΕ Total 2% 1kg', [deal('ΦΑΓΕ Total Γιαούρτι Στραγγιστό 2% Χωρίς λακτόζη 1kg', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toEqual([]);
+    expect(strong('ΦΑΓΕ Total 2% χωρις λακτοζη', [deal('ΦΑΓΕ Total Γιαούρτι Στραγγιστό 2% Χωρίς λακτόζη 1kg', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(1);
+  });
+
+  it('a free-from search lists only free-from products (coeliac safety, round 4)', () => {
+    const r = rankSearchResults('Barilla χωρίς γλουτένη', [
+      { productName: 'BARILLA Πένες Τρικολόρε 500g', category: 'Είδη Παντοπωλείου' },
+      { productName: 'BARILLA Σπαγγέτι Χωρίς Γλουτένη 400g', category: 'Είδη Παντοπωλείου' },
+    ]).map((d) => d.productName);
+    expect(r).toEqual(['BARILLA Σπαγγέτι Χωρίς Γλουτένη 400g']);
+  });
+
   it('«0% λιπαρά» yoghurt is not a beer', () => {
     expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });

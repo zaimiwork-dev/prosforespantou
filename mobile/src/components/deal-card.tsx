@@ -148,7 +148,8 @@ export function DealCardView({
               covered the product, and a pill beside the badge had to be cut. */}
           <View style={styles.chainRow}>
             <View style={[styles.chainDot, { backgroundColor: chain?.color ?? C.ink3 }]} />
-            <Text style={[styles.chainText, { color: readableOn(chain?.color, C.surface, C.ink2) }]} numberOfLines={1}>
+            {/* Two lines: large text cut it to «ΑΒ Βασιλόπο…» (round 4). */}
+            <Text style={[styles.chainText, { color: readableOn(chain?.color, C.surface, C.ink2) }]} numberOfLines={2}>
               {chainName}
             </Text>
           </View>
