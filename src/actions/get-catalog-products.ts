@@ -314,8 +314,13 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         const scorers = queries.map((q) => makeScorer(q)).filter((f): f is NonNullable<typeof f> => f !== null);
         if (scorers.length === 0) return { products: [], total: 0 };
         // The free-from rule always from the query as typed (lib/search-rank).
-        const scoreOf = (d: Parameters<(typeof scorers)[number]>[0]) =>
-          (lacksAskedFreeFrom(queries[0], normalizeSearchText(d.productName)) ? 0 : Math.max(...scorers.map((f) => f(d))));
+        // Checked against the name the row SHOWS too (the offer's, lib/api/
+        // product-row): Σκλαβενίτης' regular «Πένες Τρικολόρε» sat on the
+        // «Πέννε … Χωρίς Γλουτένη» product record and showed for «gluten free».
+        const scoreOf = (d: Parameters<(typeof scorers)[number]>[0], shown: string) =>
+          (lacksAskedFreeFrom(queries[0], normalizeSearchText(d.productName)) || lacksAskedFreeFrom(queries[0], normalizeSearchText(shown))
+            ? 0
+            : Math.max(...scorers.map((f) => f(d))));
         const scored = rows
           .map((p: any) => {
             const offer = p.discounts[0] ?? null;
@@ -324,7 +329,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
               description: [p.brand, p.unitInfo, offer?.description].filter(Boolean).join(' '),
               category: offer?.category ?? null,
               hotScore: offer?.hotScore ?? 0,
-            });
+            }, offer?.productName || p.name);
             return { p, score };
           })
           .filter((x) => x.score > 0)
