@@ -8,7 +8,8 @@ import { router } from 'expo-router';
 import { formatShortDate } from '@shared/expiry-label';
 import type { ProductRow } from '@/lib/api';
 import { useChains } from '@/lib/chains';
-import { formatPrice } from '@/lib/format';
+import { formatPrice, formatUnitPrice } from '@/lib/format';
+import { unitPrice } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 export const itemHref = (chain: string, code: string) => ({ pathname: '/item/[chain]/[code]' as const, params: { chain, code } });
@@ -21,6 +22,8 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
   const price = p.price;
   const chain = price ? chains.find((c) => c.id === price.chain) : undefined;
   const meta = [p.brand, p.unitInfo].filter(Boolean).join(' · ');
+  // €/κιλό · €/λίτρο like the offer cards (round 4: «no €/λίτρο on olive oil rows»).
+  const unit = price ? unitPrice(p.unitInfo ? `${p.name} ${p.unitInfo}` : p.name, price.value) : null;
   const when = price?.kind === 'shelf' && price.recordedAt ? ` · τιμή της ${formatShortDate(price.recordedAt)}` : '';
   const label = [
     p.name,
@@ -51,6 +54,7 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
             <Text style={styles.chain} numberOfLines={1}>{chain?.name ?? price.chain}</Text>
           </View>
         ) : null}
+        {unit ? <Text style={styles.note}>{formatUnitPrice(unit)}</Text> : null}
         {price?.kind === 'offer' ? (
           <Text style={styles.offer}>
             Σε προσφορά{price.originalPrice ? ` · αντί ${formatPrice(price.originalPrice)}` : ''}

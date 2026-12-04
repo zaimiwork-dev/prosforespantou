@@ -4,10 +4,12 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 import { Fonts, useColors } from '@/constants/theme';
 import { useShoppingList } from '@/lib/shopping-list';
+import { useSettings } from '@/lib/settings';
 
 export default function AppTabs() {
   const C = useColors();
   const count = useShoppingList().items.length;
+  const large = useSettings().textSize === 'large';
   return (
     <NativeTabs
       backgroundColor={C.surface}
@@ -22,7 +24,8 @@ export default function AppTabs() {
       backBehavior="history"
       badgeBackgroundColor={C.accent}
       badgeTextColor="#fff"
-      labelStyle={{ color: C.ink2, fontFamily: Fonts.sans600, fontSize: 13 }}>
+      // Tab labels follow «Μεγάλα γράμματα» (round 4: they stayed at 13).
+      labelStyle={{ color: C.ink2, fontFamily: Fonts.sans600, fontSize: large ? 15 : 13 }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Αρχική</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} md="home" />

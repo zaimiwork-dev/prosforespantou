@@ -109,6 +109,10 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   const offers = useMemo(() => items.filter((i) => !isNote(i)), [items]);
   const notes = useMemo(() => items.filter(isNote), [items]);
   const { groups, total } = useMemo(() => groupByChain(offers), [offers]);
+  // What is left to buy once some lines are ticked (round 4: a ticked item
+  // still counted in the total and nothing said how much was left).
+  const left = useMemo(() => groupByChain(offers.filter((i) => !i.checked)).total, [offers]);
+  const anyChecked = offers.some((i) => i.checked);
   const allPrices = useListPrices(offers);
   // «Μόνο τα καταστήματά μου»: hints and the store card compare only those
   // stores (round 2 — a tester saw «Πιο φθηνά στο …» for stores she never visits).
@@ -229,6 +233,9 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             <Text style={styles.totalLabel}>Συνολικό κόστος</Text>
             <Text style={styles.totalValue}>{formatPrice(total)}</Text>
           </View>
+        ) : null}
+        {anyChecked && left < total - 0.004 ? (
+          <Text style={styles.totalNote}>Απομένουν {formatPrice(left)} · έχεις πάρει {formatPrice(total - left)}</Text>
         ) : null}
         {offers.length > 0 && notes.length > 0 ? (
           // Say what the total leaves out (persona test r3: «14,83 €» without

@@ -59,6 +59,10 @@ const SYNONYMS = [
   ['μαγιονεζα', 'mayo'], // 50 / 11
   ['σοκολατα', 'chocolate'], // 508 / 38
   ['τοστ', 'toast'], // 88 / 5
+  // «Barilla gluten free» found nothing: names say «Χωρίς Γλουτένη» (round 4).
+  ['γλουτενη', 'gluten'],
+  ['λακτοζη', 'lactose'],
+  ['χωρισ', 'free'],
 ];
 
 // One-way: the shopper's everyday word → how product names say it. Not the

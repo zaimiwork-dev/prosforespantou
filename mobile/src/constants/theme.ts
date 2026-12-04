@@ -185,7 +185,8 @@ export type TypeScale = Record<keyof typeof Type, number> & {
   dark: boolean;
 };
 
-const LARGE = 1.2;
+// 1.3 (was 1.2): a 67-year-old tester found «large» only modestly bigger (round 4).
+const LARGE = 1.3;
 
 function build(k: number, dark: boolean): TypeScale {
   const legacy = Object.fromEntries(Object.entries(Type).map(([n, v]) => [n, Math.round(v * k)]));

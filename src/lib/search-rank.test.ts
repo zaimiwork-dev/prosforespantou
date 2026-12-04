@@ -195,6 +195,14 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(r).toEqual(['BARILLA Σπαγγέτι Χωρίς Γλουτένη 400g']);
   });
 
+  it('English «gluten free» finds «Χωρίς Γλουτένη» (round 4)', () => {
+    const r = rankSearchResults('barilla gluten free', [
+      { productName: 'BARILLA Πένες Τρικολόρε 500g', category: 'Είδη Παντοπωλείου' },
+      { productName: 'BARILLA Σπαγγέτι Χωρίς Γλουτένη 400g', category: 'Είδη Παντοπωλείου' },
+    ]).map((d) => d.productName);
+    expect(r).toEqual(['BARILLA Σπαγγέτι Χωρίς Γλουτένη 400g']);
+  });
+
   it('«0% λιπαρά» yoghurt is not a beer', () => {
     expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });

@@ -48,7 +48,8 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style={T.dark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerTintColor: C.brandText, headerBackButtonDisplayMode: 'minimal' }}>
+      {/* Screen titles follow «Μεγάλα γράμματα» too (round 4: «Ρυθμίσεις» stayed small). */}
+      <Stack screenOptions={{ headerTintColor: C.brandText, headerBackButtonDisplayMode: 'minimal', headerTitleStyle: { fontFamily: T.text.title.fontFamily, fontSize: T.text.title.fontSize } }}>
         {/* First launch: only the onboarding is reachable; finishing it flips
             the guards and the router lands on the tabs. */}
         <Stack.Protected guard={!onboarded}>

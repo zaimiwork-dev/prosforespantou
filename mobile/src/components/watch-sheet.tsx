@@ -50,6 +50,9 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
   const { watches, loaded } = useWatches();
   // The state shown while the server answers (null = show the saved state).
   const [pending, setPending] = useState<boolean | null>(null);
+  // «Τιμή-στόχος» from the toast: the target-price sheet was reachable only
+  // from Λίστα › Αγαπημένα (persona round 4).
+  const [sheet, setSheet] = useState(false);
   useEffect(() => {
     if (!loaded) void refreshWatches().catch(() => {});
   }, [loaded]);
@@ -71,7 +74,7 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
       await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null });
       onFollow?.();
       const state = await enableNotifications();
-      showToast({ message: FOLLOWED[state], durationMs: 5000 });
+      showToast({ message: FOLLOWED[state], durationMs: 7000, actionLabel: 'Τιμή-στόχος', onAction: () => setSheet(true) });
     } catch {
       showToast({ message: 'Δεν αποθηκεύτηκε. Έλεγξε τη σύνδεση και δοκίμασε ξανά.' });
     } finally {
@@ -80,6 +83,10 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
   };
 
   return (
+    <>
+    {sheet ? (
+      <AlertSheet offerId={offerId} chain={chain ?? null} itemCode={itemCode ?? null} name={name} watch={watch} onClose={() => setSheet(false)} />
+    ) : null}
     <Pressable
       style={[styles.heart, on && styles.heartOn]}
       onPress={press}
@@ -90,6 +97,7 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
         <Path d={HEART_PATH} />
       </Svg>
     </Pressable>
+    </>
   );
 }
 

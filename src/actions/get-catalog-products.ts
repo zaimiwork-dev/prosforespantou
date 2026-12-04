@@ -10,6 +10,7 @@ import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
+import { loadItemPrices } from '@/lib/list-prices';
 
 // Browse the FULL catalog (every Product we hold), not just offers. Current
 // offers rank first; non-offer products remain available for deeper browsing /
@@ -109,6 +110,23 @@ async function attachItems(products: CatalogProduct[], chains?: string[]): Promi
     const want = p.offer?.supermarket ?? p.shelf?.supermarket ?? p.supermarket;
     const pick = list.find((m) => m.supermarket === want) ?? list[0];
     p.item = { chain: pick.supermarket, code: pick.chainItemcode };
+  }
+  return products;
+}
+
+// Still no price: the item's confirmed links at other stores (lib/list-prices
+// loadItemPrices — the same rows its product page shows). Search said «Δεν
+// έχουμε σημερινή τιμή» for a milk whose page showed 1,82 € at ΑΒ (round 4).
+async function attachLinkedPrices(products: CatalogProduct[], chains?: string[]): Promise<CatalogProduct[]> {
+  const need = products.filter((p) => !p.offer && !p.shelf && p.item);
+  if (need.length === 0) return products;
+  const prices = await loadItemPrices(prisma as never, need.map((p) => p.item!));
+  const now = new Date().toISOString();
+  for (const p of need) {
+    const pts = (prices[`${p.item!.chain}#${p.item!.code}`]?.points ?? [])
+      .filter((x) => x.kind === 'shelf' && (!chains?.length || chains.includes(x.chain)))
+      .sort((a, b) => a.price - b.price);
+    if (pts[0]) p.shelf = { price: pts[0].price, recordedAt: now, supermarket: pts[0].chain };
   }
   return products;
 }
@@ -320,7 +338,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           });
 
         const page = scored.slice(offset, offset + limit).map((x) => x.p);
-        return { products: await attachItems(await attachShelfPrices(mapRows(page), chains), chains), total: scored.length };
+        return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(page), chains), chains), chains), total: scored.length };
       }
 
       const baseWhere = compactWhere(baseParts);
@@ -335,7 +353,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           }),
           prisma.product.count({ where: baseWhere }),
         ]);
-        return { products: await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), total };
+        return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), chains), total };
       }
 
       const withOfferWhere = compactWhere([...baseParts, { discounts: { some: currentOfferWhere } }]);
@@ -358,7 +376,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         rows.push(...offerRows.slice(offset, offset + limit));
       }
       // offers-mode rows all carry an offer; attachShelfPrices no-ops cheaply.
-      return { products: await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), total: offerTotal };
+      return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), chains), total: offerTotal };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error fetching catalog products:', error);

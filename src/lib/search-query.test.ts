@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { correctQuery, correctWord, greekFromLatin, greekSoundKey, latinSoundKeys, parseQuery } from './search-query';
+import { correctQuery, correctWord, greekFromLatin, greekSoundKey, latinSoundKeys, parseQuery, latinFromGreek } from './search-query';
 import { rankSearchResults } from './search-rank';
 
 describe('parseQuery', () => {
@@ -123,5 +123,15 @@ describe('Greeklish by sound (owner 2026-12-03: «dimitriaka» found nothing)', 
   it('corrects the query word by word', () => {
     expect(correctQuery(parseQuery('quaker dimitriaka'), vocab)).toBe('quaker δημητριακα');
     expect(correctQuery(parseQuery('xartia ygeias'), vocab)).toBe('χαρτι υγειασ');
+  });
+});
+
+describe('Latin brands written in Greek letters (persona round 4)', () => {
+  const vocab = new Map([['nesquik', 40], ['pampers', 120], ['νερο', 300]]);
+  it('finds the brand by sound', () => {
+    expect(latinFromGreek('νεσκουικ', vocab)).toBe('nesquik');
+    expect(latinFromGreek('παμπερς'.replace('ς', 'σ'), vocab)).toBe('pampers');
+    expect(correctWord('νεσκουικ', vocab)).toBe('nesquik');
+    expect(latinFromGreek('νερο', vocab)).toBeNull();
   });
 });

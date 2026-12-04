@@ -226,6 +226,31 @@ export function greekFromLatin(word: string, vocab: Map<string, number>): string
   return near?.w ?? null;
 }
 
+// The other way round: a Latin brand written in Greek letters («νεσκουικ» →
+// nesquik, «παμπερς» → pampers) found nothing (persona round 4). Sound key →
+// the most common Latin word that can sound like it.
+const latinMemo = new WeakMap<Map<string, number>, Map<string, { w: string; n: number }>>();
+function latinIndex(vocab: Map<string, number>) {
+  let idx = latinMemo.get(vocab);
+  if (idx) return idx;
+  idx = new Map();
+  for (const [w, n] of vocab) {
+    if (!/^[a-z]{3,}$/.test(w) || n < RARE) continue;
+    for (const k of latinSoundKeys(w)) {
+      const cur = idx.get(k);
+      if (!cur || n > cur.n) idx.set(k, { w, n });
+    }
+  }
+  latinMemo.set(vocab, idx);
+  return idx;
+}
+
+/** A Latin word written in Greek letters («νεσκουικ») → that Latin word. */
+export function latinFromGreek(word: string, vocab: Map<string, number>): string | null {
+  if (!/^[α-ωσ]{3,}$/.test(word)) return null;
+  return latinIndex(vocab).get(greekSoundKey(word))?.w ?? null;
+}
+
 // vocab: normalized word → how many offers use it.
 // A word a few offers use (a store's own typo: «Απορυπαντικό» on 2 offers)
 // is corrected too when a near word is far more common («απορρυπαντικο», 900).
@@ -236,6 +261,8 @@ export function correctWord(word: string, vocab: Map<string, number>): string | 
   // Greeklish first: a Latin word no offer uses is most likely Greek in Latin letters.
   const greek = greekFromLatin(word, vocab);
   if (greek) return greek;
+  const latin = latinFromGreek(word, vocab);
+  if (latin) return latin;
   if (word.length < 4) return null;
   // Two edits only for long words: «almiron» (7, a baby milk not on offer)
   // became «almito» peppers with two (persona test round 2).

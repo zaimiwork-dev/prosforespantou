@@ -36,6 +36,10 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 // the shopper starts on «Τα καταστήματά μου» when they picked stores.
 const asSort = (v?: string): DealSort | undefined => SORTS.find((s) => s.id === v)?.id;
 
+// The shopper's last chosen sort, for the next time this tab is built (round
+// 4: «the sort resets when I leave the tab»). Per app run; a link's ?sort wins.
+let lastSort: DealSort | null = null;
+
 function initialFilters(chain?: string, category?: string, sort?: DealSort): Filters {
   if (chain || category || sort) {
     // A sort or aisle link («Μεγάλες εκπτώσεις › Όλες») keeps «Μόνο τα
@@ -45,7 +49,7 @@ function initialFilters(chain?: string, category?: string, sort?: DealSort): Fil
     const mine = !chain && st.onlyMine && st.myChains.length > 0;
     return { ...NO_FILTERS, chains: chain ? [chain] : [], categories: category ? [category] : [], sort: sort ?? NO_FILTERS.sort, mine };
   }
-  return { ...NO_FILTERS, mine: getSettings().myChains.length > 0 };
+  return { ...NO_FILTERS, mine: getSettings().myChains.length > 0, sort: lastSort ?? NO_FILTERS.sort };
 }
 
 // A stable empty list, so a missing /meta does not hand the filter sheet a new array every render.
@@ -156,6 +160,7 @@ export default function DealsScreen() {
     if (f.categories.join(',') !== catKey) track('filter', { page: 'deals', category: f.categories.join(',') || 'all' });
     if (f.sort !== sort) track('filter', { page: 'deals', query: `sort:${f.sort}` });
     setSheet(null);
+    lastSort = f.sort;
     setFilters(f);
     if (changed) startReload();
   };
