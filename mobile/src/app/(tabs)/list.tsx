@@ -116,7 +116,8 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   const allPrices = useListPrices(offers);
   // «Μόνο τα καταστήματά μου»: hints and the store card compare only those
   // stores (round 2 — a tester saw «Πιο φθηνά στο …» for stores she never visits).
-  const { myChains, onlyMine } = useSettings();
+  const { myChains, onlyMine, textSize } = useSettings();
+  const large = textSize === 'large';
   const prices = useMemo(() => {
     if (!onlyMine || myChains.length === 0) return allPrices;
     const keep = new Set(myChains);
@@ -183,6 +184,29 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
     removeChecked();
   };
 
+  // In large text the pinned panel covered ~60 % of the screen (round 5): there
+  // it keeps only the total and the buttons; these lines go under the list.
+  const footNotes = (
+    <>
+          {anyChecked && left < total - 0.004 ? (
+            <Text style={styles.totalNote}>Απομένουν {formatPrice(left)} · έχεις πάρει {formatPrice(total - left)}</Text>
+          ) : null}
+          {offers.length > 0 && notes.length > 0 ? (
+            // Say what the total leaves out (persona test r3: «14,83 €» without
+            // the milk and coffee she had written, and nothing said so).
+            <Text style={styles.totalNote}>
+              {/* Name them (round 4: «which 2?»). */}
+              {`Χωρίς ${notes.map((n) => n.name).slice(0, 4).join(', ')}${notes.length > 4 ? ` και ${notes.length - 4} ακόμα` : ''}: τα έγραψες εσύ, δεν έχουν τιμή`}
+            </Text>
+          ) : null}
+          {savings >= 0.095 ? (
+            <Text style={styles.footSavings}>
+              Με αλλαγή καταστημάτων η λίστα γίνεται έως {formatPrice(savings)} φθηνότερη
+            </Text>
+          ) : null}
+    </>
+  );
+
   return (
     <View style={styles.flex}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -227,6 +251,7 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
         {/* Under the list, not above it: the store card pushed a 76-year-old
             tester's own lines (ψωμί, αυγά) off the screen (round 5). */}
         {offers.length > 0 ? <ListBasketCard items={offers} prices={prices} /> : null}
+        {large ? <View style={{ gap: 4 }}>{footNotes}</View> : null}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -236,22 +261,7 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             <Text style={styles.totalValue}>{formatPrice(total)}</Text>
           </View>
         ) : null}
-        {anyChecked && left < total - 0.004 ? (
-          <Text style={styles.totalNote}>Απομένουν {formatPrice(left)} · έχεις πάρει {formatPrice(total - left)}</Text>
-        ) : null}
-        {offers.length > 0 && notes.length > 0 ? (
-          // Say what the total leaves out (persona test r3: «14,83 €» without
-          // the milk and coffee she had written, and nothing said so).
-          <Text style={styles.totalNote}>
-            {/* Name them (round 4: «which 2?»). */}
-            {`Χωρίς ${notes.map((n) => n.name).slice(0, 4).join(', ')}${notes.length > 4 ? ` και ${notes.length - 4} ακόμα` : ''}: τα έγραψες εσύ, δεν έχουν τιμή`}
-          </Text>
-        ) : null}
-        {savings >= 0.095 ? (
-          <Text style={styles.footSavings}>
-            Με αλλαγή καταστημάτων η λίστα γίνεται έως {formatPrice(savings)} φθηνότερη
-          </Text>
-        ) : null}
+        {large ? null : footNotes}
         {shareNote === 'copied' ? <Text style={styles.footInfo}>Η λίστα αντιγράφηκε. Επικόλλησέ την σε ένα μήνυμα.</Text> : null}
         {shareNote === 'failed' ? <Text style={styles.footNote}>Δεν άνοιξε η κοινοποίηση. Δοκίμασε ξανά.</Text> : null}
         <View style={styles.footActions}>
@@ -408,7 +418,8 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
             accessibilityLabel={`Πιο φθηνά ${atChain(alt.chain, altChain?.name ?? alt.chain)}: ${formatPrice(alt.price)}, ${formatPrice(alt.savings)} λιγότερα`}
             style={styles.cheaper}>
             <Text style={styles.cheaperText}>
-              Πιο φθηνά στο {altChain?.short ?? alt.chain}: −{formatPrice(alt.savings)}
+              {/* The full store name: «στο BZ» was cryptic (round 5). */}
+              Πιο φθηνά {atChain(alt.chain, altChain?.name ?? alt.chain)}: −{formatPrice(alt.savings)}
             </Text>
           </Pressable>
         ) : null}

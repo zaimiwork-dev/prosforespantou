@@ -293,7 +293,7 @@ export default function SearchScreen() {
         <View style={styles.noOffer}>
           {/* Roula, persona test r2: «Να βρίσκω φέτα όταν γράφω φέτα». The thing
               itself at its shelf price first, the offers that only contain it below. */}
-          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{shown}» σε προσφορά</Text>
+          <Text style={styles.noOfferTitle}>Δεν βρήκαμε ακριβώς «{shown}» σε προσφορά</Text>
           <Text style={styles.noOfferSub}>Οι κανονικές τιμές στα καταστήματα. Πιο κάτω, σχετικές προσφορές.</Text>
           {catalog.rows.slice(0, 4).map((p) => <ProductRowView key={p.productId} p={p} />)}
           <AllProductsLink query={searched} />
@@ -302,7 +302,7 @@ export default function SearchScreen() {
         // The shelf prices take a moment; say what is coming instead of
         // showing the pies first (persona test r3: Ρούλα looked too early).
         <View style={styles.noOffer}>
-          <Text style={styles.noOfferTitle}>Δεν βρήκαμε «{shown}» σε προσφορά</Text>
+          <Text style={styles.noOfferTitle}>Δεν βρήκαμε ακριβώς «{shown}» σε προσφορά</Text>
           <Text style={styles.noOfferSub}>Φέρνουμε τις κανονικές τιμές στα καταστήματα…</Text>
           <GridSkeleton rows={1} />
         </View>
@@ -333,6 +333,11 @@ export default function SearchScreen() {
             sort={sort}
             onSort={setSort}
           />
+          {/* Price sorts keep the exact matches first (lib/search-rank); say so,
+              or «16,00 · 18,92 · 5,18» reads as a broken sort (round 5). */}
+          {sort !== 'relevance' && strong && strong.size > 0 && strong.size < results.length ? (
+            <Text style={styles.sortNote}>Πρώτα όσα ταιριάζουν ακριβώς, μετά τα σχετικά</Text>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -517,6 +522,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     clearRecentText: { ...T.text.bodyStrong, color: C.brandText },
     wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
     count: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[3] },
+    sortNote: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[2] },
     skeleton: { marginHorizontal: -Space[4], marginTop: Space[3] },
     state: { alignItems: 'center', paddingVertical: Space[6] },
     stateText: { ...T.text.body, color: C.ink2, textAlign: 'center' },
