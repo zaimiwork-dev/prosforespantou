@@ -17,6 +17,7 @@ import { useChains } from '@/lib/chains';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
 import { track } from '@/lib/analytics';
 import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
+import { dietLabels } from '@/lib/diet';
 import { useSettings } from '@/lib/settings';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
@@ -90,6 +91,7 @@ export function DealCardView({
         : null;
 
   const tag = tagFor(deal);
+  const diet = dietLabels(deal.name);
 
   const add = () => {
     tap();
@@ -167,6 +169,12 @@ export function DealCardView({
           {deal.size ? (
             <Text style={styles.secondary} numberOfLines={1}>
               {deal.size}
+            </Text>
+          ) : null}
+          {/* From the FULL name, so a cut title never hides it (lib/diet). */}
+          {diet.length > 0 ? (
+            <Text style={styles.diet} numberOfLines={2}>
+              {diet.join(' · ')}
             </Text>
           ) : null}
         </View>
@@ -255,7 +263,10 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     text: { paddingHorizontal: Space[3], paddingTop: Space[2], gap: 2 },
     eyebrow: { ...T.text.caption, color: C.brandText },
     eyebrowUrgent: { color: C.accentText },
-    title: { ...T.text.title, color: C.ink, minHeight: T.text.title.lineHeight * 2 },
+    // Capped in large mode: at the full 1.3x long Greek words broke mid-word in
+    // a two-column card («ΠΑΠΑΔΟΠΟΥΛ-ΟΥ», round 5). The rest of the card scales.
+    title: { ...T.text.title, fontSize: Math.min(T.text.title.fontSize, 19), lineHeight: Math.min(T.text.title.lineHeight, 24), color: C.ink, minHeight: Math.min(T.text.title.lineHeight, 24) * 2 },
+    diet: { ...T.text.secondary, color: C.good, fontFamily: Fonts.sans700 },
     secondary: { ...T.text.secondary, color: C.ink3Text },
     priceCol: { paddingHorizontal: Space[3], marginTop: 4 },
     price: { ...T.text.price, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },

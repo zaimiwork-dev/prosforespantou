@@ -1,0 +1,17 @@
+// Diet labels read from the FULL product name, shown on cards even when the
+// name is cut with «…» (persona round 5: a dietitian whose son is lactose
+// intolerant could not tell regular from lactose-free ΔΕΛΤΑ milk on a card).
+// Pure, unit-tested.
+const fold = (s: string) => s.toLowerCase().replace(/ς/g, 'σ').normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+const LABELS: { label: string; re: RegExp }[] = [
+  { label: 'Χωρίς λακτόζη', re: /χωρισ\s+λακτοζη|lactose[\s-]?free|lacto[\s-]?free|χ\/λακτοζ/ },
+  { label: 'Χωρίς γλουτένη', re: /χωρισ\s+γλουτενη|gluten[\s-]?free/ },
+  { label: 'Βιολογικό', re: /(^|[^a-zα-ω])(βιολογικ|bio|organic)/ },
+];
+
+export function dietLabels(name: string | null | undefined): string[] {
+  if (!name) return [];
+  const n = fold(name);
+  return LABELS.filter((l) => l.re.test(n)).map((l) => l.label);
+}

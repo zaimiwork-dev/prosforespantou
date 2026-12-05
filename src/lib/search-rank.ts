@@ -72,6 +72,9 @@ const SYNONYMS = [
 // puts the olive oils first.
 const ONE_WAY: Record<string, string[]> = {
   λαδι: ['ελαιολαδο', 'ηλιελαιο'],
+  // «Παπαγάλος» is Λουμίδης' classic coffee; store names often say only
+  // «Λουμίδης» (round 5: «ΚΑΦΕΣ ΠΑΠΑΓΑΛΟΣ» missed ΑΒ's Λουμίδης at 7,34 €).
+  παπαγαλοσ: ['λουμιδη'],
 };
 
 export function normalizeSearchText(s: string | null | undefined): string {

@@ -9,6 +9,7 @@ import { formatShortDate } from '@shared/expiry-label';
 import type { ProductRow } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
+import { dietLabels } from '@/lib/diet';
 import { unitPrice } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
@@ -45,6 +46,7 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
       <View style={styles.mid}>
         <Text style={styles.name} numberOfLines={3}>{p.name}</Text>
         {meta ? <Text style={styles.meta} numberOfLines={1}>{meta}</Text> : null}
+        {dietLabels(p.name).length > 0 ? <Text style={styles.diet}>{dietLabels(p.name).join(' · ')}</Text> : null}
         {price ? (
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatPrice(price.value)}</Text>
@@ -89,6 +91,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     mid: { flex: 1, gap: 2 },
     name: { ...T.text.title, fontFamily: Fonts.sans600, color: C.ink },
     meta: { ...T.text.caption, color: C.ink3Text },
+    diet: { ...T.text.secondary, color: C.good, fontFamily: Fonts.sans700 },
     priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: Space[2], marginTop: Space[1] },
     price: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, fontSize: T.text.title.fontSize + 2, color: C.ink, fontVariant: ['tabular-nums'] },
     dot: { width: 10, height: 10, borderRadius: 5, alignSelf: 'center' },
