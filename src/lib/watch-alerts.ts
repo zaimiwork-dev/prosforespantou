@@ -28,6 +28,8 @@ export type PricePoint = {
   price: number;
   kind: 'offer' | 'shelf';
   offerId?: string | null;
+  // The store's own item name (display only, item page rows; added 2026-12-06).
+  name?: string | null;
 };
 
 export type WatchAlert = {

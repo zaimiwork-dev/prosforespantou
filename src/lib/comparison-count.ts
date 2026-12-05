@@ -37,6 +37,10 @@ export type RivalRow = {
   // The rival offer (offer rows whose candidate carried an id) — lets the
   // shopping list link to it (lib/list-prices).
   offerId?: string;
+  // The store's own name for the item (offer name / item name), when known —
+  // the app prints it on the item page's price rows (persona round 5: «I can't
+  // verify it is the same product»). Optional; display only.
+  name?: string | null;
 };
 
 type ComparisonArgs = {
@@ -117,7 +121,7 @@ export function comparisonRivals({
   const comparable = cheapestPerChain([...trusted, ...guarded]).slice(0, 8);
   for (const d of comparable) {
     if (d.supermarket && d.supermarket !== source.supermarket) {
-      rows.push({ supermarket: d.supermarket, price: d.discountedPrice ?? null, rowType: 'offer', ...(d.id ? { offerId: d.id } : {}) });
+      rows.push({ supermarket: d.supermarket, price: d.discountedPrice ?? null, rowType: 'offer', ...(d.id ? { offerId: d.id } : {}), name: d.productName ?? null });
     }
   }
 
@@ -151,8 +155,8 @@ export function comparisonRivals({
     const excludedChains = new Set<string>();
     if (source.supermarket) excludedChains.add(source.supermarket);
     for (const d of pool) if (d.supermarket) excludedChains.add(d.supermarket);
-    for (const row of pickShelfRows({ snapshots: shelfSnaps, excludedChains, freshChains, now })) {
-      rows.push({ supermarket: row.supermarket, price: row.price, rowType: 'shelf' });
+    for (const row of pickShelfRows({ snapshots: shelfSnaps.map((sn) => ({ ...sn, name: snapshotName ? snapshotName(sn) ?? null : null })), excludedChains, freshChains, now })) {
+      rows.push({ supermarket: row.supermarket, price: row.price, rowType: 'shelf', name: row.name ?? null });
     }
   }
 

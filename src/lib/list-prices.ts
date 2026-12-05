@@ -167,7 +167,7 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
 
 const toChainPrices = (rows: RivalRow[]) => rows
   .filter((r) => r.price != null && Number.isFinite(r.price))
-  .map((r) => ({ chain: r.supermarket, price: r.price as number, kind: r.rowType, offerId: r.offerId ?? null }));
+  .map((r) => ({ chain: r.supermarket, price: r.price as number, kind: r.rowType, offerId: r.offerId ?? null, name: r.name ?? null }));
 
 export async function loadListPrices(
   prisma: ListPricesReader,

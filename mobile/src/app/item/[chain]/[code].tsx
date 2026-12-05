@@ -231,6 +231,9 @@ function PriceRows({ prices: allPrices }: { prices: PricePoint[] }) {
             <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
             <View style={styles.mid}>
               <Text style={styles.chain}>{name}</Text>
+              {/* The store's own name for it, so the shopper can see it is the same
+                  product and size (round 5, a dietitian checking every row). */}
+              {row.name ? <Text style={styles.rowName} numberOfLines={2}>{row.name}</Text> : null}
               {isBest ? <Text style={styles.best}>Φθηνότερα</Text> : null}
               <Text style={row.kind === 'offer' ? styles.offerTag : styles.shelfTag}>
                 {row.kind === 'offer' ? 'Σε προσφορά' : 'Κανονική τιμή'}
@@ -317,6 +320,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     mid: { flex: 1, gap: 2 },
     chain: { ...T.text.title, fontFamily: Fonts.sans700, color: C.ink },
     best: { ...T.text.badge, color: C.good },
+    rowName: { ...T.text.secondary, color: C.ink3Text },
     offerTag: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
     shelfTag: { ...T.text.secondary, color: C.ink3Text },
     right: { alignItems: 'flex-end' },

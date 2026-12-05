@@ -27,8 +27,8 @@ describe('comparisonRivals', () => {
       now: NOW,
     });
     expect(rivals).toEqual([
-      { supermarket: 'ab', price: 1.59, rowType: 'offer' },
-      { supermarket: 'kritikos', price: 1.85, rowType: 'shelf' },
+      { supermarket: 'ab', price: 1.59, rowType: 'offer', name: 'ΗΒΗ Πορτοκαλάδα με ανθρακικό 1,5lt' },
+      { supermarket: 'kritikos', price: 1.85, rowType: 'shelf', name: null },
     ]);
   });
 
