@@ -78,7 +78,7 @@ export default function Onboarding() {
             {chains.length > 0 ? (
               <TileGrid columns={3}>
                 {chains.map((c) => (
-                  <ChainTile key={c.id} chain={c} selected={myChains.includes(c.id)} onPress={() => toggleChain(c.id)} />
+                  <ChainTile key={c.id} chain={c} compact selected={myChains.includes(c.id)} onPress={() => toggleChain(c.id)} />
                 ))}
               </TileGrid>
             ) : null}

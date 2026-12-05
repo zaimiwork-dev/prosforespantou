@@ -24,6 +24,13 @@ import { withPublicDealVisibility } from './public-deal-filters.ts';
 import type { ItemPrices } from './list-basket.ts';
 import type { PricePoint } from './watch-alerts.ts';
 
+// A loyalty-points offer (AB Plus «Με 6€-67 πόντοι») keeps the REGULAR price:
+// it is no offer for a price list, an alert or «σε προσφορά» (persona round 5:
+// ΦΑΓΕ Total 1kg «σε προσφορά» at 5,35 € over a history «Συνήθως 5,35 €»).
+// The store's regular shelf price covers it. NULL offer types are kept —
+// a plain «not 'points'» would drop them in SQL.
+const NOT_POINTS = { OR: [{ offerType: null }, { offerType: { not: 'points' } }] };
+
 // Structural, like the other loaders in lib (no Prisma import here).
 type FindMany = { findMany(args: any): Promise<any[]> };
 export type ListPricesReader = {
@@ -66,6 +73,7 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
   // Live, publicly visible offers on the items' products and linked items.
   const candidates: Offer[] = pids.length + linkedRefs.length === 0 ? [] : await prisma.discount.findMany({
     where: withPublicDealVisibility({
+      AND: [NOT_POINTS],
       isActive: true,
       validUntil: { gt: now },
       OR: [
@@ -228,6 +236,7 @@ export async function loadItemPrices(
   if (maps.length === 0) return {};
   const ownOffers = await prisma.discount.findMany({
     where: withPublicDealVisibility({
+      AND: [NOT_POINTS],
       isActive: true,
       validUntil: { gt: now },
       OR: maps.map((m) => ({ supermarket: m.supermarket, chainItemcode: m.chainItemcode })),

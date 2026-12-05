@@ -15,12 +15,16 @@ export function ChainTile({
   selected,
   onPress,
   children,
+  compact = false,
 }: {
   chain?: Chain;
   label?: string;
   selected: boolean;
   onPress: () => void;
   children?: ReactNode;
+  // Three to a row (first run): a smaller name that shrinks to fit, so
+  // «Σκλαβενίτης» is not broken as «Σκλαβενίτ ης» (round 5).
+  compact?: boolean;
 }) {
   const styles = useStyles();
   const T = useType();
@@ -41,7 +45,11 @@ export function ChainTile({
             <Text style={[T.text.h2, { color: readableOn(chain?.color, C.imageBg, C.ink) }]}>{chain?.short ?? name.slice(0, 2)}</Text>
           ))}
       </View>
-      <Text style={[T.text.caption, styles.name, selected && { fontFamily: Fonts.sans700 }]} numberOfLines={2}>
+      <Text
+        style={[T.text.caption, styles.name, compact && { fontSize: 14, lineHeight: 18 }, selected && { fontFamily: Fonts.sans700 }]}
+        numberOfLines={2}
+        adjustsFontSizeToFit={compact}
+        minimumFontScale={0.75}>
         {name}
       </Text>
       {selected ? (
