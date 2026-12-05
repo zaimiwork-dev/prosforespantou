@@ -22,7 +22,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { comparisonRivals, isCheapestInCluster } from '../lib/comparison-count.ts';
-import { SHELF_PRICE_MAX_AGE_DAYS } from '../lib/shelf-comparison.ts';
+import { SHELF_PRICE_MAX_AGE_DAYS, ownItemSnapshots } from '../lib/shelf-comparison.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
 import { itemKey, loadVerdictLookup } from '../lib/comparison-verdict.ts';
 import { linkedItems, loadAllLinks } from '../lib/item-links.ts';
@@ -141,7 +141,7 @@ async function run() {
     const ref = linkedRefs.get(k);
     // The linked item's own price only (lockstep with lib/list-prices and
     // get-price-comparison): a mixed product record's other items are not it.
-    if (ref?.chain) linkedSnapsByItem.set(k, (snapsByPidChain.get(`${pid}|${ref.chain}`) || []).filter((sn) => sn.chainItemcode === ref.code));
+    if (ref?.chain) linkedSnapsByItem.set(k, ownItemSnapshots(snapsByPidChain.get(`${pid}|${ref.chain}`) || [], ref.code));
   }
   console.log(`   item links: ${linkedRefs.size} linked items, ${[...linkedRefs.keys()].filter((k) => offersByItem.has(k)).length} with a live offer`);
 

@@ -95,3 +95,15 @@ export function pickShelfRows({
     }))
     .sort((a, b) => a.price - b.price);
 }
+
+// A linked item's own regular prices among its product record's snapshots at
+// its store. Links are item-to-item, but a mixed record holds other items too
+// (Barilla Τορτελίνια ← My Market's Cannelloni + «Προσούτο & Τυρί», 12-06).
+// Coded snapshots must be the item's code; code-less ones (Μασούτης, Bazaar
+// write many) count only when no OTHER item code sits there — then nothing
+// can be mixed up. Pure; used by the action, lib/list-prices and the nightly
+// recompute (lockstep).
+export function ownItemSnapshots<T extends { chainItemcode?: string | null }>(snaps: T[], code: string): T[] {
+  const otherCode = snaps.some((sn) => sn.chainItemcode && sn.chainItemcode !== code);
+  return snaps.filter((sn) => (sn.chainItemcode ? sn.chainItemcode === code : !otherCode));
+}

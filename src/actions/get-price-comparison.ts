@@ -10,7 +10,7 @@ import { cheapestPerChain } from '@/lib/comparison-count';
 import { filterByVerdict, loadVerdictLookup, pairKeyOf } from '@/lib/comparison-verdict';
 import { linkedItems, loadLinksFor } from '@/lib/item-links';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
-import { pickShelfRows, SHELF_PRICE_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
+import { ownItemSnapshots, pickShelfRows, SHELF_PRICE_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
 
 export async function getPriceComparison(discountId: string) {
@@ -155,7 +155,7 @@ export async function getPriceComparison(discountId: string) {
         // a sanity cap here. No `take`: on-change snapshots are few per chain.
         const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
         const select = { supermarket: true, price: true, recordedAt: true, chainItemcode: true, productId: true };
-        const [freshChains, clusterSnaps, linkedSnaps] = await Promise.all([
+        const [freshChains, clusterSnaps, linkedSnapsRaw] = await Promise.all([
           loadFreshShelfChains(prisma, now),
           barcode
             ? prisma.priceSnapshot.findMany({
@@ -169,7 +169,7 @@ export async function getPriceComparison(discountId: string) {
               // The LINKED item's own price only: by (product, store) a mixed product
               // record brought in its other items — Barilla Τορτελίνια με Τυρί
               // showed My Market's «Προσούτο & Τυρί» and Cannelloni (12-06).
-              where: { OR: linkedMappings.map((m) => ({ productId: m.productId, supermarket: m.supermarket, chainItemcode: m.chainItemcode })), kind: 'normal', recordedAt: { gte: since } },
+              where: { OR: linkedMappings.map((m) => ({ productId: m.productId, supermarket: m.supermarket })), kind: 'normal', recordedAt: { gte: since } },
               orderBy: { recordedAt: 'desc' },
               select,
             })
@@ -179,6 +179,9 @@ export async function getPriceComparison(discountId: string) {
         // A regular price whose item states another net size is not this item
         // (lockstep with comparisonRivals snapshotName): a Σκλαβενίτης 1kg tub was
         // shown beside 500g tubs filed on the same product (persona test round 2).
+        // Per linked item, only ITS prices (ownItemSnapshots, lockstep).
+        const linkedSnaps = linkedMappings.flatMap((m) => ownItemSnapshots(
+          linkedSnapsRaw.filter((sn) => sn.productId === m.productId && sn.supermarket === m.supermarket), m.chainItemcode));
         const allSnaps = [...clusterSnaps, ...linkedSnaps];
         const snapItems = [...new Map(allSnaps
           .filter((sn) => sn.supermarket && sn.chainItemcode)

@@ -19,7 +19,7 @@ import { comparisonRivals, type ComparisonCandidate, type RivalRow } from './com
 import { itemKey, loadVerdictLookup, pairKeyOf } from './comparison-verdict.ts';
 import { linkedItems, loadLinksFor, type ItemRef } from './item-links.ts';
 import { loadFreshShelfChains, type FreshChains } from './feed-freshness.ts';
-import { SHELF_PRICE_MAX_AGE_DAYS, pickShelfRows, type ShelfSnapshotInput } from './shelf-comparison.ts';
+import { SHELF_PRICE_MAX_AGE_DAYS, pickShelfRows, type ShelfSnapshotInput, ownItemSnapshots } from './shelf-comparison.ts';
 import { withPublicDealVisibility } from './public-deal-filters.ts';
 import type { ItemPrices } from './list-basket.ts';
 import type { PricePoint } from './watch-alerts.ts';
@@ -145,7 +145,7 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
     const pid = productOfItem.get(itemKey(l));
     // The linked item's own price only (lockstep with get-price-comparison):
     // a mixed product record's other items are not the linked item.
-    return pid ? (snapsOf.get(pid) ?? []).filter((sn) => sn.supermarket === l.chain && sn.chainItemcode === l.code) : [];
+    return pid ? ownItemSnapshots((snapsOf.get(pid) ?? []).filter((sn) => sn.supermarket === l.chain), l.code) : [];
   };
 
   // Verdicts on the shelf rows' pairs too — the product's own snapshots AND the

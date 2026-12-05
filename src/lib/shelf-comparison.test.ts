@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickShelfRows, SHELF_PRICE_MAX_AGE_DAYS } from './shelf-comparison';
+import { pickShelfRows, SHELF_PRICE_MAX_AGE_DAYS, ownItemSnapshots } from './shelf-comparison';
 
 const NOW = new Date('2026-07-06T12:00:00Z');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000).toISOString();
@@ -126,5 +126,15 @@ describe('pickShelfRows', () => {
     });
     expect(rows[0].recordedAt).toBe(daysAgo(1));
     expect(typeof rows[0].checkedAt).toBe('string');
+  });
+});
+
+describe('ownItemSnapshots (linked item prices, 12-06)', () => {
+  it('keeps the linked code, and code-less rows only when no other code is there', () => {
+    const mixed = [{ chainItemcode: '5311', price: 2.04 }, { chainItemcode: '777', price: 3.44 }, { chainItemcode: null, price: 3.0 }];
+    expect(ownItemSnapshots(mixed, '777').map((s) => s.price)).toEqual([3.44]);
+    const codeless = [{ chainItemcode: null, price: 3.45 }, { chainItemcode: null, price: 2.59 }];
+    expect(ownItemSnapshots(codeless, '0049072')).toHaveLength(2);
+    expect(ownItemSnapshots([{ chainItemcode: '0049072', price: 3.45 }, { chainItemcode: null, price: 3.4 }], '0049072')).toHaveLength(2);
   });
 });
