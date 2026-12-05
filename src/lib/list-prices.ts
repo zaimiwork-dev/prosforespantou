@@ -143,7 +143,9 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
       : (sn.productId ? nameOfProduct.get(sn.productId) ?? null : null);
   const linkedSnapsOf = (l: ItemRef) => {
     const pid = productOfItem.get(itemKey(l));
-    return pid ? (snapsOf.get(pid) ?? []).filter((sn) => sn.supermarket === l.chain) : [];
+    // The linked item's own price only (lockstep with get-price-comparison):
+    // a mixed product record's other items are not the linked item.
+    return pid ? (snapsOf.get(pid) ?? []).filter((sn) => sn.supermarket === l.chain && sn.chainItemcode === l.code) : [];
   };
 
   // Verdicts on the shelf rows' pairs too — the product's own snapshots AND the

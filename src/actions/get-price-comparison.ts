@@ -140,7 +140,7 @@ export async function getPriceComparison(discountId: string) {
         const linkedMappings = linked.length > 0
           ? await prisma.chainProductMapping.findMany({
             where: { OR: linked.map((l) => ({ supermarket: l.chain, chainItemcode: l.code })) },
-            select: { productId: true, supermarket: true },
+            select: { productId: true, supermarket: true, chainItemcode: true },
           })
           : [];
         if (!barcode && linkedMappings.length === 0) return offerRows;
@@ -166,7 +166,10 @@ export async function getPriceComparison(discountId: string) {
             : Promise.resolve([]),
           linkedMappings.length > 0
             ? prisma.priceSnapshot.findMany({
-              where: { OR: linkedMappings.map((m) => ({ productId: m.productId, supermarket: m.supermarket })), kind: 'normal', recordedAt: { gte: since } },
+              // The LINKED item's own price only: by (product, store) a mixed product
+              // record brought in its other items — Barilla Τορτελίνια με Τυρί
+              // showed My Market's «Προσούτο & Τυρί» and Cannelloni (12-06).
+              where: { OR: linkedMappings.map((m) => ({ productId: m.productId, supermarket: m.supermarket, chainItemcode: m.chainItemcode })), kind: 'normal', recordedAt: { gte: since } },
               orderBy: { recordedAt: 'desc' },
               select,
             })

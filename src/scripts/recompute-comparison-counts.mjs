@@ -138,8 +138,10 @@ async function run() {
     }
   }
   for (const [k, pid] of productOfItem) {
-    const chain = linkedRefs.get(k)?.chain;
-    if (chain) linkedSnapsByItem.set(k, snapsByPidChain.get(`${pid}|${chain}`) || []);
+    const ref = linkedRefs.get(k);
+    // The linked item's own price only (lockstep with lib/list-prices and
+    // get-price-comparison): a mixed product record's other items are not it.
+    if (ref?.chain) linkedSnapsByItem.set(k, (snapsByPidChain.get(`${pid}|${ref.chain}`) || []).filter((sn) => sn.chainItemcode === ref.code));
   }
   console.log(`   item links: ${linkedRefs.size} linked items, ${[...linkedRefs.keys()].filter((k) => offersByItem.has(k)).length} with a live offer`);
 
