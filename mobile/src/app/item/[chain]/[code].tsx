@@ -19,7 +19,7 @@ import { scopeComparison } from '@/components/offer/comparison-scope';
 import { formatPrice } from '@/lib/format';
 import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
-import { addNote, isNote, removeFromList, useShoppingList } from '@/lib/shopping-list';
+import { addNote, addShelfToList, addToList, isNote, removeFromList, useShoppingList } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
 import { showToast } from '@/components/ui/toast';
 import Svg, { Path } from 'react-native-svg';
@@ -84,7 +84,8 @@ export default function ItemScreen() {
   const nameOf = (id: string) => chains.find((c) => c.id === id)?.name ?? id;
   const onOffer = prices.some((p) => p.kind === 'offer');
   const meta = [item.brand, item.unitInfo].filter((s) => s && s !== '-').join(' · ');
-  const ownPrice = prices.find((p) => p.chain === item.chain)?.price ?? best?.price ?? null;
+  const own = prices.find((p) => p.chain === item.chain) ?? null;
+  const ownPrice = own?.price ?? best?.price ?? null;
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -102,7 +103,21 @@ export default function ItemScreen() {
       <Text style={styles.name}>{item.name}</Text>
       {meta ? <Text style={styles.size}>{meta}</Text> : null}
 
-      {best ? (
+      {/* The big price is THIS store's, matching the store in the top bar; a
+          cheaper store gets its own line. «ΑΠΟ 3,90 € στο My Market» under a
+          «Μασούτης» bar read as a wrong price to three testers (rounds 4–5). */}
+      {own ? (
+        <>
+          <Text style={styles.priceLabel}>ΤΙΜΗ {atChain(item.chain, nameOf(item.chain)).toLocaleUpperCase('el')}</Text>
+          <Text style={styles.price}>{formatPrice(own.price)}</Text>
+          {own.kind === 'offer' ? <Text style={styles.where}>σε προσφορά</Text> : null}
+          {best && best.chain !== item.chain && best.price < own.price - 0.004 ? (
+            <Text style={styles.cheaper}>
+              Φθηνότερα: {formatPrice(best.price)} {atChain(best.chain, nameOf(best.chain))}{best.kind === 'offer' ? ' (σε προσφορά)' : ''}
+            </Text>
+          ) : null}
+        </>
+      ) : best ? (
         <>
           <Text style={styles.priceLabel}>{prices.length > 1 ? 'ΑΠΟ' : 'ΤΙΜΗ'}</Text>
           <Text style={styles.price}>{formatPrice(best.price)}</Text>
@@ -117,7 +132,7 @@ export default function ItemScreen() {
         </Text>
       ) : null}
 
-      <ItemActions chain={item.chain} code={item.code} name={item.name} />
+      <ItemActions chain={item.chain} code={item.code} name={item.name} own={own} imageUrl={item.imageUrl} productId={item.productId} />
 
       <View style={styles.section}>
         <Text style={styles.h2}>Τιμές ανά κατάστημα</Text>
@@ -142,15 +157,19 @@ export default function ItemScreen() {
   );
 }
 
-// ♡ and «Στη λίστα», as on the offer page. An item that is not on offer goes on
-// the list as a written line (its name): the list prices offers only.
-function ItemActions({ chain, code, name }: { chain: string; code: string; name: string }) {
+// ♡ and «Στη λίστα», as on the offer page. The line carries this store's price
+// (its offer, else its regular price) so the total counts it; only without any
+// price does it become a written line (round 5: «it landed with no price»).
+function ItemActions({ chain, code, name, own, imageUrl, productId }: {
+  chain: string; code: string; name: string; own: PricePoint | null; imageUrl: string | null; productId: string | null;
+}) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const { items } = useShoppingList();
   const key = name.replace(/\s+/g, ' ').trim().slice(0, 80).toLocaleLowerCase('el');
-  const line = items.find((i) => isNote(i) && i.name.toLocaleLowerCase('el') === key);
+  const priced = own ? (own.kind === 'offer' && own.offerId ? own.offerId : `shelf:${chain}:${code}`) : null;
+  const line = items.find((i) => (priced && i.id === priced) || (isNote(i) && i.name.toLocaleLowerCase('el') === key));
   return (
     <View style={styles.actions}>
       <FollowHeart chain={chain} itemCode={code} name={name} />
@@ -162,7 +181,13 @@ function ItemActions({ chain, code, name }: { chain: string; code: string; name:
             showToast({ message: 'Είναι ήδη στη λίστα.', actionLabel: 'Αφαίρεση', onAction: () => void removeFromList(line.id) });
             return;
           }
-          void addNote(name);
+          if (own && own.kind === 'offer' && own.offerId) {
+            void addToList({ id: own.offerId, productId, name, title: name, chain, price: own.price, imageUrl, validUntil: new Date(Date.now() + 7 * 86400000).toISOString(), datesFromSource: false });
+          } else if (own) {
+            void addShelfToList({ chain, code, name, price: own.price, imageUrl, productId });
+          } else {
+            void addNote(name);
+          }
           showToast({ message: 'Προστέθηκε στη λίστα' });
         }}
         accessibilityRole="button"
@@ -259,6 +284,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     priceLabel: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.ink3Text, letterSpacing: 0.8, marginTop: Space[5] },
     price: { ...T.text.priceLarge, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     where: { ...T.text.bodyStrong, color: C.brandText },
+    cheaper: { ...T.text.bodyStrong, color: C.good, marginTop: Space[1] },
     note: { ...T.text.body, color: C.ink2, marginTop: Space[3] },
     section: { marginTop: Space[6] },
     h2: { ...T.text.h2, color: C.ink, marginBottom: Space[3] },

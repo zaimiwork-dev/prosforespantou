@@ -187,7 +187,6 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
     <View style={styles.flex}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <NoteInput />
-        {offers.length > 0 ? <ListBasketCard items={offers} prices={prices} /> : null}
         {groups.length > 1 ? (
           <Text style={styles.multi}>
             Σε {groups.length} καταστήματα · υποσύνολο ανά κατάστημα
@@ -225,6 +224,9 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             </View>
           </View>
         ) : null}
+        {/* Under the list, not above it: the store card pushed a 76-year-old
+            tester's own lines (ψωμί, αυγά) off the screen (round 5). */}
+        {offers.length > 0 ? <ListBasketCard items={offers} prices={prices} /> : null}
       </ScrollView>
 
       <View style={styles.footer}>

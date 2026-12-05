@@ -77,6 +77,15 @@ describe('sortDeals', () => {
     expect(sortDeals(list, 'price', new Set()).map((d) => d.id)).toEqual(['d', 'b', 'a', 'c', 'e']);
   });
 
+  it('sorts toilet paper per roll when most results are priced per roll (round 5)', () => {
+    const rolls = [
+      deal('x', { unit: { per: 'ρολό', value: 0.42 } }),
+      deal('y', { unit: { per: 'κιλό', value: 3.1 } }),
+      deal('z', { unit: { per: 'ρολό', value: 0.31 } }),
+    ];
+    expect(sortDeals(rolls, 'unit').map((d) => d.id)).toEqual(['z', 'x', 'y']);
+  });
+
   it('does not change the input array', () => {
     sortDeals(list, 'price');
     expect(list.map((d) => d.id)).toEqual(['a', 'b', 'c', 'd', 'e']);

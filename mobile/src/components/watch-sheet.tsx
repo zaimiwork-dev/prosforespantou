@@ -74,7 +74,7 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
       await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null });
       onFollow?.();
       const state = await enableNotifications();
-      showToast({ message: FOLLOWED[state], durationMs: 7000, actionLabel: 'Τιμή-στόχος', onAction: () => setSheet(true) });
+      showToast({ message: FOLLOWED[state], durationMs: 10000, actionLabel: 'Τιμή-στόχος', onAction: () => setSheet(true) });
     } catch {
       showToast({ message: 'Δεν αποθηκεύτηκε. Έλεγξε τη σύνδεση και δοκίμασε ξανά.' });
     } finally {

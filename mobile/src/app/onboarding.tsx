@@ -73,9 +73,10 @@ export default function Onboarding() {
             {/* The count says there is more below the fold: with two tiles a row the
                 ninth store sat alone off-screen and a tester never saw it (2026-12-02). */}
             <Text style={styles.text}>Διάλεξε πού ψωνίζεις, για να βλέπεις πρώτα τις δικές τους προσφορές. Μπορείς να το προσπεράσεις.</Text>
-            {chains.length > 0 ? <Text style={styles.muted}>Είναι {chains.length} καταστήματα. Σύρε προς τα κάτω για να τα δεις όλα.</Text> : null}
+            {/* Three to a row: in two, the ninth store (and Μασούτης, a tester's own
+                store) sat below the fold on a 360 px phone (round 5). */}
             {chains.length > 0 ? (
-              <TileGrid>
+              <TileGrid columns={3}>
                 {chains.map((c) => (
                   <ChainTile key={c.id} chain={c} selected={myChains.includes(c.id)} onPress={() => toggleChain(c.id)} />
                 ))}

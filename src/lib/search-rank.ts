@@ -363,6 +363,8 @@ const VARIANTS: { name: RegExp; asked: RegExp }[] = [
   { name: /ηλιελαιο|σπορελαιο|αραβοσιτελαιο|sunflower/, asked: /ηλιελ|σπορελ|αραβοσ|sunflower|ηλιοτροπ/ },
   // «γαλα βρεφικο 2» brought baby body milk and creams (round 4).
   { name: /γαλα\s+σωματοσ|body\s*milk|γαλακτωμα|καθαρισμου|κρεμα/, asked: /σωματ|body|γαλακτωμ|καθαρισ|κρεμ/ },
+  // «φετα» showed «OCEANA γλαύκος φέτα» (a fish SLICE) as the cheapest feta per kilo (round 5).
+  { name: /(γλαυκ|σολομ|ξιφι|μπακαλιαρ|τονο|πεσκανδρ|φιλετο).{0,30}φετ|φετ.{0,30}(γλαυκ|σολομ|ξιφι|μπακαλιαρ)/, asked: /γλαυκ|σολομ|ξιφι|μπακαλ|τονο|πεσκ|ψαρ/ },
   // «αυγα» put an egg-white chocolate product before eggs (round 4).
   { name: /ασπραδι|egg\s*white/, asked: /ασπραδ|white/ },
 ];

@@ -117,6 +117,32 @@ export function addNote(text: string) {
   });
 }
 
+// A store item that is not on offer, at the store's regular price (the item
+// page, round 5: it used to become a price-less written line, so the total
+// left it out). Counted in the total; never compared (no offer id).
+export function addShelfToList(it: { chain: string; code: string; name: string; price: number; imageUrl: string | null; productId: string | null }) {
+  track('list_add', { supermarket: it.chain });
+  const id = `shelf:${it.chain}:${it.code}`;
+  return store.update((items) => {
+    if (items.some((i) => i.id === id)) return items.map((i) => (i.id === id ? { ...i, quantity: i.quantity + 1 } : i));
+    return [
+      ...items,
+      {
+        id,
+        productId: it.productId,
+        name: it.name,
+        chain: it.chain,
+        price: it.price,
+        imageUrl: it.imageUrl,
+        validUntil: new Date(Date.now() + 365 * 86400000).toISOString(),
+        datesFromSource: false,
+        quantity: 1,
+        checked: false,
+      },
+    ];
+  });
+}
+
 export function addToList(offer: Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'>, quantity = 1) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
   return store.update((items) => {

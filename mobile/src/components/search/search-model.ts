@@ -8,7 +8,7 @@ export type SortKey = 'relevance' | 'price' | 'unit' | 'discount';
 export const SORT_LABELS: Record<SortKey, string> = {
   relevance: 'Πιο σχετικά',
   price: 'Φθηνότερο',
-  unit: 'Φθηνότερο ανά κιλό/λίτρο',
+  unit: 'Φθηνότερο ανά κιλό, λίτρο ή τεμάχιο',
   // As in the Προσφορές tab (round 2: a tester missed it in search).
   discount: 'Μεγαλύτερη έκπτωση',
 };
@@ -50,7 +50,8 @@ export function nappySize(name: string | null | undefined): string | null {
 export function sizeFacets(deals: DealCard[]): Facet[] {
   const f = countBy(deals, (d) => nappySize(d.name));
   const sized = f.reduce((a, x) => a + x.count, 0);
-  if (f.length < 2 || sized < 3) return [];
+  // Only when the results really are nappies (a baby-milk search showed Νο 3–7).
+  if (f.length < 2 || sized < 3 || sized < deals.length * 0.4) return [];
   return f.sort((a, b) => a.id.localeCompare(b.id, 'el', { numeric: true }));
 }
 
@@ -73,11 +74,16 @@ export function applyFacets(deals: DealCard[], s: Selection): DealCard[] {
   );
 }
 
-// Only €/κιλό and €/λίτρο are comparable across products; a per-dose or
-// per-piece price is not, so those rows go last like rows with no unit price.
-function perKiloOrLitre(d: DealCard): number | null {
-  const u = d.unit;
-  return u && (u.per === 'κιλό' || u.per === 'λίτρο') && Number.isFinite(u.value) ? u.value : null;
+// The unit most of the results share: €/κιλό or €/λίτρο for food, €/ρολό for
+// toilet paper, €/μεζούρα for detergent, €/τεμ. for nappies (round 5: toilet
+// paper and detergent were sorted per kilo, or last). κιλό and λίτρο count as
+// one family; rows in another unit go last like rows with no unit price.
+const family = (per: string) => (per === 'κιλό' || per === 'λίτρο' ? 'kl' : per);
+function unitKey(deals: DealCard[]): (d: DealCard) => number | null {
+  const counts = new Map<string, number>();
+  for (const d of deals) if (d.unit) counts.set(family(d.unit.per), (counts.get(family(d.unit.per)) ?? 0) + 1);
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'kl';
+  return (d) => (d.unit && family(d.unit.per) === top && Number.isFinite(d.unit.value) ? d.unit.value : null);
 }
 
 // Stable: equal keys keep the server's order. Returns a new array.
@@ -98,7 +104,8 @@ export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string>
     const p = d.percent ?? d.baseline?.percent ?? null;
     return p && p > 0 ? -p : null;
   };
-  const keyed = deals.map((d, i) => ({ d, i, k: sort === 'price' ? d.price : sort === 'discount' ? saving(d) : perKiloOrLitre(d) }));
+  const perUnit = unitKey(deals);
+  const keyed = deals.map((d, i) => ({ d, i, k: sort === 'price' ? d.price : sort === 'discount' ? saving(d) : perUnit(d) }));
   keyed.sort((a, b) => {
     const t = tier(a.d) - tier(b.d);
     if (t !== 0) return t;

@@ -203,6 +203,11 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(r).toEqual(['BARILLA Σπαγγέτι Χωρίς Γλουτένη 400g']);
   });
 
+  it('a fish slice is not feta (round 5)', () => {
+    expect(strong('φετα', [deal('OCEANA Γλαύκος Φέτα 500g', 'Κρέας & Ψάρι')])).toEqual([]);
+    expect(strong('φετα', [deal('ΔΩΔΩΝΗ Φέτα ΠΟΠ 400g', 'Τυριά & Αλλαντικά')])).toHaveLength(1);
+  });
+
   it('«0% λιπαρά» yoghurt is not a beer', () => {
     expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });

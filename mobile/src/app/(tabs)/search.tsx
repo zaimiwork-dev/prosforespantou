@@ -269,6 +269,9 @@ export default function SearchScreen() {
         </Svg>
         <TextInput
           ref={input}
+          // Tapping a field that holds the last search selects it, so new words
+          // replace it instead of being glued on (round 5).
+          selectTextOnFocus
           value={text}
           onChangeText={onChangeText}
           onSubmitEditing={() => run(text)}
