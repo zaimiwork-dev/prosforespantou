@@ -106,7 +106,7 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
   const productOfItem = new Map(mappings.map((m) => [itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.productId]));
   const snapPids = [...new Set([...pids, ...productOfItem.values()])];
   const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
-  const [freshChains, snaps, verdictOf] = await Promise.all([
+  const [freshChains, snaps, offerVerdictOf] = await Promise.all([
     loadFreshShelfChains(prisma, now),
     snapPids.length === 0 ? Promise.resolve([]) : prisma.priceSnapshot.findMany({
       where: { productId: { in: snapPids }, kind: 'normal', recordedAt: { gte: since } },
@@ -120,6 +120,16 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
   ]);
   const snapsOf = new Map<string, Snap[]>();
   for (const sn of snaps as Snap[]) snapsOf.set(sn.productId, [...(snapsOf.get(sn.productId) ?? []), sn]);
+  // Verdicts on the shelf rows' pairs too: comparisonRivals hides a shelf row
+  // the pair was judged «different» on, but this loader only asked for offer
+  // pairs — My Market's Cannelloni stayed on the Τορτελίνια item page (12-06).
+  const shelfVerdictOf = await loadVerdictLookup(prisma, sources.flatMap((s) => {
+    const side = { chain: s.supermarket, code: s.chainItemcode, name: s.productName };
+    return (s.productId ? snapsOf.get(s.productId) ?? [] : [])
+      .filter((sn) => sn.supermarket && sn.chainItemcode && sn.supermarket !== s.supermarket)
+      .map((sn) => pairKeyOf(side, { chain: sn.supermarket as string, code: sn.chainItemcode as string, name: null }));
+  }));
+  const verdictOf = (k: string) => offerVerdictOf(k) ?? shelfVerdictOf(k);
 
   // The store's own name for each snapshot's item: a regular price whose item
   // states another net size is not a comparison (comparisonRivals snapshotName).
