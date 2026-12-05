@@ -162,7 +162,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       const depts = orderDepartments(input.interests);
       const deptRail = (id: string, personal: boolean) =>
         add(
-          { id: `dept:${id}`, title: deptTitle(id), subtitle: personal ? 'Επειδή τα κοιτάς συχνά' : null, seeAll: { category: id } },
+          { id: `dept:${id}`, title: deptTitle(id), subtitle: personal ? 'Από όσα σε ενδιαφέρουν' : null, seeAll: { category: id } },
           pickRail(byDept[id] ?? [], { limit: 10, seen }),
         );
 

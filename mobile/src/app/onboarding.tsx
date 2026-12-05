@@ -1,5 +1,6 @@
-// First-run onboarding: what the app does, pick stores (optional), and the
-// usage-statistics choice. Large text on purpose (older audience), whatever
+// First-run onboarding: what the app does, pick stores (optional), what
+// interests you (optional — owner 12-04, after a 22-year-old tester called the
+// first home «μπαμπάς app»), and the usage-statistics choice. Large text on purpose (older audience), whatever
 // the text-size setting. Finishing sets `onboarded`, which flips the root
 // layout's guards and lands the shopper on the tabs.
 import { useEffect, useMemo, useState } from 'react';
@@ -9,9 +10,13 @@ import { setConsentChoice } from '@/lib/analytics';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { ChainTile, TileGrid } from '@/components/chain-tile';
 import { useChainList } from '@/components/filters/use-chain-list';
+import { Chip } from '@/components/chip';
+import { useMeta } from '@/lib/chains';
+import { noteInterest } from '@/lib/interest';
 import { Radius, Space, useTypeLarge, type TypeScale, type Palette } from '@/constants/theme';
 
-const STEPS = 3;
+const STEPS = 4;
+const CONSENT = 3;
 
 export default function Onboarding() {
   // Always the large scale here, in the active palette.
@@ -31,6 +36,14 @@ export default function Onboarding() {
     return () => sub.remove();
   }, [step]);
   const { chains, failed, retry } = useChainList();
+  const categories = useMeta().meta?.categories ?? [];
+  const [picked, setPicked] = useState<string[]>([]);
+  const togglePick = (id: string) => setPicked((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  // The aisles they tapped count like favourites (lib/interest), so the home
+  // opens on their rows; what they browse afterwards takes over.
+  const savePicks = () => {
+    for (const id of picked) noteInterest('favourite', { category: id });
+  };
 
   const toggleChain = (id: string) =>
     updateSettings({ myChains: myChains.includes(id) ? myChains.filter((c) => c !== id) : [...myChains, id] });
@@ -109,6 +122,18 @@ export default function Onboarding() {
 
         {step === 2 ? (
           <View style={styles.block}>
+            <Text style={styles.h1}>Τι σε ενδιαφέρει;</Text>
+            <Text style={styles.text}>Διάλεξε όσα θέλεις, για να βλέπεις πρώτα αυτά. Μπορείς να το προσπεράσεις.</Text>
+            <View style={styles.picks}>
+              {categories.filter((c) => c.id !== 'Άλλο').map((c) => (
+                <Chip key={c.id} label={c.full} selected={picked.includes(c.id)} onPress={() => togglePick(c.id)} />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {step === CONSENT ? (
+          <View style={styles.block}>
             {/* Short and plain (persona test 2026-12-02: the long version read as
                 «scary» to the older testers). Same facts, same equal-weight choice. */}
             <Text style={styles.h1}>Μια ερώτηση ακόμα</Text>
@@ -121,9 +146,15 @@ export default function Onboarding() {
       </ScrollView>
 
       <View style={styles.footer}>
-        {step < 2 ? (
+        {step < CONSENT ? (
           <>
-            <Pressable style={styles.primary} onPress={() => setStep(step + 1)} accessibilityRole="button">
+            <Pressable
+              style={styles.primary}
+              onPress={() => {
+                if (step === 2) savePicks();
+                setStep(step + 1);
+              }}
+              accessibilityRole="button">
               <Text style={styles.primaryText}>Επόμενο</Text>
             </Pressable>
             <View style={styles.links}>
@@ -133,7 +164,7 @@ export default function Onboarding() {
                 </Pressable>
               ) : null}
               {/* The statistics choice is never skipped, only the stores. */}
-              <Pressable style={styles.linkBtn} onPress={() => setStep(2)} accessibilityRole="button">
+              <Pressable style={styles.linkBtn} onPress={() => setStep(CONSENT)} accessibilityRole="button">
                 <Text style={styles.linkText}>Παράλειψη</Text>
               </Pressable>
             </View>
@@ -149,7 +180,7 @@ export default function Onboarding() {
                 <Text style={styles.choiceText}>Ναι</Text>
               </Pressable>
             </View>
-            <Pressable style={styles.linkBtn} onPress={() => setStep(1)} accessibilityRole="button">
+            <Pressable style={styles.linkBtn} onPress={() => setStep(2)} accessibilityRole="button">
               <Text style={styles.linkText}>Πίσω</Text>
             </Pressable>
           </>
@@ -165,6 +196,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     content: { padding: Space[6], paddingTop: Space[7], flexGrow: 1 },
     step: { ...T.text.caption, color: C.ink3Text, marginBottom: Space[5] },
     block: { gap: Space[4] },
+    picks: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
     h1: { ...T.text.hero, color: C.ink },
     h1Italic: { ...T.text.heroItalic, color: C.brandText, marginTop: -Space[3] },
     text: { ...T.text.body, color: C.ink },
