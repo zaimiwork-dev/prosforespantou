@@ -4,6 +4,7 @@ import { packCount, samePack, statedPieces } from './packaging';
 describe('packCount', () => {
   it('reads multibuy bundles', () => {
     expect(packCount('Coca Cola 330ml. 5+1Δώρο')).toBe(6);
+    expect(packCount('ΓΙΩΤΗΣ ΚΡΕΜΑ ΚΑΡΑΜΕΛΕ 4Χ100ΓΡ.')).toBe(4); // Greek Χ (Γαλαξίας)
     expect(packCount('ΜΠΥΡΑ ΝΥΜΦΗ ΚΟΥΤΙ LAGER 6*330ML')).toBe(6);
     expect(packCount('Nutri Valley 6x250ml')).toBe(6);
   });

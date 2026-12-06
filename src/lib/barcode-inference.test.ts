@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inferBarcodes, type SameVerdict } from './barcode-inference.ts';
+import { inferBarcodes, partnerCandidates, sizeAgrees, type SameVerdict } from './barcode-inference.ts';
 
 const SANOLA = '5201005001466';
 const ALLATINI = '5201010110016';
@@ -48,5 +48,46 @@ describe('inferBarcodes', () => {
 
   it('ignores in-store codes on the partner', () => {
     expect(inferBarcodes({ verdicts: [v({})], gtinsOf: gtins([['ab#A1', ['2101368000003']]]) }).inferred).toEqual([]);
+  });
+});
+
+describe('partnerCandidates', () => {
+  const DOVE = '8720181291715';
+  const DOVE_200 = '8720181291722';
+  const anchor = (over: Partial<import('./barcode-inference.ts').PartnerAnchor>) => ({
+    chain: 'ab', code: 'A1', name: 'DOVE Αποσμητικό Spray Invisible Fresh 150ml', gtin: DOVE, ...over,
+  });
+  const item = { chain: 'sklavenitis', code: 'S1', name: 'DOVE Αποσμητικό Σπρέι Invisible Fresh 150ml' };
+
+  it('proposes a proven look-alike of another store', () => {
+    const r = partnerCandidates({ items: [item], anchors: [anchor({})] });
+    expect(r.map((c) => c.anchor.gtin)).toEqual([DOVE]);
+  });
+
+  it('never proposes another size, the same store, or an in-store code', () => {
+    expect(partnerCandidates({ items: [item], anchors: [anchor({ name: 'DOVE Αποσμητικό Spray Invisible Fresh 250ml', gtin: DOVE_200 })] })).toEqual([]);
+    expect(partnerCandidates({ items: [item], anchors: [anchor({ chain: 'sklavenitis' })] })).toEqual([]);
+    expect(partnerCandidates({ items: [item], anchors: [anchor({ gtin: '2101368000003' })] })).toEqual([]);
+  });
+
+  it('keeps one anchor per GTIN, best first, at most perItem', () => {
+    const r = partnerCandidates({
+      items: [item],
+      anchors: [anchor({}), anchor({ chain: 'mymarket', code: 'Y1', name: 'Dove Invisible Fresh Αποσμητικό Spray 150ml' }), anchor({ chain: 'masoutis', code: 'M1', name: 'Dove Αποσμητικό Invisible Fresh Σπρέι 150ml', gtin: '8720181291708' })],
+      perItem: 2,
+    });
+    expect(r).toHaveLength(2);
+    expect(new Set(r.map((c) => c.anchor.gtin)).size).toBe(2);
+  });
+});
+
+describe('sizeAgrees', () => {
+  it('treats a size stated on one side only as a mismatch', () => {
+    expect(sizeAgrees('ELVIVE Dream Long Σαμπουάν 700ml', 'ELVIVE DREAM LONG ΜΑΣΚΑ ΓΙΑ ΜΑΚΡΙΑ ΜΑΛΛΙΑ')).toBe(false);
+    expect(sizeAgrees('PALETTE Βαφή Μαλλιών Νο1 Μαύρο Μπλε', 'PALETTE Intensive Color 1 Μαύρο Μπλε')).toBe(true);
+    expect(sizeAgrees('ΦΑΓΕ Total 2% 1kg', 'Φάγε Total 2% 1000gr')).toBe(true);
+    expect(sizeAgrees('ΦΑΓΕ Total 2% 1kg', 'Φάγε Total 2% 500gr')).toBe(false);
+    expect(sizeAgrees('DIXAN Υγρό Ρούχων Φρεσκάδα Ωκεανού 32μεζ', 'Dixan Υγρό Απορρυπαντικό Φρεσκάδα Ωκεανού 1,44lt 32μεζ')).toBe(true);
+    expect(sizeAgrees('DIXAN Υγρό Ρούχων 32μεζ', 'Dixan Υγρό Απορρυπαντικό 1,92lt 42μεζ')).toBe(false);
   });
 });

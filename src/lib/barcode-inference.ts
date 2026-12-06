@@ -15,10 +15,27 @@
 // 'inferred' (scripts/barcodes-from-verdicts.mjs): the fold uses it to put the
 // item on the GTIN's Product; barcode-links never treats it as proof.
 import { isUniversalGtin } from './gtin.ts';
-import { sameSize } from './packaging.ts';
+import { sameSize, statedPieces } from './packaging.ts';
+import { netQuantity } from './pack-info.ts';
 import { mentionsWord } from './gtin-fold.ts';
+import { foldText, phoneticKey } from './product-linker.ts';
+import { COMPARISON_SIMILARITY_FLOOR, nameSimilarity, numberConflict, quantityConflict, variantConflict } from './offer-similarity.ts';
 
 export const INFER_CHAINS = ['sklavenitis', 'marketin', 'discountmarkt', 'lidl'];
+
+// A barcode is one exact size. sameSize has «no opinion» when one name states
+// no size (right for showing two offers side by side, too loose here: Galaxias'
+// sizeless «ELVIVE DREAM LONG ΜΑΣΚΑ» would pass for the 700ml shampoo). So a
+// weight/volume stated on one side only is a mismatch — unless both names
+// state the same count of washes or pieces, which is how detergents and
+// nappies are sized («32μεζ» vs «1,44lt 32μεζ»). Neither side stating any
+// size (a hair dye shade) still passes on the rest.
+export function sizeAgrees(a: string, b: string): boolean {
+  if (!sameSize(a, b)) return false;
+  if ((netQuantity(a) === null) === (netQuantity(b) === null)) return true;
+  const pieces = statedPieces(a);
+  return pieces !== null && pieces === statedPieces(b);
+}
 
 export type SameVerdict = {
   chainA: string; codeA: string | null; nameA: string;
@@ -48,7 +65,7 @@ export function inferBarcodes(input: {
       if (universal(key).length > 0) continue; // it has its own barcode
       const theirs = universal(`${otherChain}#${otherCode}`);
       if (theirs.length !== 1) continue;
-      if (!sameSize(name, otherName)) { skipped.size++; continue; }
+      if (!sizeAgrees(name, otherName)) { skipped.size++; continue; }
       if (!mentionsWord(name, otherName)) { skipped.brand++; continue; }
       const item = found.get(key) ?? { chain, code, name, byGtin: new Map<string, Set<string>>() };
       item.byGtin.set(theirs[0], (item.byGtin.get(theirs[0]) ?? new Set<string>()).add(v.model));
@@ -62,4 +79,54 @@ export function inferBarcodes(input: {
     inferred.push({ chain: item.chain, code: item.code, name: item.name, gtin, via: [...models].sort().join(',') });
   }
   return { inferred, skipped };
+}
+
+// ── Partners worth asking the judge about (scripts/barcode-partners.mjs) ──
+// The nightly link proposer only suggests pairs that put a price comparison
+// on screen, at a high name score. A deduction needs neither: any item whose
+// own GTIN is proven will do as a partner, whether or not we hold its price.
+// So for each barcode-less item of the four stores: the closest look-alikes
+// among proven items of other stores — same brand word, same net size, no
+// flavour/count/number clash (sizeAgrees), names at least COMPARISON_SIMILARITY_FLOOR
+// alike — at most `perItem`, one per GTIN. Only candidates: the judge decides.
+export type PartnerItem = { chain: string; code: string; name: string; brand?: string | null; priority?: number };
+export type PartnerAnchor = { chain: string; code: string; name: string; gtin: string; brand?: string | null };
+export type PartnerCandidate = { item: PartnerItem; anchor: PartnerAnchor; score: number };
+
+const wordKeys = (s: string) => [...new Set(foldText(s).split(/[^\p{L}\d]+/u).filter((w) => w.length >= 3).map(phoneticKey))];
+
+export function partnerCandidates(input: {
+  items: PartnerItem[];
+  anchors: PartnerAnchor[];
+  perItem?: number;
+  floor?: number;
+}): PartnerCandidate[] {
+  const perItem = input.perItem ?? 2;
+  const floor = input.floor ?? COMPARISON_SIMILARITY_FLOOR;
+  const byFirstWord = new Map<string, PartnerAnchor[]>();
+  for (const a of input.anchors) {
+    if (!isUniversalGtin(a.gtin)) continue;
+    const first = wordKeys(a.name)[0];
+    if (!first) continue;
+    const list = byFirstWord.get(first) ?? [];
+    list.push(a);
+    byFirstWord.set(first, list);
+  }
+  const out: PartnerCandidate[] = [];
+  for (const item of input.items) {
+    const best = new Map<string, PartnerCandidate>(); // gtin → best anchor
+    for (const key of wordKeys(item.name)) {
+      for (const a of byFirstWord.get(key) ?? []) {
+        if (a.chain === item.chain) continue;
+        if (!sizeAgrees(item.name, a.name) || !mentionsWord(item.name, a.name)) continue;
+        if (variantConflict(item.name, a.name) || quantityConflict(item.name, a.name) || numberConflict(item.name, a.name)) continue;
+        const score = nameSimilarity(item.name, a.name);
+        if (score < floor) continue;
+        const prev = best.get(a.gtin);
+        if (!prev || score > prev.score) best.set(a.gtin, { item, anchor: a, score });
+      }
+    }
+    out.push(...[...best.values()].sort((x, y) => y.score - x.score).slice(0, perItem));
+  }
+  return out;
 }

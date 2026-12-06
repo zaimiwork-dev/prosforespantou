@@ -27,7 +27,8 @@ export function packCount(name: string | null | undefined): number {
   // The first number must not be glued to a word ("SPF50+ 40ml" is a sun
   // factor, not a 50+40 multibuy) — found auditing mappings 2026-06-12.
   if ((m = t.match(/(?<![a-zα-ωά-ώ0-9])(\d+)\s*\+\s*(\d+)/))) return parseInt(m[1], 10) + parseInt(m[2], 10);
-  if ((m = t.match(/(?<![a-zα-ωά-ώ0-9])(\d+)\s*[x×*]\s*\d+/))) return parseInt(m[1], 10);
+  // Greek «Χ» too (Γαλαξίας: «4Χ100ΓΡ.» is the 4x100g pack, 2026-12-06).
+  if ((m = t.match(/(?<![a-zα-ωά-ώ0-9])(\d+)\s*[x×*χ]\s*\d+/))) return parseInt(m[1], 10);
   return 1;
 }
 

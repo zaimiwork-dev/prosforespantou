@@ -705,6 +705,26 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      - name: Barcode partners → AI judge (pairs that can give a barcode-less item its GTIN)
+        # 2026-12-06: the item-links step below only proposes pairs that put a price
+        # comparison on screen, at a high name score. For every barcode-less
+        # live offer of Σκλαβενίτης / Market In / Discount Markt / Lidl this
+        # proposes its closest look-alikes among items whose own GTIN is proven
+        # (same brand, size, no flavour/count clash); never-judged pairs go to
+        # the same judge (word-identical → 'name-exact', rest Groq). LIMIT 400
+        # so the comparison checks below keep most of the daily budget.
+        # BEFORE inferred_barcodes: tonight's 'same' answers are tonight's barcodes.
+        # See src/scripts/barcode-partners.mjs + lib/barcode-inference partnerCandidates.
+        id: barcode_partners
+        continue-on-error: true
+        run: |
+          OUT=/tmp/barcode-partners.json node src/scripts/barcode-partners.mjs
+          LINKS_META=/tmp/barcode-partners.json node src/scripts/verify-comparisons.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '400'
       - name: Deduced barcodes for stores that publish none (from confirmed matches)
         # 2026-12-06 (owner: «we need to find the barcodes somehow»): Market In,
         # Σκλαβενίτης, Lidl and Discount Markt give no barcode anywhere we can
@@ -839,7 +859,7 @@ jobs:
         if: always()
         run: |
           failed=""
-          for pair in             "ab:${{ steps.r_ab.outcome }}"             "sklavenitis:${{ steps.r_sklavenitis.outcome }}"             "bazaar:${{ steps.r_bazaar.outcome }}"             "mymarket:${{ steps.r_mymarket.outcome }}"             "masoutis-web:${{ steps.r_masoutis_web.outcome }}"             "masoutis-leaflet:${{ steps.r_masoutis_leaflet.outcome }}"             "lidl:${{ steps.r_lidl.outcome }}"             "recompute-verdicts:${{ steps.rc_verdicts.outcome }}"             "recompute-hotness:${{ steps.rc_hotness.outcome }}"             "wolt-image-barcodes:${{ steps.wolt_image_barcodes.outcome }}"             "barcode-links:${{ steps.barcode_links.outcome }}"             "inferred-barcodes:${{ steps.inferred_barcodes.outcome }}"             "gtin-fold:${{ steps.gtin_fold.outcome }}"             "item-links:${{ steps.item_links.outcome }}"             "verify-comparisons:${{ steps.verify_pairs.outcome }}"             "recompute-comparison:${{ steps.rc_compare.outcome }}"             "watches:${{ steps.watches.outcome }}"             "prune-leaflets:${{ steps.prune_leaflets.outcome }}"; do
+          for pair in             "ab:${{ steps.r_ab.outcome }}"             "sklavenitis:${{ steps.r_sklavenitis.outcome }}"             "bazaar:${{ steps.r_bazaar.outcome }}"             "mymarket:${{ steps.r_mymarket.outcome }}"             "masoutis-web:${{ steps.r_masoutis_web.outcome }}"             "masoutis-leaflet:${{ steps.r_masoutis_leaflet.outcome }}"             "lidl:${{ steps.r_lidl.outcome }}"             "recompute-verdicts:${{ steps.rc_verdicts.outcome }}"             "recompute-hotness:${{ steps.rc_hotness.outcome }}"             "wolt-image-barcodes:${{ steps.wolt_image_barcodes.outcome }}"             "barcode-links:${{ steps.barcode_links.outcome }}"             "barcode-partners:${{ steps.barcode_partners.outcome }}"             "inferred-barcodes:${{ steps.inferred_barcodes.outcome }}"             "gtin-fold:${{ steps.gtin_fold.outcome }}"             "item-links:${{ steps.item_links.outcome }}"             "verify-comparisons:${{ steps.verify_pairs.outcome }}"             "recompute-comparison:${{ steps.rc_compare.outcome }}"             "watches:${{ steps.watches.outcome }}"             "prune-leaflets:${{ steps.prune_leaflets.outcome }}"; do
             name="${pair%%:*}"; outcome="${pair#*:}"
             echo "  $name -> $outcome"
             if [ "$outcome" = "failure" ]; then failed="$failed $name"; fi
