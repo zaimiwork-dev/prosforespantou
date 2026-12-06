@@ -129,6 +129,7 @@ on:
           - discountmarkt
           - claude-auth-check
           - barcode-lookups
+          - ab-barcode-probe
       limit:
         description: 'Cap items for a *-resolver-only smoke run (blank = no cap)'
         required: false
@@ -988,6 +989,26 @@ jobs:
           name: discountmarkt-probe
           path: /tmp/discountmarkt-probe.json
           if-no-files-found: ignore
+
+  ab-barcode-probe:
+    # Read-only (2026-12-06): does AB's own search answer a barcode with AB's
+    # item? www.ab.gr blocks the dev PC, so this can only run here. Reads the
+    # persisted-query hash from the DB; writes nothing.
+    if: github.event.inputs.chain == 'ab-barcode-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: node src/scripts/probe-ab-barcode-search.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
   ab-pq-probe:
     # Read-only discovery for the AB persisted-query hash. www.ab.gr blocks the
