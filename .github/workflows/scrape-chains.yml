@@ -150,6 +150,11 @@ on:
         required: false
         default: ''
         type: string
+      store:
+        description: 'barcode-lookups only: one store (masoutis, mymarket or ab); blank = all three'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -179,21 +184,24 @@ env:
 jobs:
   barcode-lookups:
     # 2026-12-06 (owner: «we need a way to register all of our items in
-    # barcodes, that is the number one priority»). Μασούτης and My Market give
-    # no barcode in their item data, but their own site search answers a
-    # barcode with their item. Each night asks about up to 3,000 barcodes per
-    # store that it has not asked before (or that are due again), first those
-    # filed under a product that store sells. Hits → item_barcodes (source
-    # 'store-search'); the resolvers job's barcode_links step (04:00) turns
-    # them into links. Every answer is remembered in barcode_lookups. See
-    # src/scripts/barcode-lookup.mjs + src/scripts/lib/store-barcode-search.mjs.
+    # barcodes, that is the number one priority»). Μασούτης, My Market and AB
+    # give no barcode in their item data, but their own site search answers a
+    # barcode with their item (src/scripts/lib/store-barcode-search.mjs). Each
+    # night asks about up to 3,000 barcodes per store that it has not asked
+    # before (or that are due again), first those filed under a product that
+    # store sells. Hits → item_barcodes (source 'store-search'); the resolvers
+    # job's barcode_links step (04:00) turns them into links. Every answer is
+    # remembered in barcode_lookups. A manual run with a `limit` gets a long
+    # budget (first fill); `store` picks one store.
+    # ubuntu-24.04: AB reads its search hash with Playwright, which has no
+    # Chromium build for ubuntu-latest (26.04) yet.
     if: github.event.schedule == '30 0 * * *' || github.event.inputs.chain == 'barcode-lookups'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        store: [masoutis, mymarket]
+        store: ${{ fromJSON(github.event.inputs.store && format('["{0}"]', github.event.inputs.store) || '["masoutis","mymarket","ab"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -202,6 +210,8 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npx prisma generate
+      - if: matrix.store == 'ab'
+        run: npx playwright install --with-deps chromium
       - run: node src/scripts/barcode-lookup.mjs
         env:
           CHAIN: ${{ matrix.store }}
@@ -209,7 +219,7 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           LIMIT: ${{ github.event.inputs.limit || '3000' }}
           PACE_MS: '1000'
-          MAX_MINUTES: '75'
+          MAX_MINUTES: ${{ github.event.inputs.limit && '330' || '75' }}
 
   kritikos-offers:
     if: github.event.schedule == '0 2 * * *' || github.event.inputs.chain == 'kritikos-offers'
@@ -241,7 +251,7 @@ jobs:
 
   ab-offers:
     if: github.event.schedule == '0 3 * * *' || github.event.schedule == '10 22 * * *' || github.event.inputs.chain == 'ab-offers'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright (hash recovery) has no Chromium build for ubuntu-latest (26.04) yet
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -1028,7 +1038,7 @@ jobs:
     # Manual entry point for the same recovery the ab-offers job runs itself.
     # Useful to heal the hash ahead of the next nightly run.
     if: github.event.inputs.chain == 'ab-pq-recover'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright (hash recovery) has no Chromium build for ubuntu-latest (26.04) yet
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

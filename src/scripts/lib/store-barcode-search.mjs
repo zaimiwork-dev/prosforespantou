@@ -5,6 +5,10 @@
 //             page; Itemcode = the typed text) — 8 of 9 exact, 0 wrong, 1 none
 //   My Market GET /search?query=<barcode> (the site's «scan the code» search)
 //             — one product card, the same item code our offers scraper reads
+//   AB        GET /api/v1/?operationName=GetProductSearch (the site's search
+//             page; persisted-query hash read once per run from the page in a
+//             browser — ab.gr serves GitHub runners only) — 4 of 6 exact, 1 none,
+//             1 a nameless placeholder item «.» (ignored, see realItem)
 // Their item records still carry no barcode field (Μασούτης `Barcode` is null),
 // so asking is the only way in. src/scripts/barcode-lookup.mjs drives it.
 import { load } from 'cheerio';
@@ -42,13 +46,34 @@ export function myMarketItems(html) {
   return [...seen.values()];
 }
 
+// AB's search answers some barcodes with a placeholder item named «.»: an
+// item without a real name is never a hit.
+const realItem = (it) => (String(it?.name ?? '').match(/\p{L}/gu) || []).length >= 3;
+
+/** AB GetProductSearch answer → its items, brand in front (AB keeps it apart). */
+export function abItems(json) {
+  const d = json?.data || {};
+  const box = d.productSearch || d.productSearchV2 || Object.values(d).find((v) => v && Array.isArray(v.products));
+  const seen = new Map();
+  for (const p of box?.products || []) {
+    const code = p?.code != null ? String(p.code).trim() : '';
+    if (!code || seen.has(code)) continue;
+    const name = String(p.name ?? '').replace(/\s+/g, ' ').trim();
+    const brand = String(p.manufacturerName ?? '').replace(/\s+/g, ' ').trim();
+    const full = brand && brand !== '-' && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name;
+    seen.set(code, { code, name: full });
+  }
+  return [...seen.values()];
+}
+
 /**
  * What one answer means. results: 1 = a hit (code + name), 0 = the store does
  * not have it, 2+ = ambiguous (not used), -1 = one item whose stated net size
  * disagrees with EVERY name we know for this barcode (a search that matched
  * the digits loosely — not used, kept for review).
  */
-export function decideLookup(items, knownNames = []) {
+export function decideLookup(allItems, knownNames = []) {
+  const items = allItems.filter(realItem);
   if (!items.length) return { results: 0, code: null, name: null };
   if (items.length > 1) return { results: items.length, code: null, name: null };
   const [it] = items;
@@ -92,4 +117,62 @@ function makeMyMarket() {
   };
 }
 
-export const STORE_SEARCHES = { masoutis: makeMasoutis, mymarket: makeMyMarket };
+// AB's Apollo client sends a persisted-query hash, computed at runtime in the
+// browser; it changes when AB ships a new build. Read it from one real search
+// page load (Playwright, loaded only for AB), reuse it for the whole run, and
+// read it again if AB answers PersistedQueryNotFound.
+let stealthUsed = false;
+export async function captureAbSearchHash() {
+  const { chromium } = await import('playwright-extra');
+  if (!stealthUsed) {
+    const { default: stealth } = await import('puppeteer-extra-plugin-stealth');
+    chromium.use(stealth());
+    stealthUsed = true;
+  }
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await (await browser.newContext({ locale: 'el-GR', userAgent: UA })).newPage();
+    let hash = null;
+    page.on('request', (req) => {
+      const u = req.url();
+      if (!/ab\.gr\/api\/v1/.test(u) || !/operationName=GetProductSearch/.test(u)) return;
+      try { hash = JSON.parse(new URL(u).searchParams.get('extensions')).persistedQuery.sha256Hash; } catch { /* keep looking */ }
+    });
+    await page.goto('https://www.ab.gr/search?q=nescafe', { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
+    for (let i = 0; i < 20 && !hash; i++) await new Promise((r) => setTimeout(r, 500));
+    if (!hash) throw new Error('AB search hash not seen on the search page');
+    return hash;
+  } finally {
+    await browser.close();
+  }
+}
+
+function makeAb() {
+  const H = {
+    'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'el-GR,el;q=0.9',
+    Origin: 'https://www.ab.gr', Referer: 'https://www.ab.gr/search',
+    'x-apollo-operation-name': 'GetProductSearch', 'apollo-require-preflight': 'true',
+  };
+  let hash = process.env.AB_SEARCH_HASH || null;
+  const urlFor = (barcode) => {
+    // The page's own variables, with spelling suggestions OFF: a barcode must
+    // never be «corrected» into a different number.
+    const variables = { lang: 'gr', searchQuery: barcode, pageNumber: 0, pageSize: 20, filterFlag: true, fields: 'PRODUCT_TILE', plainChildCategories: true, useSpellingSuggestion: false };
+    const ext = { persistedQuery: { version: 1, sha256Hash: hash } };
+    return `https://www.ab.gr/api/v1/?operationName=GetProductSearch&variables=${encodeURIComponent(JSON.stringify(variables))}&extensions=${encodeURIComponent(JSON.stringify(ext))}`;
+  };
+  return async function search(barcode) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!hash) hash = await captureAbSearchHash();
+      const r = await fetchWithBackoff(urlFor(barcode), { headers: H }, { label: `AB search ${barcode}` });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const j = await r.json();
+      if (j.errors?.some((e) => /PersistedQueryNotFound/i.test(e.message || ''))) { hash = null; continue; }
+      if (j.errors) throw new Error(`GraphQL: ${JSON.stringify(j.errors).slice(0, 160)}`);
+      return abItems(j);
+    }
+    throw new Error('AB search hash rejected twice');
+  };
+}
+
+export const STORE_SEARCHES = { masoutis: makeMasoutis, mymarket: makeMyMarket, ab: makeAb };

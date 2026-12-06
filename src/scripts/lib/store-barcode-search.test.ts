@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideLookup, masoutisItems, myMarketItems } from './store-barcode-search.mjs';
+import { abItems, decideLookup, masoutisItems, myMarketItems } from './store-barcode-search.mjs';
 
 describe('masoutisItems', () => {
   it('keeps result rows with an item code and skips suggestion rows', () => {
@@ -23,7 +23,24 @@ describe('myMarketItems', () => {
   });
 });
 
+describe('abItems', () => {
+  it('reads AB search products and puts the brand in front', () => {
+    const json = { data: { productSearch: { products: [
+      { code: '7089793', name: 'Κουλούρια Καρότο 230g', manufacturerName: 'ΤΣΑΝΑΚΙΑ' },
+      { code: '7554140', name: 'NATURA Αντισηπτικό Gel 400ml', manufacturerName: 'Natura' },
+    ] } } };
+    expect(abItems(json)).toEqual([
+      { code: '7089793', name: 'ΤΣΑΝΑΚΙΑ Κουλούρια Καρότο 230g' },
+      { code: '7554140', name: 'NATURA Αντισηπτικό Gel 400ml' },
+    ]);
+    expect(abItems({ data: {} })).toEqual([]);
+  });
+});
+
 describe('decideLookup', () => {
+  it('a nameless placeholder item («.») is not a hit', () => {
+    expect(decideLookup([{ code: '7847032', name: '.' }], ['Freelact Stracciatella 2x150g']).results).toBe(0);
+  });
   const molto = { code: '3864121', name: 'Molto Κρουασάν Πραλίνα Φουντουκιού 98γρ.' };
   it('one item is a hit', () => {
     expect(decideLookup([molto], ['MOLTO Κρουασάν Πραλίνα Φουντουκιού 98g'])).toEqual({ results: 1, ...molto });
