@@ -11,6 +11,7 @@ import 'dotenv/config';
 import { computeHotScore } from '../../lib/hotness.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
+import { isUniversalGtin } from '../../lib/gtin.ts';
 import { snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, offerReappeared } from './snapshot-seen.mjs';
 import { revalidateSite } from './revalidate-site.mjs';
 
@@ -46,6 +47,14 @@ export function normalizeBarcode(raw) {
     return twelve + gtin13CheckDigit(twelve);
   }
   return s;
+}
+// The barcode that may tie an item to a Product: a universal GTIN only. An
+// in-store code (2…, weight/price in the digits — lib/gtin) is the store's own
+// number and can mean a different item in another store, so it never proves a
+// match. normalizeBarcode itself keeps it (catalogs filter on "has a code").
+export function matchableBarcode(raw) {
+  const bc = normalizeBarcode(raw);
+  return bc && isUniversalGtin(bc) ? bc : null;
 }
 
 // ── Small DB retry — survives Neon/Supabase pooler cold-start ────────────────
@@ -98,7 +107,7 @@ async function matchItem(prisma, item, chain, dryRun) {
       // item carries a barcode and the mapping isn't already barcode-proven.
       // Cost: ONE extra product lookup per still-unstamped item, which drops to
       // zero as the stamps land (`matchedVia === 'barcode'` short-circuits).
-      const itemBarcode = normalizeBarcode(item.barcode);
+      const itemBarcode = matchableBarcode(item.barcode);
       if (itemBarcode && mapping.matchedVia !== 'barcode') {
         const byBarcode = await prisma.product.findUnique({
           where: { barcode: itemBarcode },
@@ -129,7 +138,7 @@ async function matchItem(prisma, item, chain, dryRun) {
   }
 
   // 2. Barcode → canonical Product. Record a mapping so step 1 hits next time.
-  const barcode = normalizeBarcode(item.barcode);
+  const barcode = matchableBarcode(item.barcode);
   if (barcode) {
     const product = await prisma.product.findUnique({ where: { barcode } });
     if (product) {
@@ -443,7 +452,7 @@ export async function ingestBaseline({ chain, items, dryRun = false }) {
   // Barcode lookup only for items the SKU map didn't already resolve.
   const needBarcode = [...new Set(
     valid.filter((it) => !(it.chainItemcode && skuToPid.has(String(it.chainItemcode))))
-      .map((it) => normalizeBarcode(it.barcode)).filter(Boolean)
+      .map((it) => matchableBarcode(it.barcode)).filter(Boolean)
   )];
   const barcodeToPid = new Map();
   for (let i = 0; i < needBarcode.length; i += 500) {
@@ -457,7 +466,7 @@ export async function ingestBaseline({ chain, items, dryRun = false }) {
   const wantPrice = new Map(); // productId → shelf price
   for (const it of valid) {
     const pid = (it.chainItemcode && skuToPid.get(String(it.chainItemcode)))
-      || barcodeToPid.get(normalizeBarcode(it.barcode))
+      || barcodeToPid.get(matchableBarcode(it.barcode))
       || nameToPid.get(it.name);
     if (!pid) { out.unmatched++; continue; }
     out.matched++;

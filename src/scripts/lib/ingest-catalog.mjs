@@ -30,7 +30,7 @@
 // Batched for 10k–20k-row catalogs. Safety: 0 valid items → no-op, never deletes.
 
 import { revalidateSite } from './revalidate-site.mjs';
-import { SM_MAPPING, normalizeBarcode, withDbRetry } from './ingest-offers.mjs';
+import { SM_MAPPING, normalizeBarcode, matchableBarcode, withDbRetry } from './ingest-offers.mjs';
 import { recordItemBarcodes, recordItemNames } from './item-barcodes.mjs';
 import { normItemcode, fetchLatestRows, bumpLastSeen, pickSnapshotIdsToBump, planNormalSnapshots } from './snapshot-seen.mjs';
 import {
@@ -113,7 +113,9 @@ export async function ingestCatalog({
   // (normal chain catalogs) or a barcode (supplemental canonical catalogs).
   const valid = items.filter((it) => {
     if (!it || !it.name || !(it.price > 0)) return false;
-    if (requireBarcode && !normalizeBarcode(it.barcode)) return false;
+    // An in-store code is no canonical key (lib/gtin): with no SKU mapping to
+    // find the row again, it would create a fresh Product every run.
+    if (requireBarcode && !matchableBarcode(it.barcode)) return false;
     return writeMappings ? Boolean(it.chainItemcode) : Boolean(it.chainItemcode || normalizeBarcode(it.barcode));
   });
   out.skipped = items.length - valid.length;
@@ -181,7 +183,9 @@ export async function ingestCatalog({
   const skuToPid = new Map(mappings.map((m) => [String(m.chainItemcode), m.productId]));
   const skuToVia = new Map(mappings.map((m) => [String(m.chainItemcode), m.matchedVia]));
 
-  const barcodes = [...new Set(valid.map((it) => normalizeBarcode(it.barcode)).filter(Boolean))];
+  // Only a universal GTIN finds, joins or seeds a Product (matchableBarcode): an
+  // in-store code would merge two stores' different items that reuse a number.
+  const barcodes = [...new Set(valid.map((it) => matchableBarcode(it.barcode)).filter(Boolean))];
   const barcodeToPid = new Map();
   for (let i = 0; i < barcodes.length; i += 500) {
     const chunk = barcodes.slice(i, i + 500);
@@ -198,7 +202,7 @@ export async function ingestCatalog({
     // runs legitimately carry the same product several times.
     const wouldCreate = new Set();
     for (const it of valid) {
-      const bc = normalizeBarcode(it.barcode);
+      const bc = matchableBarcode(it.barcode);
       if (skuToPid.has(String(it.chainItemcode)) || (bc && barcodeToPid.has(bc))) continue;
       if (bc) {
         if (wouldCreate.has(bc)) continue;
@@ -224,7 +228,7 @@ export async function ingestCatalog({
   const toRefresh = []; // [productId, item] — only when refreshFields is on
   for (const it of valid) {
     const sku = String(it.chainItemcode);
-    const bc = normalizeBarcode(it.barcode);
+    const bc = matchableBarcode(it.barcode);
     try {
       let pid = skuToPid.get(sku) || (bc ? barcodeToPid.get(bc) : null);
       if (pid) {

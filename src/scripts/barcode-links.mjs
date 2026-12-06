@@ -31,9 +31,13 @@ async function run() {
   const { attachByName, barcodePairs } = await import('../lib/barcode-links.ts');
   const { pairKeyOf } = await import('../lib/comparison-verdict.ts');
   const { sameSize } = await import('../lib/packaging.ts');
+  const { isUniversalGtin } = await import('../lib/gtin.ts');
 
-  const listings = await prisma.$queryRawUnsafe(
+  // Universal GTINs only (2026-12-06): an in-store code (prefix 2…, weight or
+  // price in the digits) means a different thing in every store — lib/gtin.
+  const allListings = await prisma.$queryRawUnsafe(
     `SELECT id::text, source, chain, name, barcode, chain_itemcode AS "chainItemcode" FROM item_barcodes`);
+  const listings = allListings.filter((l) => isUniversalGtin(l.barcode));
   const mappings = await prisma.$queryRawUnsafe(
     `SELECT m.supermarket AS chain, m.chain_itemcode AS code, m.item_name AS "itemName", m.matched_via AS via,
             p.name AS "productName", p.barcode AS "productBarcode"
@@ -43,7 +47,7 @@ async function run() {
   // name when that product was created FROM this store's catalog.
   const storeName = (m) => m.itemName || (m.via === 'catalog' ? m.productName : null);
   const items = live.map((m) => ({ chain: m.chain, code: m.code, name: storeName(m) })).filter((i) => i.name);
-  console.log(`🔎 barcode listings: ${listings.length} (${listings.filter((l) => l.chainItemcode).length} already on a store item); store items with their own name: ${items.length} of ${live.length}`);
+  console.log(`🔎 barcode listings: ${listings.length} (${listings.filter((l) => l.chainItemcode).length} already on a store item; ${allListings.length - listings.length} in-store/invalid codes ignored); store items with their own name: ${items.length} of ${live.length}`);
 
   // 1. Attach.
   const attach = attachByName(listings.filter((l) => !SKIP_CHAINS.has(l.chain)), items);
@@ -72,7 +76,7 @@ async function run() {
     tagged.push({ item: { chain: l.chain, code, name }, barcode: l.barcode });
   }
   for (const m of live) {
-    if (m.via === 'barcode' && m.productBarcode) tagged.push({ item: { chain: m.chain, code: m.code, name: m.itemName || m.productName }, barcode: m.productBarcode });
+    if (m.via === 'barcode' && isUniversalGtin(m.productBarcode)) tagged.push({ item: { chain: m.chain, code: m.code, name: m.itemName || m.productName }, barcode: m.productBarcode });
   }
   const pairs = barcodePairs(tagged);
   const perChain = {};
@@ -141,7 +145,7 @@ async function run() {
   const productUpgrades = [];
   const seenProductPairs = new Set();
   for (const m of live) {
-    if (!m.productBarcode || withOwnBarcode.has(`${m.chain}#${m.code}`)) continue;
+    if (!isUniversalGtin(m.productBarcode) || withOwnBarcode.has(`${m.chain}#${m.code}`)) continue;
     const name = storeName(m) || m.productName;
     for (const anchor of anchorsByBarcode.get(m.productBarcode) ?? []) {
       if (anchor.chain === m.chain) continue;

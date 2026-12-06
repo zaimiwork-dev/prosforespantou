@@ -43,9 +43,10 @@ const MAX_FAILS_IN_A_ROW = 15;
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const { recordItemBarcodes } = await import('./lib/item-barcodes.mjs');
+  const { isUniversalGtin } = await import('../lib/gtin.ts');
   const deadline = Date.now() + MAX_MINUTES * 60_000;
 
-  const todo = await prisma.$queryRawUnsafe(`
+  const candidates = await prisma.$queryRawUnsafe(`
     WITH live AS (
       SELECT DISTINCT supermarket, chain_itemcode FROM discounts WHERE is_active AND chain_itemcode IS NOT NULL
     ), here AS (
@@ -68,6 +69,9 @@ async function run() {
                       AND q.checked_at > now() - (CASE WHEN q.results = 1 THEN $3::int ELSE $2::int END) * interval '1 day')
     ORDER BY bc.sold_here DESC, bc.on_offer DESC, random()
     LIMIT $4`, CHAIN, MISS_RECHECK_DAYS, HIT_RECHECK_DAYS, LIMIT);
+  // Universal GTINs only: a store answers an in-store code (Γαλαξίας's 2…
+  // weighed and deli items) with whatever ITS code means — lib/gtin.
+  const todo = candidates.filter((t) => isUniversalGtin(t.barcode));
   const soldHere = todo.filter((t) => t.sold_here).length;
   const onOffer = todo.filter((t) => t.on_offer).length;
   console.log(`🔎 ${CHAIN}: ${todo.length} barcodes to ask (${soldHere} filed under a product ${CHAIN} sells, ${onOffer} on offer somewhere)${DRY_RUN ? ' (DRY_RUN — nothing written)' : ''}`);
