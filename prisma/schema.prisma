@@ -47,6 +47,7 @@ model Product {
   pendingMatches PendingMatch[]
   matchCache  MatchCache[]
   chainMappings ChainProductMapping[]
+  barcodeAliases ProductBarcode[]
 
   @@index([storeId])
   @@index([supermarket])
@@ -543,6 +544,23 @@ model ComparisonVerdict {
 // 0 = the store does not have it; 2+ = ambiguous, not used; -1 = one item whose
 // stated net size disagrees with every name we know for the barcode, not used).
 // Created by src/scripts/ensure-barcode-lookups.mjs (NOT db push).
+// A product's OTHER universal GTINs (owner 2026-12-07: «yes do the barcode
+// aliases»): a new pack design, a Greek and an imported code. Product.barcode
+// stays the main one; a GTIN here, or on a record merged into this one, finds
+// this Product in every barcode lookup (lib/barcode-products). Filled by
+// scripts/merge-barcode-aliases.mjs (lib/barcode-aliases decides). Created by
+// scripts/ensure-product-barcodes.mjs, not db push.
+model ProductBarcode {
+  barcode   String   @id
+  productId String   @db.Uuid @map("product_id")
+  source    String   @default("alias")
+  createdAt DateTime @default(now()) @map("created_at")
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_barcodes")
+}
+
 model BarcodeLookup {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   chain         String

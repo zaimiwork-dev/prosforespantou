@@ -34,6 +34,8 @@ export function planGtinFolds(input: {
   // itemKey → itemKeys it was judged «different» from (owner, audit, or an AI
   // verdict the barcode step left standing because the net sizes differ).
   differentWith: Map<string, Set<string>>;
+  // A Product's other GTINs (product_barcodes, lib/barcode-aliases).
+  aliases?: { barcode: string; productId: string }[];
 }): FoldPlan {
   const gtinsOf = new Map<string, Set<string>>();
   const perGtinStore = new Map<string, number>();
@@ -46,8 +48,23 @@ export function planGtinFolds(input: {
     gtinsOf.set(k, set);
   }
   const productsById = new Map(input.products.map((p) => [p.id, p]));
+  // A GTIN names the live Product: its own record, or — for a record already
+  // merged away, or an alias — the record it went into (2026-12-07).
+  const live = (id: string | undefined): FoldProduct | null => {
+    let p = id ? productsById.get(id) : undefined;
+    for (let hop = 0; p?.mergedIntoId && hop < 6; hop++) p = productsById.get(p.mergedIntoId);
+    return p && !p.mergedIntoId ? p : null;
+  };
   const productByGtin = new Map<string, FoldProduct>();
-  for (const p of input.products) if (p.barcode && !p.mergedIntoId && isUniversalGtin(p.barcode)) productByGtin.set(p.barcode, p);
+  for (const p of input.products) {
+    if (!p.barcode || !isUniversalGtin(p.barcode)) continue;
+    const l = live(p.id);
+    if (l) productByGtin.set(p.barcode, l);
+  }
+  for (const a of input.aliases ?? []) {
+    const l = live(a.productId);
+    if (l && !productByGtin.has(a.barcode)) productByGtin.set(a.barcode, l);
+  }
   const itemsOn = new Map<string, Set<string>>();
   const mappingsOn = new Map<string, number>();
   for (const m of input.mappings) {
@@ -60,17 +77,25 @@ export function planGtinFolds(input: {
     const key = itemKey(m.chain, m.code);
     const gtins = gtinsOf.get(key);
     if (!gtins) continue;
-    if (gtins.size > 1) { plan.skipped.severalGtins++; continue; }
-    const gtin = [...gtins][0];
-    const target = productByGtin.get(gtin);
+    // Several GTINs are fine when they all name ONE Product (aliases).
+    const targets = new Map<string, FoldProduct>();
+    let unresolved = 0;
+    for (const g of gtins) {
+      const t = productByGtin.get(g);
+      if (t) targets.set(t.id, t);
+      else unresolved++;
+    }
+    if (gtins.size > 1 && (targets.size > 1 || unresolved > 0)) { plan.skipped.severalGtins++; continue; }
+    const target = [...targets.values()][0];
     if (!target) { plan.skipped.noTarget++; continue; }
+    const gtin = target.barcode && gtins.has(target.barcode) ? target.barcode : [...gtins][0];
     if (target.id === m.productId) continue;
     const current = productsById.get(m.productId);
     // Its record already carries ANOTHER universal GTIN: one of the two is
     // wrong (a name match, or a multipack/unit barcode) — left for a person.
     if (current?.barcode && isUniversalGtin(current.barcode)) { plan.skipped.conflict++; continue; }
     // A barcode on several of one store's items is a generic code, not proof.
-    if ((perGtinStore.get(`${gtin}|${m.chain}`) ?? 0) > MAX_ITEMS_PER_BARCODE_PER_STORE) { plan.skipped.crowded++; continue; }
+    if ([...gtins].some((g) => (perGtinStore.get(`${g}|${m.chain}`) ?? 0) > MAX_ITEMS_PER_BARCODE_PER_STORE)) { plan.skipped.crowded++; continue; }
     const name = m.itemName || current?.name || '';
     if (!sameSize(name, target.name)) { plan.skipped.size++; continue; }
     const judged = input.differentWith.get(key);

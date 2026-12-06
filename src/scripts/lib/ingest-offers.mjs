@@ -12,6 +12,7 @@ import { computeHotScore } from '../../lib/hotness.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
 import { isUniversalGtin } from '../../lib/gtin.ts';
+import { productIdByBarcode, productIdsByBarcode } from '../../lib/barcode-products.ts';
 import { snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, offerReappeared } from './snapshot-seen.mjs';
 import { revalidateSite } from './revalidate-site.mjs';
 
@@ -109,10 +110,9 @@ async function matchItem(prisma, item, chain, dryRun) {
       // zero as the stamps land (`matchedVia === 'barcode'` short-circuits).
       const itemBarcode = matchableBarcode(item.barcode);
       if (itemBarcode && mapping.matchedVia !== 'barcode') {
-        const byBarcode = await prisma.product.findUnique({
-          where: { barcode: itemBarcode },
-          select: { id: true },
-        });
+        // Main GTIN, alias, or a merged record's — always the live Product (lib/barcode-products).
+        const byBarcodeId = await productIdByBarcode(prisma, itemBarcode);
+        const byBarcode = byBarcodeId ? { id: byBarcodeId } : null;
         if (byBarcode && byBarcode.id === mapping.productId) {
           // Same product, now proven. Stamp it.
           if (!dryRun) {
@@ -140,10 +140,10 @@ async function matchItem(prisma, item, chain, dryRun) {
   // 2. Barcode → canonical Product. Record a mapping so step 1 hits next time.
   const barcode = matchableBarcode(item.barcode);
   if (barcode) {
-    const product = await prisma.product.findUnique({ where: { barcode } });
-    if (product) {
-      await bind(product.id, 'barcode');
-      return { productId: product.id, via: 'barcode' };
+    const productId = await productIdByBarcode(prisma, barcode);
+    if (productId) {
+      await bind(productId, 'barcode');
+      return { productId, via: 'barcode' };
     }
   }
 
@@ -457,9 +457,9 @@ export async function ingestBaseline({ chain, items, dryRun = false }) {
   const barcodeToPid = new Map();
   for (let i = 0; i < needBarcode.length; i += 500) {
     const chunk = needBarcode.slice(i, i + 500);
-    const prods = await withDbRetry('baseline barcodes', () =>
-      prisma.product.findMany({ where: { barcode: { in: chunk } }, select: { id: true, barcode: true } }));
-    for (const p of prods) if (p.barcode) barcodeToPid.set(p.barcode, p.id);
+    // Main GTIN, alias, or a merged record's — always the live Product (lib/barcode-products).
+    const found = await withDbRetry('baseline barcodes', () => productIdsByBarcode(prisma, chunk));
+    for (const [code, id] of found) barcodeToPid.set(code, id);
   }
 
   // Resolve each item → productId (one row per product per run).

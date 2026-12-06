@@ -35,7 +35,7 @@ async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const { planGtinFolds, betterName } = await import('../lib/gtin-fold.ts');
 
-  const [itemGtins, mappings, products, verdicts] = await Promise.all([
+  const [itemGtins, mappings, products, verdicts, aliases] = await Promise.all([
     prisma.$queryRawUnsafe(`SELECT source, chain, chain_itemcode AS code, barcode FROM item_barcodes
                             WHERE chain_itemcode IS NOT NULL AND chain <> ALL ($1::text[])`, SKIP_CHAINS),
     prisma.$queryRawUnsafe(`SELECT supermarket AS chain, chain_itemcode AS code, product_id::text AS "productId", item_name AS "itemName", matched_via AS via
@@ -43,6 +43,9 @@ async function run() {
     prisma.$queryRawUnsafe(`SELECT id::text, name, brand, barcode, merged_into::text AS "mergedIntoId" FROM products`),
     prisma.$queryRawUnsafe(`SELECT chain_a, code_a, chain_b, code_b FROM comparison_verdicts
                             WHERE verdict = 'different' AND code_a IS NOT NULL AND code_b IS NOT NULL`),
+    // A Product's other GTINs (merge-barcode-aliases): an item carrying one of
+    // them moves onto that Product too.
+    prisma.$queryRawUnsafe(`SELECT barcode, product_id::text AS "productId" FROM product_barcodes`),
   ]);
   const differentWith = new Map();
   const judge = (a, b) => differentWith.set(a, (differentWith.get(a) ?? new Set()).add(b));
@@ -63,7 +66,7 @@ async function run() {
   const viaOf = (f) => (deducedItems.has(`${f.chain}#${f.code}`) && !provenItems.has(`${f.chain}#${f.code}`) ? 'inferred' : 'barcode');
   const movable = mappings.filter((m) => !SKIP_CHAINS.includes(m.chain));
   // Shell detection needs every mapping (a retired chain's too), folding only the live ones.
-  const plan = planGtinFolds({ itemGtins, mappings: movable, products, differentWith });
+  const plan = planGtinFolds({ itemGtins, mappings: movable, products, differentWith, aliases });
   const allOn = new Map();
   for (const m of mappings) allOn.set(m.productId, (allOn.get(m.productId) ?? 0) + 1);
   const liveOn = new Map();

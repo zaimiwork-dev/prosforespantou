@@ -53,6 +53,15 @@ describe('planGtinFolds', () => {
     expect(none.skipped.noTarget).toBe(1);
   });
 
+  it('moves an item whose several GTINs all name one Product (an alias)', () => {
+    const other = '5449000000996'; // Fanta in another pack design
+    const p = plan({
+      itemGtins: [{ chain: 'masoutis', code: 'M1', barcode: FANTA }, { chain: 'masoutis', code: 'M1', barcode: other }],
+      aliases: [{ barcode: other, productId: 'gtin-fanta' }],
+    });
+    expect(p.folds).toEqual([expect.objectContaining({ code: 'M1', to: 'gtin-fanta', gtin: FANTA })]);
+  });
+
   it('leaves a record that carries another universal GTIN for a person', () => {
     const p = plan({ products: products.map((x) => (x.id === 'masoutis-fanta' ? { ...x, barcode: NIVEA } : x)) });
     expect(p.folds).toEqual([]);

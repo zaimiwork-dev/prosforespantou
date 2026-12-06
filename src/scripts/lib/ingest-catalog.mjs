@@ -40,6 +40,7 @@ import {
   CATALOG_VOLUME_MIN_SAMPLES,
 } from '../../lib/pipeline-health.ts';
 import { representativeCatalogCount } from '../../lib/catalog-run-count.ts';
+import { productIdsByBarcode } from '../../lib/barcode-products.ts';
 
 async function recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabel) {
   if (dryRun) return;
@@ -189,9 +190,9 @@ export async function ingestCatalog({
   const barcodeToPid = new Map();
   for (let i = 0; i < barcodes.length; i += 500) {
     const chunk = barcodes.slice(i, i + 500);
-    const prods = await withDbRetry('catalog barcodes', () =>
-      prisma.product.findMany({ where: { barcode: { in: chunk } }, select: { id: true, barcode: true } }));
-    for (const p of prods) if (p.barcode) barcodeToPid.set(p.barcode, p.id);
+    // Main GTIN, alias, or a merged record's — always the live Product (lib/barcode-products).
+    const found = await withDbRetry('catalog barcodes', () => productIdsByBarcode(prisma, chunk));
+    for (const [code, id] of found) barcodeToPid.set(code, id);
   }
 
   if (dryRun) {

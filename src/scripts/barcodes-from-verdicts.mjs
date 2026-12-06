@@ -36,10 +36,15 @@ async function run() {
                               AND model <> ALL ($1::text[]) AND (chain_a = ANY ($2::text[]) OR chain_b = ANY ($2::text[]))`,
     SKIP_MODELS, INFER_CHAINS),
   ]);
+  // A product's other GTINs (product_barcodes, merge-barcode-aliases) count as
+  // its main one: partners holding two aliases of one product agree.
+  const mainOf = new Map((await prisma.$queryRawUnsafe(
+    `SELECT a.barcode, p.barcode AS main FROM product_barcodes a JOIN products p ON p.id = a.product_id
+     WHERE p.barcode IS NOT NULL AND p.merged_into IS NULL`)).map((r) => [r.barcode, r.main]));
   const gtinsOf = new Map();
   for (const r of proven) {
     const k = `${r.chain}#${r.code}`;
-    gtinsOf.set(k, (gtinsOf.get(k) ?? new Set()).add(r.barcode));
+    gtinsOf.set(k, (gtinsOf.get(k) ?? new Set()).add(mainOf.get(r.barcode) ?? r.barcode));
   }
   const verdicts = verdictRows.map((r) => ({
     chainA: r.chain_a, codeA: r.code_a, nameA: r.name_a, chainB: r.chain_b, codeB: r.code_b, nameB: r.name_b, model: r.model,

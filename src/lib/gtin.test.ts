@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { isUniversalGtin } from './gtin.ts';
 
 describe('isUniversalGtin', () => {
+  it('refuses all-zero placeholders', () => {
+    expect(isUniversalGtin('0000000000000')).toBe(false);
+    expect(isUniversalGtin('00000000000000')).toBe(false);
+  });
+
   it('accepts makers\' barcodes', () => {
     expect(isUniversalGtin('5449000345172')).toBe(true); // Fanta 4x500ml
     expect(isUniversalGtin('4006000229591')).toBe(true); // Nivea
