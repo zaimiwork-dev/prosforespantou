@@ -1,17 +1,19 @@
 // Read-only probe (2026-12-06, owner: «we need a way to register all of our
 // items in barcodes»): does AB's own search answer a barcode with AB's item?
 // www.ab.gr blocks the dev PC but serves GitHub runners, so this runs in the
-// workflow (chain=ab-barcode-probe). No writes. Known pairs come from Wolt
-// picture names (item_barcodes source 'wolt-image', proven 1,217/14).
+// workflow (chain=ab-barcode-probe). No writes.
 //
-// Tries, per barcode: ProductList (the API the site's listing pages use) as a
-// SEARCH with the barcode as searchQuery, then as keywords, then the site's
-// search page HTML. Prints which AB item codes came back.
-import dotenv from 'dotenv';
-import { KNOWN_PQ_HASH, AB_ENDPOINT, AB_API_HEADERS, resolvePqHash, extractScriptUrls, listBuildManifestChunks } from './lib/ab-persisted-query.mjs';
+// Round 1 asked ProductList (the listing API) as a search — even the word
+// control «nescafe» came back empty, so that is not the site's search. The
+// site's search page uses its own operation, GetProductSearch
+// (productSearchV2(searchQuery, …)). This round opens the real search page in
+// a browser, captures that request + answer, then replays the captured hash
+// with plain fetch (what a nightly job would do) for each known pair.
+// Known pairs come from Wolt picture names (item_barcodes 'wolt-image').
+import { chromium } from 'playwright-extra';
+import stealth from 'puppeteer-extra-plugin-stealth';
 
-dotenv.config({ path: '.env.local' });
-dotenv.config();
+chromium.use(stealth());
 
 const PAIRS = [
   ['7089793', '5204653002236', 'ΤΣΑΝΑΚΙΑ Κουλούρια Καρότο 230g'],
@@ -22,75 +24,64 @@ const PAIRS = [
   ['7757691', '5000204410969', 'RAID Αντικουνουπικό Ανταλλακτικό 2x36ml'],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36';
 
-let hash = KNOWN_PQ_HASH;
-if (process.env.DATABASE_URL) {
-  try {
-    const { default: prisma } = await import('../lib/prisma.ts');
-    hash = await resolvePqHash(prisma);
-    await prisma.$disconnect();
-  } catch (e) { console.log('hash from DB failed, using compiled-in:', e.message); }
+function productsOf(json) {
+  const d = json?.data || {};
+  const box = d.productSearch || d.productSearchV2 || Object.values(d).find((v) => v && Array.isArray(v.products));
+  return (box?.products || []).map((p) => ({ code: String(p.code ?? ''), name: p.name }));
 }
 
-function url(vars) {
-  const variables = encodeURIComponent(JSON.stringify({
-    productListingType: 'SEARCH', lang: 'gr', productCodes: '', categoryCode: '', excludedProductCodes: '', brands: '',
-    keywords: '', productTypes: '', lazyLoadCount: 10, pageNumber: 0, sort: '', searchQuery: '',
-    hideProductsWithoutPromo: false, hideUnavailableProducts: false, maxItemsToDisplay: 0, includePotentialActivatableOffers: false,
-    ...vars,
-  }));
-  const ext = encodeURIComponent(JSON.stringify({ persistedQuery: { version: 1, sha256Hash: hash } }));
-  return `${AB_ENDPOINT}?operationName=ProductList&variables=${variables}&extensions=${ext}`;
+const browser = await chromium.launch({ headless: true });
+const ctx = await browser.newContext({ locale: 'el-GR', userAgent: UA });
+const page = await ctx.newPage();
+let captured = null; // { url, products }
+page.on('response', async (res) => {
+  const u = res.url();
+  if (!/ab\.gr\/api\/v1/.test(u) || !/GetProductSearch/.test(u)) return;
+  try { captured = { url: u, products: productsOf(await res.json()) }; } catch { /* not json */ }
+});
+
+async function viaBrowser(q) {
+  captured = null;
+  await page.goto(`https://www.ab.gr/search?q=${encodeURIComponent(q)}`, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
+  for (let i = 0; i < 20 && !captured; i++) await sleep(500);
+  return captured;
 }
 
-async function viaApi(label, vars, want) {
-  try {
-    const r = await fetch(url(vars), { headers: { ...AB_API_HEADERS, Referer: 'https://www.ab.gr/search' } });
-    const t = await r.text();
-    let j = null;
-    try { j = JSON.parse(t); } catch { /* not JSON */ }
-    const prods = j?.data?.productList?.products || [];
-    const codes = prods.map((p) => `${p.code} ${p.name}`);
-    const hit = prods.some((p) => String(p.code) === want);
-    console.log(`  ${label}: HTTP ${r.status} ${j?.errors ? 'ERR ' + JSON.stringify(j.errors).slice(0, 160) : ''} n=${prods.length} ${hit ? (prods.length === 1 ? 'EXACT' : 'AMONG') : 'miss'} ${JSON.stringify(codes.slice(0, 3))}`);
-  } catch (e) { console.log(`  ${label}: ${e.message}`); }
+const control = await viaBrowser('nescafe');
+console.log(`CONTROL «nescafe» via browser: ${control ? `n=${control.products.length} ${JSON.stringify(control.products.slice(0, 3))}` : 'no GetProductSearch request seen'}`);
+if (control) {
+  const u = new URL(control.url);
+  console.log(`  captured: operationName=${u.searchParams.get('operationName')}`);
+  console.log(`  variables=${u.searchParams.get('variables')}`);
+  console.log(`  extensions=${u.searchParams.get('extensions')}`);
 }
 
-// Control: the same calls with a WORD. If these also return nothing, the
-// barcode misses above say nothing about AB — the call shape is wrong.
-console.log('\nCONTROL «nescafe»');
-await viaApi('SEARCH searchQuery', { searchQuery: 'nescafe' }, '7755578'); await sleep(1500);
-await viaApi('SEARCH keywords', { keywords: 'nescafe' }, '7755578'); await sleep(1500);
-await viaApi('TEXT_SEARCH searchQuery', { productListingType: 'TEXT_SEARCH', searchQuery: 'nescafe' }, '7755578'); await sleep(1500);
-
-// Recon: which listing types and search operations does the site's code use?
-{
-  const H = { 'User-Agent': AB_API_HEADERS['User-Agent'], 'Accept-Language': 'el-GR' };
-  const html = await (await fetch('https://www.ab.gr/search?q=nescafe', { headers: H })).text();
-  const inline = extractScriptUrls(html);
-  const { chunks } = await listBuildManifestChunks({ html, headers: H });
-  const all = [...new Set([...inline, ...chunks])];
-  const types = new Set(); const ops = new Map();
-  for (const u of all.slice(0, 400)) {
-    let src; try { const r = await fetch(u, { headers: H }); if (!r.ok) continue; src = await r.text(); } catch { continue; }
-    for (const m of src.matchAll(/["']([A-Z][A-Z_]*SEARCH[A-Z_]*)["']/g)) types.add(m[1]);
-    for (const m of src.matchAll(/(?:operationName|query|name:\{kind:"Name",value:)\s*[:=]?\s*["']?(\w*[Ss]earch\w*)/g)) {
-      if (!ops.has(m[1])) { const i = m.index; ops.set(m[1], src.slice(Math.max(0, i - 120), i + 260).replace(/\s+/g, ' ')); }
-    }
-  }
-  console.log(`\nRECON scanned ${all.length} bundles; listing types: ${[...types].join(', ')}`);
-  for (const [k, v] of [...ops].slice(0, 25)) console.log(`  op ${k}: …${v}…`);
-}
-
+let ok = 0, wrong = 0, none = 0;
 for (const [want, barcode, name] of PAIRS) {
-  console.log(`\n${barcode} → want AB ${want} (${name})`);
-  await viaApi('SEARCH searchQuery', { searchQuery: barcode }, want); await sleep(1500);
-  await viaApi('SEARCH keywords', { keywords: barcode }, want); await sleep(1500);
-  await viaApi('TEXT_SEARCH searchQuery', { productListingType: 'TEXT_SEARCH', searchQuery: barcode }, want); await sleep(1500);
-  try {
-    const r = await fetch(`https://www.ab.gr/search?q=${barcode}`, { headers: { 'User-Agent': AB_API_HEADERS['User-Agent'], 'Accept-Language': 'el-GR' } });
-    const html = await r.text();
-    console.log(`  search page: HTTP ${r.status} len=${html.length} want-code-in-page=${html.includes(want)} barcode-in-page=${html.includes(barcode)}`);
-  } catch (e) { console.log(`  search page: ${e.message}`); }
+  const b = await viaBrowser(barcode);
+  const codes = b?.products.map((p) => p.code) || [];
+  const v = !b ? 'NO-REQUEST' : !codes.length ? 'NONE' : codes.includes(want) ? (codes.length === 1 ? 'EXACT' : 'AMONG') : 'WRONG';
+  if (v === 'EXACT' || v === 'AMONG') ok++; else if (v === 'WRONG') wrong++; else none++;
+  console.log(`${v.padEnd(10)} ${barcode} want ${want} (${name}) got ${JSON.stringify((b?.products || []).slice(0, 3))}`);
   await sleep(1500);
 }
+console.log({ ok, wrong, none });
+
+// Replay without a browser: same URL, searchQuery swapped for a barcode.
+if (control) {
+  const u = new URL(control.url);
+  const vars = JSON.parse(u.searchParams.get('variables'));
+  for (const [want, barcode] of PAIRS.slice(0, 3)) {
+    vars.searchQuery = barcode;
+    u.searchParams.set('variables', JSON.stringify(vars));
+    const r = await fetch(u.toString(), { headers: { 'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'el-GR', Origin: 'https://www.ab.gr', Referer: 'https://www.ab.gr/search', 'x-apollo-operation-name': 'GetProductSearch', 'apollo-require-preflight': 'true' } });
+    let prods = [];
+    let err = '';
+    try { const j = await r.json(); prods = productsOf(j); if (j.errors) err = JSON.stringify(j.errors).slice(0, 150); } catch (e) { err = e.message; }
+    console.log(`REPLAY ${barcode} want ${want}: HTTP ${r.status} ${err} n=${prods.length} ${JSON.stringify(prods.slice(0, 2))}`);
+    await sleep(1500);
+  }
+}
+await browser.close();

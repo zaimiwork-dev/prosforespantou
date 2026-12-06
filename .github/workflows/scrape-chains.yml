@@ -992,8 +992,8 @@ jobs:
 
   ab-barcode-probe:
     # Read-only (2026-12-06): does AB's own search answer a barcode with AB's
-    # item? www.ab.gr blocks the dev PC, so this can only run here. Reads the
-    # persisted-query hash from the DB; writes nothing.
+    # item? www.ab.gr blocks the dev PC, so this can only run here. Opens the
+    # site's search page in a browser and captures its search call; no DB, no writes.
     if: github.event.inputs.chain == 'ab-barcode-probe'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1004,11 +1004,8 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
-      - run: npx prisma generate
+      - run: npx playwright install --with-deps chromium
       - run: node src/scripts/probe-ab-barcode-search.mjs
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
   ab-pq-probe:
     # Read-only discovery for the AB persisted-query hash. www.ab.gr blocks the
