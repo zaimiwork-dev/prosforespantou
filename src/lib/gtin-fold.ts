@@ -12,6 +12,8 @@
 import { isUniversalGtin } from './gtin.ts';
 import { sameSize } from './packaging.ts';
 import { MAX_ITEMS_PER_BARCODE_PER_STORE } from './barcode-links.ts';
+import { foldText } from './product-linker.ts';
+import { greekSoundKey, latinSoundKeys } from './search-query.ts';
 
 export type FoldMapping = { chain: string; code: string; productId: string; itemName: string | null };
 export type FoldProduct = { id: string; name: string; barcode: string | null; mergedIntoId: string | null };
@@ -99,14 +101,31 @@ export function planGtinFolds(input: {
 // written normally («Μινέρβα Ηλιέλαιο 1lt.») move onto such a record, the
 // record takes one of theirs — AB's and My Market's wording first, Μασούτης'
 // last (its names carry label words like «ΙΔΙΩΤΙΚΗ ΕΤΙΚΕΤΑ» and a trailing dot).
-// null = keep the current name.
+// Only a wording that states the same size and keeps the brand (the record's
+// brand, else its first word, Greek or Latin spelling: «ΑΜΙΤΑ» = «Amita»);
+// the first pass took «Σοκολάτα Γάλακτος Φράουλα 100gr» for «ΠΑΥΛΙΔΗΣ …» and a
+// 300g wording for a 105g croissant (12-06). Callers pass barcode-proven
+// items only. null = keep the current name: capitals with the brand beat a
+// tidy name without it.
 const NAME_ORDER = ['ab', 'mymarket', 'sklavenitis', 'bazaar', 'masoutis'];
 const shouting = (s: string) => /\p{L}/u.test(s) && !/\p{Ll}/u.test(s);
-export function betterName(current: string, candidates: { chain: string; name: string }[]): string | null {
+const wordsOf = (s: string) => foldText(s).split(/[^\p{L}\d]+/u).filter((w) => w.length >= 2);
+const soundsOf = (w: string) => (/^[α-ω]+$/.test(w) ? [greekSoundKey(w)] : /^[a-z]+$/.test(w) ? latinSoundKeys(w) : [w]);
+export function mentionsWord(text: string, word: string): boolean {
+  const b = wordsOf(word)[0];
+  if (!b) return true;
+  const sounds = new Set(soundsOf(b));
+  return wordsOf(text).some((w) => w === b
+    || (Math.min(w.length, b.length) >= 3 && (w.startsWith(b) || b.startsWith(w)))
+    || soundsOf(w).some((k) => sounds.has(k)));
+}
+export function betterName(current: string, candidates: { chain: string; name: string }[], brand?: string | null): string | null {
   if (!shouting(current)) return null;
+  const keep = brand?.trim() || current;
   const rank = (c: string) => { const i = NAME_ORDER.indexOf(c); return i < 0 ? NAME_ORDER.length : i; };
   const pick = candidates
-    .filter((c) => c.name && !shouting(c.name) && (c.name.match(/\p{L}/gu) ?? []).length >= 3)
+    .filter((c) => c.name && !shouting(c.name) && (c.name.match(/\p{L}/gu) ?? []).length >= 3
+      && sameSize(current, c.name) && mentionsWord(c.name, keep))
     .sort((a, b) => rank(a.chain) - rank(b.chain))[0];
   return pick ? pick.name.trim().replace(/\.$/, '') : null;
 }

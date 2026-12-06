@@ -94,3 +94,24 @@ describe('betterName', () => {
     expect(betterName('ΜΙΝΕΡΒΑ ΗΛΙΕΛΑΙΟ 1L', [{ chain: 'ab', name: 'MINERVA ΗΛΙΕΛΑΙΟ 1L' }])).toBeNull();
   });
 });
+
+describe('betterName keeps the brand and the size (12-06 first pass)', () => {
+  it('keeps capitals rather than drop the brand', () => {
+    expect(betterName('ΠΑΥΛΙΔΗΣ ΣΟΚΟΛΑΤΑ ΓΕΜ. ΦΡΑΟΥΛΑ 100ΓΡ', [{ chain: 'mymarket', name: 'Σοκολάτα Γάλακτος Φράουλα 100gr' }])).toBeNull();
+    expect(betterName('LOR ΚΑΦΕΣ PUMPKIN SPICE CAPS 10ΤΕΜ', [{ chain: 'ab', name: 'Κάψουλες Καφέ Espresso Pumpkin Spice 10x5.2g' }])).toBeNull();
+  });
+
+  it('never takes a wording of another size', () => {
+    expect(betterName('ΟΙΚ. ΣΤΕΡΓΙΟΥ ΚΡΟΥΑΣΑΝ ΠΡΑΛΙΝΑ 105ΓΡ', [{ chain: 'ab', name: 'ΣΤΕΡΓΙΟΥ Κρουασάν Πραλίνα 300g' }])).toBeNull();
+  });
+
+  it('accepts the brand in the other alphabet or spelling', () => {
+    expect(betterName('ΑΜΙΤΑ ΡΟΔΑΚΙΝΟ 250ML', [{ chain: 'ab', name: 'Amita Χυμός Ροδάκινο Νέκταρ 250ml' }])).toBe('Amita Χυμός Ροδάκινο Νέκταρ 250ml');
+    expect(betterName('LAYS CHIPS ΑΛΑΤΙ & ΞΥΔΙ 120ΓΡ', [{ chain: 'mymarket', name: "Lay's Γεύση Αλάτι Ξύδι 120gr" }])).toBe("Lay's Γεύση Αλάτι Ξύδι 120gr");
+  });
+
+  it('checks the record\'s brand when it has one', () => {
+    expect(betterName('ΣΝΙΤΣΕΛ ΚΟΤΟΠ.MIMIKOS 470ΓΡ', [{ chain: 'mymarket', name: 'Mimikos Σνίτσελ Κοτόπουλο Ελληνικό Νωπό 470gr' }], 'MIMIKOS'))
+      .toBe('Mimikos Σνίτσελ Κοτόπουλο Ελληνικό Νωπό 470gr');
+  });
+});

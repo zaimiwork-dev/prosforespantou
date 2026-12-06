@@ -15,7 +15,7 @@
 // Pure + strip-safe (no enums/decorators) — imported by .mjs-style client
 // components and server actions alike.
 
-import { categorize } from './categories';
+import { categorize } from './categories.ts';
 import { isSimpleQuery, parseQuery, UNIT_PATTERNS, type ParsedQuery, type QueryNumber } from './search-query.ts';
 
 const GREEKLISH_MAP: Record<string, string> = {
