@@ -5,8 +5,9 @@
 const fold = (s: string) => s.toLowerCase().replace(/ς/g, 'σ').normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 const LABELS: { label: string; re: RegExp }[] = [
-  { label: 'Χωρίς λακτόζη', re: /χωρισ\s+λακτοζη|lactose[\s-]?free|lacto[\s-]?free|χ\/λακτοζ/ },
-  { label: 'Χωρίς γλουτένη', re: /χωρισ\s+γλουτενη|gluten[\s-]?free/ },
+  // [χx]: some stores type «Xωρίς» with a Latin X (mapping audit 12-06).
+  { label: 'Χωρίς λακτόζη', re: /[χx]ωρισ\s+λακτοζη|lactose[\s-]?free|lacto[\s-]?free|χ\/λακτοζ/ },
+  { label: 'Χωρίς γλουτένη', re: /[χx]ωρισ\s+γλουτενη|gluten[\s-]?free/ },
   { label: 'Βιολογικό', re: /(^|[^a-zα-ω])(βιολογικ|bio|organic)/ },
 ];
 

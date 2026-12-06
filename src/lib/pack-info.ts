@@ -95,7 +95,11 @@ const DOSES_RE = /(\d{1,3})\s*(?:μεζ|mez|πλυσ)/;
 // "τιμή κιλού" / "το κιλό" — the listed price IS already per kilo.
 const PER_KILO_RE = /(?:τιμη\s+κιλου|το\s+κιλο|ανα\s+κιλο|\/\s*κιλο)/;
 
-const num = (s: string) => parseFloat(s.replace(',', '.'));
+// «1.480ml» is 1480 ml (a Greek thousands dot), not 1,48 ml (mapping audit
+// 12-06: «1.480ml» vs «1,48lt» looked like different sizes). Only for small
+// units, where 1–99 ml/g would be an odd pack size.
+const num = (s: string, unit = '') =>
+  /^\d{1,2}[.,]\d{3}$/.test(s) && /^(ml|gr|g|γρ)$/.test(unit) ? parseFloat(s.replace(/[.,]/, '')) : parseFloat(s.replace(',', '.'));
 const toBase = (value: number, unit: string): { qty: number; per: 'κιλό' | 'λίτρο' } => {
   if (unit === 'kg' || unit.startsWith('κιλ')) return { qty: value * 1000, per: 'κιλό' };
   if (unit === 'lt' || unit === 'l') return { qty: value * 1000, per: 'λίτρο' };
@@ -141,15 +145,18 @@ export function unitPrice(name: string | null | undefined, price: number | null 
     qty = plusQty.qty; per = plusQty.per;
   } else if (multi) {
     const count = parseInt(multi[1], 10) + plusGift(n);
-    const base = toBase(num(multi[2]), multi[3]);
+    const base = toBase(num(multi[2], multi[3]), multi[3]);
     if (count >= 1 && count <= 99) { qty = count * base.qty; per = base.per; }
   } else {
     const size = n.match(SIZE_RE);
     if (size) {
-      const base = toBase(num(size[1]), size[2]);
+      const base = toBase(num(size[1], size[2]), size[2]);
       qty = base.qty; per = base.per;
       const pack = parsePack(name);
       if (pack && pack.via === 'gift') qty *= pack.units;
+      // «330ml (6τεμ)»: for drinks a volume and a piece count = volume per piece.
+      // Weights with a count are usually the total («Ferrero 24τεμ 300g»).
+      else if (pack && pack.via === 'count' && base.per === 'λίτρο') qty *= pack.units;
     }
   }
   if (qty && per && qty >= 20 && qty <= 50_000) {
@@ -197,14 +204,15 @@ export function netQuantity(name: string | null | undefined): { qty: number; per
   const multi = n.match(MULTI_SIZE_RE);
   if (multi) {
     const count = parseInt(multi[1], 10) + plusGift(n);
-    const base = toBase(num(multi[2]), multi[3]);
+    const base = toBase(num(multi[2], multi[3]), multi[3]);
     return count >= 1 && count <= 99 ? { qty: count * base.qty, per: base.per } : null;
   }
   const size = n.match(SIZE_RE);
   if (!size) return null;
-  const base = toBase(num(size[1]), size[2]);
+  const base = toBase(num(size[1], size[2]), size[2]);
   const pack = parsePack(name);
-  return { qty: pack && pack.via === 'gift' ? base.qty * pack.units : base.qty, per: base.per };
+  const times = pack && (pack.via === 'gift' || (pack.via === 'count' && base.per === 'λίτρο')) ? pack.units : 1;
+  return { qty: base.qty * times, per: base.per };
 }
 
 // Two names for «the same item» must state the same net quantity (within 10 %)
@@ -215,13 +223,35 @@ export function sameNetSize(a: string | null | undefined, b: string | null | und
   const qa = netQuantity(a);
   const qb = netQuantity(b);
   if (!qa || !qb || qa.per !== qb.per) return true;
-  return Math.abs(qa.qty - qb.qty) <= 0.1 * Math.max(qa.qty, qb.qty);
+  // Every way each name can be read (mapping audit 12-06): «80g x 3» = 240 g,
+  // «4τεμ 23,5gr» may be 23,5 g or 4 × 23,5 g. Different only if NO reading of
+  // one matches a reading of the other.
+  const ra = sizeReadings(a as string, qa.qty);
+  const rb = sizeReadings(b as string, qb.qty);
+  return ra.some((x) => rb.some((y) => Math.abs(x - y) <= 0.1 * Math.max(x, y)));
+}
+
+// «80g x 3», «500gr x4τμχ», «10 Τεμάχια x 10gr»: size first, count after.
+const SIZE_X_COUNT_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg)\.?\s*[x×*χ]\s*(\d{1,2})(?![\d.,])/;
+function sizeReadings(name: string, qty: number): number[] {
+  const out = [qty];
+  const n = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const rev = n.match(SIZE_X_COUNT_RE);
+  if (rev) {
+    const one = toBase(num(rev[1], rev[2]), rev[2]).qty;
+    const k = parseInt(rev[3], 10);
+    if (k >= 2 && k <= 99) out.push(one * k);
+  }
+  const pack = parsePack(name);
+  // Only a piece COUNT («4τεμ 23,5gr») is ambiguous; «6x400γρ» is already 2400 g.
+  if (pack && pack.via === 'count' && pack.units >= 2) { out.push(qty * pack.units); out.push(qty / pack.units); }
+  return out;
 }
 
 // «1kg + 250g» → 1250 g; null when the two parts are not the same kind.
 function sumPlus(m: RegExpMatchArray): { qty: number; per: 'κιλό' | 'λίτρο' } | null {
-  const a = toBase(num(m[1]), m[2]);
-  const b = toBase(num(m[3]), m[4]);
+  const a = toBase(num(m[1], m[2]), m[2]);
+  const b = toBase(num(m[3], m[4]), m[4]);
   return a.per === b.per ? { qty: a.qty + b.qty, per: a.per } : null;
 }
 

@@ -172,3 +172,30 @@ describe('piecePrice (owner 2026-12-03: per piece in small letters)', () => {
     expect(piece('SOFTEX Classic Χαρτομάντιλα Γραφείου 100τεμ 126g', 1.47)).toBeNull(); // 0,01 € a tissue
   });
 });
+
+describe('mapping-audit formats (12-06)', () => {
+  it('reads a volume with a piece count as volume per piece, a weight as the total', () => {
+    expect(sameNetSize('Τσίκι Σόδα Ροδάκινο 6x330ml', 'Τσίκι Σόδα Ροδάκινο 330ml (6τεμ)')).toBe(true);
+    expect(netQuantity('Ferrero Rocher 24τεμ 300g')).toEqual({ qty: 300, per: 'κιλό' });
+    expect(unitPrice('Τσίκι Σόδα 330ml (6τεμ)', 3.9)).toEqual({ per: 'λίτρο', value: 1.97 });
+  });
+  it('«1.480ml» is a thousands dot', () => {
+    expect(sameNetSize('Omino Bianco Υγρό 37μεζ 1.480ml', 'Omino Bianco Υγρό 37mez. 1,48lt.')).toBe(true);
+    expect(netQuantity('Γάλα 1,5lt')).toEqual({ qty: 1500, per: 'λίτρο' });
+  });
+});
+
+describe('size readings (mapping audit, 12-06)', () => {
+  it('matches the same pack written different ways', () => {
+    expect(sameNetSize('Trata Τόνος Καπνιστός 80g x 3', 'TRATA ΤΟΝΟΣ ΚΑΠΝΙΣΤΟΣ 3*80ΓΡ')).toBe(true);
+    expect(sameNetSize('Nestle Fitness Μπάρες Cappuccino 4x23.5gr', 'Nestle Fitness Bars Cappuccino 4τεμ 23,5gr')).toBe(true);
+    expect(sameNetSize('Μisko Σπαγγετίνη Νο10 500gr x4τμχ', 'MISKO ΝΟ10 ΟΙΚΟΓ.ΣΥΣΚΕΥΑΣΙΑ 4*500ΓΡ')).toBe(true);
+    expect(sameNetSize('Omino Bianco Υγρό 37μεζ 1,480ml', 'OMINO BIANCO ΥΓΡΟ 1.48L')).toBe(true);
+  });
+  it('still tells real sizes apart', () => {
+    expect(sameNetSize('Amita Φρουτοποτό Βύσσινο 1lt', 'Amita Φρουτοποτό Βύσσινο 1,5lt.')).toBe(false);
+    expect(sameNetSize('Noxzema Roll-On 50ml.', 'Noxzema Roll-On 75ml.')).toBe(false);
+    expect(sameNetSize('ΦΑΓΕ Total 2% 1kg', 'ΦΑΓΕ Total 2% 500g')).toBe(false);
+    expect(sameNetSize('ΝΟΥΝΟΥ Γάλα Συμπυκνωμένο Πλήρες 400g', 'Νουνού Γάλα Συμπυκνωμένο 6x400γρ.')).toBe(false);
+  });
+});
