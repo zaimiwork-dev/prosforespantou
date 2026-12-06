@@ -70,8 +70,8 @@ export async function fetchCatalogCoverage(prisma: any, now = new Date()) {
     totalProductsMirrored,
     sourceProductsMirrored,
   ] = await Promise.all([
-    prisma.product.count(),
-    prisma.product.count({ where: { imageUrl: { not: null } } }),
+    prisma.product.count({ where: { mergedIntoId: null } }),
+    prisma.product.count({ where: { imageUrl: { not: null }, mergedIntoId: null } }),
     prisma.product.count({ where: { barcode: { not: null } } }),
     prisma.discount.count({ where: activeWhere }),
     prisma.discount.count({ where: { ...activeWhere, productId: { not: null } } }),

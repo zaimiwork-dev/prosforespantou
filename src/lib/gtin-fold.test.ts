@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { betterName, planGtinFolds, type FoldMapping, type FoldProduct } from './gtin-fold.ts';
+
+const FANTA = '5449000345172';
+const NIVEA = '4006000229591';
+
+const products: FoldProduct[] = [
+  { id: 'gtin-fanta', name: 'FANTA Πορτοκαλάδα 4x500ml', barcode: FANTA, mergedIntoId: null },
+  { id: 'masoutis-fanta', name: 'Fanta Πορτοκάλι 4x500ml.', barcode: null, mergedIntoId: null },
+  { id: 'gtin-nivea', name: 'NIVEA Κρέμα Χεριών 75ml', barcode: NIVEA, mergedIntoId: null },
+];
+
+const plan = (over: Partial<Parameters<typeof planGtinFolds>[0]> = {}) => planGtinFolds({
+  itemGtins: [{ chain: 'masoutis', code: 'M1', barcode: FANTA }],
+  mappings: [
+    { chain: 'galaxias', code: 'G1', productId: 'gtin-fanta', itemName: 'FANTA ΠΟΡΤΟΚΑΛΑΔΑ 4Χ500ML' },
+    { chain: 'masoutis', code: 'M1', productId: 'masoutis-fanta', itemName: 'Fanta Πορτοκάλι 4x500ml.' },
+  ],
+  products,
+  differentWith: new Map(),
+  ...over,
+});
+
+describe('planGtinFolds', () => {
+  it('moves a store item onto the Product carrying its GTIN and hides the emptied record', () => {
+    const p = plan();
+    expect(p.folds).toEqual([expect.objectContaining({ chain: 'masoutis', code: 'M1', from: 'masoutis-fanta', to: 'gtin-fanta', gtin: FANTA })]);
+    expect(p.shells).toEqual([{ id: 'masoutis-fanta', into: 'gtin-fanta' }]);
+  });
+
+  it('keeps a record that still has another store item on it', () => {
+    const p = plan({
+      mappings: [
+        { chain: 'masoutis', code: 'M1', productId: 'masoutis-fanta', itemName: 'Fanta Πορτοκάλι 4x500ml.' },
+        { chain: 'ab', code: 'A9', productId: 'masoutis-fanta', itemName: 'FANTA Πορτοκαλάδα 4x500ml' },
+      ],
+    });
+    expect(p.folds).toHaveLength(1);
+    expect(p.shells).toEqual([]);
+  });
+
+  it('does nothing for an item already on its GTIN Product', () => {
+    const p = plan({ itemGtins: [{ chain: 'galaxias', code: 'G1', barcode: FANTA }] });
+    expect(p.folds).toEqual([]);
+  });
+
+  it('ignores in-store codes and skips items with several GTINs or no GTIN Product', () => {
+    expect(plan({ itemGtins: [{ chain: 'masoutis', code: 'M1', barcode: '2101368000003' }] }).folds).toEqual([]);
+    const several = plan({ itemGtins: [{ chain: 'masoutis', code: 'M1', barcode: FANTA }, { chain: 'masoutis', code: 'M1', barcode: NIVEA }] });
+    expect(several.folds).toEqual([]);
+    expect(several.skipped.severalGtins).toBe(1);
+    const none = plan({ itemGtins: [{ chain: 'masoutis', code: 'M1', barcode: '5201005001466' }] });
+    expect(none.skipped.noTarget).toBe(1);
+  });
+
+  it('leaves a record that carries another universal GTIN for a person', () => {
+    const p = plan({ products: products.map((x) => (x.id === 'masoutis-fanta' ? { ...x, barcode: NIVEA } : x)) });
+    expect(p.folds).toEqual([]);
+    expect(p.skipped.conflict).toBe(1);
+  });
+
+  it('holds back different net sizes (a multipack can carry its unit barcode)', () => {
+    const mappings: FoldMapping[] = [{ chain: 'masoutis', code: 'M1', productId: 'masoutis-fanta', itemName: 'Fanta Πορτοκάλι 1,5lt' }];
+    const p = plan({ mappings });
+    expect(p.folds).toEqual([]);
+    expect(p.skipped.size).toBe(1);
+  });
+
+  it('never folds over a «different» decision against an item already on the GTIN Product', () => {
+    const p = plan({ differentWith: new Map([['masoutis#M1', new Set(['galaxias#G1'])]]) });
+    expect(p.folds).toEqual([]);
+    expect(p.skipped.verdict).toBe(1);
+  });
+
+  it('skips a barcode carried by more than three of one store\'s items', () => {
+    const codes = ['M1', 'M2', 'M3', 'M4'];
+    const p = plan({ itemGtins: codes.map((code) => ({ chain: 'masoutis', code, barcode: FANTA })) });
+    expect(p.folds).toEqual([]);
+    expect(p.skipped.crowded).toBe(1);
+  });
+});
+
+describe('betterName', () => {
+  it('replaces a name written in capitals with a store\'s normal wording, AB/My Market first', () => {
+    expect(betterName('ΜΙΝΕΡΒΑ ΗΛΙΕΛΑΙΟ 1L', [
+      { chain: 'masoutis', name: 'Μινέρβα Ηλιέλαιο 1lt.' },
+      { chain: 'mymarket', name: 'Minerva Ηλιέλαιο 1lt' },
+    ])).toBe('Minerva Ηλιέλαιο 1lt');
+    expect(betterName('ΜΙΝΕΡΒΑ ΗΛΙΕΛΑΙΟ 1L', [{ chain: 'masoutis', name: 'Μινέρβα Ηλιέλαιο 1lt.' }])).toBe('Μινέρβα Ηλιέλαιο 1lt');
+  });
+
+  it('keeps a normal name, and keeps capitals when every candidate shouts too', () => {
+    expect(betterName('AGRINO Ρύζι Καστανό 500g', [{ chain: 'mymarket', name: 'Agrino Ρύζι Καστανό 500gr' }])).toBeNull();
+    expect(betterName('ΜΙΝΕΡΒΑ ΗΛΙΕΛΑΙΟ 1L', [{ chain: 'ab', name: 'MINERVA ΗΛΙΕΛΑΙΟ 1L' }])).toBeNull();
+  });
+});

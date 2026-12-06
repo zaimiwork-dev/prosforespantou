@@ -33,6 +33,11 @@ model Product {
   unitInfo    String?    @map("unit_info")
   woltId      String?    @unique @map("wolt_id")
   supermarket String?    // legacy: first chain to surface this product. Deprecated, kept for back-compat.
+  // Set when every store item of this record moved onto the Product carrying
+  // the item's universal GTIN (scripts/fold-onto-gtin, 2026-12-06): the row is
+  // kept (soft, reversible) but hidden from the catalog. Created by
+  // scripts/ensure-product-merged-into.mjs, not db push.
+  mergedIntoId String?   @db.Uuid @map("merged_into")
   createdAt   DateTime   @default(now()) @map("created_at")
   updatedAt   DateTime   @updatedAt @map("updated_at")
   storeId     String     @db.Uuid @map("store_id")

@@ -176,7 +176,7 @@ async function runMatcher() {
   }
 
   const masterProducts = await withDbRetry('product.findMany', () =>
-    prisma.product.findMany({ where: { supermarket: 'masoutis' }, select: { id: true, name: true } })
+    prisma.product.findMany({ where: { supermarket: 'masoutis', mergedIntoId: null }, select: { id: true, name: true } })
   );
   console.log(`📚 Master Catalog: Loaded ${masterProducts.length} known products for Masoutis.`);
 

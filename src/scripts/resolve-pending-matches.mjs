@@ -358,7 +358,8 @@ async function run() {
   // still find the canonical Product even if it was first tagged with another
   // chain's slug.
   const candidates = await withDbRetry('load products', () =>
-    prisma.product.findMany({ select: { id: true, name: true } })
+    // Not a record folded into its GTIN's Product (fold-onto-gtin): hidden, empty.
+    prisma.product.findMany({ where: { mergedIntoId: null }, select: { id: true, name: true } })
   );
   console.log(`   candidate pool: ${candidates.length} canonical Products`);
 

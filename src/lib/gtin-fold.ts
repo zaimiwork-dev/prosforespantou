@@ -1,0 +1,112 @@
+// One Product per universal GTIN (owner 2026-12-06: «it's fine if we keep the
+// same barcodes that the individual stores have, but we need a universal one
+// so we can make a good comparison … products are not all over the place»).
+//
+// A store item whose own universal GTIN is known (item_barcodes: its feed,
+// Wolt, or the store's own search) but which sits on a different Product
+// record than the one carrying that GTIN is a duplicate — on 12-06 17,980
+// items did, 3,856 of them on offer. planGtinFolds decides which items move
+// onto the GTIN's Product; scripts/fold-onto-gtin.mjs applies it. The store
+// keeps its own item code (the mapping is per store + code); only the Product
+// it hangs from changes.
+import { isUniversalGtin } from './gtin.ts';
+import { sameSize } from './packaging.ts';
+import { MAX_ITEMS_PER_BARCODE_PER_STORE } from './barcode-links.ts';
+
+export type FoldMapping = { chain: string; code: string; productId: string; itemName: string | null };
+export type FoldProduct = { id: string; name: string; barcode: string | null; mergedIntoId: string | null };
+export type Fold = { chain: string; code: string; from: string; to: string; gtin: string; name: string; targetName: string };
+export type FoldPlan = {
+  folds: Fold[];
+  // Records every store item of which moves away → hidden, pointed at `into`.
+  shells: { id: string; into: string }[];
+  skipped: { severalGtins: number; noTarget: number; conflict: number; crowded: number; size: number; verdict: number };
+};
+
+const itemKey = (chain: string, code: string) => `${chain}#${code}`;
+
+export function planGtinFolds(input: {
+  itemGtins: { chain: string; code: string; barcode: string }[];
+  mappings: FoldMapping[];
+  products: FoldProduct[];
+  // itemKey → itemKeys it was judged «different» from (owner, audit, or an AI
+  // verdict the barcode step left standing because the net sizes differ).
+  differentWith: Map<string, Set<string>>;
+}): FoldPlan {
+  const gtinsOf = new Map<string, Set<string>>();
+  const perGtinStore = new Map<string, number>();
+  for (const r of input.itemGtins) {
+    if (!isUniversalGtin(r.barcode)) continue;
+    const k = itemKey(r.chain, r.code);
+    const set = gtinsOf.get(k) ?? new Set<string>();
+    if (!set.has(r.barcode)) perGtinStore.set(`${r.barcode}|${r.chain}`, (perGtinStore.get(`${r.barcode}|${r.chain}`) ?? 0) + 1);
+    set.add(r.barcode);
+    gtinsOf.set(k, set);
+  }
+  const productsById = new Map(input.products.map((p) => [p.id, p]));
+  const productByGtin = new Map<string, FoldProduct>();
+  for (const p of input.products) if (p.barcode && !p.mergedIntoId && isUniversalGtin(p.barcode)) productByGtin.set(p.barcode, p);
+  const itemsOn = new Map<string, Set<string>>();
+  const mappingsOn = new Map<string, number>();
+  for (const m of input.mappings) {
+    itemsOn.set(m.productId, (itemsOn.get(m.productId) ?? new Set<string>()).add(itemKey(m.chain, m.code)));
+    mappingsOn.set(m.productId, (mappingsOn.get(m.productId) ?? 0) + 1);
+  }
+
+  const plan: FoldPlan = { folds: [], shells: [], skipped: { severalGtins: 0, noTarget: 0, conflict: 0, crowded: 0, size: 0, verdict: 0 } };
+  for (const m of input.mappings) {
+    const key = itemKey(m.chain, m.code);
+    const gtins = gtinsOf.get(key);
+    if (!gtins) continue;
+    if (gtins.size > 1) { plan.skipped.severalGtins++; continue; }
+    const gtin = [...gtins][0];
+    const target = productByGtin.get(gtin);
+    if (!target) { plan.skipped.noTarget++; continue; }
+    if (target.id === m.productId) continue;
+    const current = productsById.get(m.productId);
+    // Its record already carries ANOTHER universal GTIN: one of the two is
+    // wrong (a name match, or a multipack/unit barcode) — left for a person.
+    if (current?.barcode && isUniversalGtin(current.barcode)) { plan.skipped.conflict++; continue; }
+    // A barcode on several of one store's items is a generic code, not proof.
+    if ((perGtinStore.get(`${gtin}|${m.chain}`) ?? 0) > MAX_ITEMS_PER_BARCODE_PER_STORE) { plan.skipped.crowded++; continue; }
+    const name = m.itemName || current?.name || '';
+    if (!sameSize(name, target.name)) { plan.skipped.size++; continue; }
+    const judged = input.differentWith.get(key);
+    if (judged && [...(itemsOn.get(target.id) ?? [])].some((k) => judged.has(k))) { plan.skipped.verdict++; continue; }
+    plan.folds.push({ chain: m.chain, code: m.code, from: m.productId, to: target.id, gtin, name, targetName: target.name });
+  }
+
+  // A record left with no store item at all is hidden and points at the
+  // Product most of its items moved to (its other rows — offers, price
+  // history — follow there).
+  const leaving = new Map<string, Map<string, number>>();
+  for (const f of plan.folds) {
+    const to = leaving.get(f.from) ?? new Map<string, number>();
+    to.set(f.to, (to.get(f.to) ?? 0) + 1);
+    leaving.set(f.from, to);
+  }
+  for (const [id, to] of leaving) {
+    const moved = [...to.values()].reduce((a, b) => a + b, 0);
+    if (moved < (mappingsOn.get(id) ?? 0)) continue;
+    const into = [...to.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    plan.shells.push({ id, into });
+  }
+  return plan;
+}
+
+// The name the GTIN Product shows when no offer names it (lib/api/product-row).
+// Γαλαξίας's catalog writes in capitals («ΜΙΝΕΡΒΑ ΗΛΙΕΛΑΙΟ 1L»); when items
+// written normally («Μινέρβα Ηλιέλαιο 1lt.») move onto such a record, the
+// record takes one of theirs — AB's and My Market's wording first, Μασούτης'
+// last (its names carry label words like «ΙΔΙΩΤΙΚΗ ΕΤΙΚΕΤΑ» and a trailing dot).
+// null = keep the current name.
+const NAME_ORDER = ['ab', 'mymarket', 'sklavenitis', 'bazaar', 'masoutis'];
+const shouting = (s: string) => /\p{L}/u.test(s) && !/\p{Ll}/u.test(s);
+export function betterName(current: string, candidates: { chain: string; name: string }[]): string | null {
+  if (!shouting(current)) return null;
+  const rank = (c: string) => { const i = NAME_ORDER.indexOf(c); return i < 0 ? NAME_ORDER.length : i; };
+  const pick = candidates
+    .filter((c) => c.name && !shouting(c.name) && (c.name.match(/\p{L}/gu) ?? []).length >= 3)
+    .sort((a, b) => rank(a.chain) - rank(b.chain))[0];
+  return pick ? pick.name.trim().replace(/\.$/, '') : null;
+}

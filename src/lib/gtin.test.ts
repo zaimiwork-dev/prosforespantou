@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUniversalGtin } from './gtin';
+import { isUniversalGtin } from './gtin.ts';
 
 describe('isUniversalGtin', () => {
   it('accepts makers\' barcodes', () => {

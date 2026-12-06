@@ -187,10 +187,15 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
     const now = new Date();
 
     const q = search.trim();
-    const baseParts: any[] = [];
+    // A record folded into its GTIN's Product (scripts/fold-onto-gtin) is kept
+    // but never listed: its store items, offers and prices moved there.
+    const baseParts: any[] = [{ mergedIntoId: null }];
     if (scope === 'withImage') baseParts.push({ imageUrl: { not: null } });
     if (mode === 'catalog' && supermarket && supermarket !== 'all') {
-      baseParts.push({ supermarket });
+      // The store's own items, not only records it surfaced first (the legacy
+      // `supermarket`): Bazaar listed 166 of its 3,121 products that way, and a
+      // store item folded onto a GTIN Product first seen elsewhere vanished.
+      baseParts.push({ OR: [{ supermarket }, { chainMappings: { some: { supermarket } } }] });
     }
     const currentOfferWhere: any = activePublicDealWhere(now);
     if (mode === 'offers' && category && category !== 'all') currentOfferWhere.category = category;
@@ -244,7 +249,8 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           ? Prisma.sql`AND p.image_url IS NOT NULL`
           : Prisma.empty;
         const productSupermarketClause = mode === 'catalog' && supermarket && supermarket !== 'all'
-          ? Prisma.sql`AND p.supermarket = ${supermarket}`
+          ? Prisma.sql`AND (p.supermarket = ${supermarket}
+              OR EXISTS (SELECT 1 FROM chain_product_mappings sm WHERE sm.product_id = p.id AND sm.supermarket = ${supermarket}))`
           : Prisma.empty;
         const candidateLimit = Math.min(Math.max(offset + limit + 500, 700), 1800);
         // Final-sigma folding — see search-deals.ts / normalizeSearchText. The
@@ -272,7 +278,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           const rows = await prisma.$queryRaw<{ id: string }[]>`
             SELECT p.id
             FROM products p
-            WHERE 1 = 1
+            WHERE p.merged_into IS NULL
               ${imageClause}
               ${productSupermarketClause}
               ${chainsClause}
@@ -405,12 +411,20 @@ export async function getCatalogFacets(): Promise<{
     try {
       const [offerTotal, catalogTotal, bySm, byCat] = await Promise.all([
         prisma.discount.count({ where }),
-        prisma.product.count({ where: { imageUrl: { not: null } } }),
-        prisma.product.groupBy({ by: ['supermarket'], where: { imageUrl: { not: null } }, _count: { _all: true } }),
+        prisma.product.count({ where: { imageUrl: { not: null }, mergedIntoId: null } }),
+        // Same rule as the store filter above: first surfaced there OR sold there.
+        prisma.$queryRaw<{ supermarket: string; n: number }[]>`
+          SELECT supermarket, count(*)::int AS n FROM (
+            SELECT p.id, p.supermarket FROM products p
+              WHERE p.image_url IS NOT NULL AND p.merged_into IS NULL AND p.supermarket IS NOT NULL
+            UNION
+            SELECT p.id, m.supermarket FROM products p JOIN chain_product_mappings m ON m.product_id = p.id
+              WHERE p.image_url IS NOT NULL AND p.merged_into IS NULL
+          ) x GROUP BY supermarket`,
         prisma.discount.groupBy({ by: ['category'], where, _count: { _all: true } }),
       ]);
       const bySupermarket: Record<string, number> = {};
-      for (const r of bySm) if (r.supermarket) bySupermarket[r.supermarket] = r._count._all;
+      for (const r of bySm) if (r.supermarket) bySupermarket[r.supermarket] = r.n;
       const byOfferSm = await prisma.discount.groupBy({ by: ['supermarket'], where, _count: { _all: true } });
       const offerBySupermarket: Record<string, number> = {};
       for (const r of byOfferSm) if (r.supermarket) offerBySupermarket[r.supermarket] = r._count._all;

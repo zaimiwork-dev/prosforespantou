@@ -12,8 +12,9 @@ export async function getProducts({
   offset = 0 
 } = {}) {
   try {
-    const where: any = {};
-    
+    // Never offer a record folded into its GTIN's Product (scripts/fold-onto-gtin).
+    const where: any = { mergedIntoId: null };
+
     if (supermarket !== "all") {
       where.supermarket = supermarket;
     }
