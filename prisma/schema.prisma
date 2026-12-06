@@ -529,6 +529,29 @@ model ComparisonVerdict {
   @@map("comparison_verdicts")
 }
 
+// Every barcode we have asked a store's own site search about (2026-12-06,
+// owner: «we need a way to register all of our items in barcodes»). The store's
+// search answers a barcode with its own item (Μασούτης SearchAllItemsWithCouponsV2,
+// My Market /search?query=). One row per (store, barcode) so a barcode is not
+// asked again before it is due; a hit is ALSO written to item_barcodes
+// (source 'store-search'). results = items the search returned (1 = a hit;
+// 0 = the store does not have it; 2+ = ambiguous, not used; -1 = one item whose
+// stated net size disagrees with every name we know for the barcode, not used).
+// Created by src/scripts/ensure-barcode-lookups.mjs (NOT db push).
+model BarcodeLookup {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chain         String
+  barcode       String
+  chainItemcode String?  @map("chain_itemcode")
+  name          String?
+  results       Int      @default(0)
+  checkedAt     DateTime @default(now()) @map("checked_at")
+
+  @@unique([chain, barcode])
+  @@index([chain, checkedAt])
+  @@map("barcode_lookups")
+}
+
 // Barcodes (GTIN/EAN) seen for a store's item, from ANY source we read: the
 // store's own feed, Wolt, a barcode lookup… (owner 2026-11-23: «anywhere we get
 // the items from we need the barcode»). One row per (source, store, source item,

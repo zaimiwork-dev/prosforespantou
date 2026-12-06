@@ -54,6 +54,7 @@ on:
   schedule:
     - cron: '0 0 * * *'   # daily 00:00 UTC — My Market offers
     - cron: '0 1 * * *'   # daily 01:00 UTC — Sklavenitis offers
+    - cron: '30 0 * * *'  # daily 00:30 UTC — barcode lookups: ask Μασούτης + My Market's own search about barcodes we hold (added 2026-12-06)
     # (Κρητικός daily offers — retired 2026-11-22: kritikos-sm.gr redirects to masoutis.gr; manual dispatch only)
     - cron: '30 2 * * *'  # daily 02:30 UTC — Bazaar offers
     - cron: '15 2 * * *'  # daily 02:15 UTC — Γαλαξίας catalogue + leaflet + web offers (one walk, added 2026-11-23)
@@ -127,6 +128,7 @@ on:
           - discountmarkt-probe
           - discountmarkt
           - claude-auth-check
+          - barcode-lookups
       limit:
         description: 'Cap items for a *-resolver-only smoke run (blank = no cap)'
         required: false
@@ -174,6 +176,40 @@ env:
   CRON_SECRET: ${{ secrets.CRON_SECRET }}
 
 jobs:
+  barcode-lookups:
+    # 2026-12-06 (owner: «we need a way to register all of our items in
+    # barcodes, that is the number one priority»). Μασούτης and My Market give
+    # no barcode in their item data, but their own site search answers a
+    # barcode with their item. Each night asks about up to 3,000 barcodes per
+    # store that it has not asked before (or that are due again), first those
+    # filed under a product that store sells. Hits → item_barcodes (source
+    # 'store-search'); the resolvers job's barcode_links step (04:00) turns
+    # them into links. Every answer is remembered in barcode_lookups. See
+    # src/scripts/barcode-lookup.mjs + src/scripts/lib/store-barcode-search.mjs.
+    if: github.event.schedule == '30 0 * * *' || github.event.inputs.chain == 'barcode-lookups'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [masoutis, mymarket]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: node src/scripts/barcode-lookup.mjs
+        env:
+          CHAIN: ${{ matrix.store }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          LIMIT: ${{ github.event.inputs.limit || '3000' }}
+          PACE_MS: '1000'
+          MAX_MINUTES: '75'
+
   kritikos-offers:
     if: github.event.schedule == '0 2 * * *' || github.event.inputs.chain == 'kritikos-offers'
     runs-on: ubuntu-latest
