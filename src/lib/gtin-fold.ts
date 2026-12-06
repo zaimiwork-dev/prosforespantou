@@ -12,7 +12,7 @@
 import { isUniversalGtin } from './gtin.ts';
 import { sameSize } from './packaging.ts';
 import { MAX_ITEMS_PER_BARCODE_PER_STORE } from './barcode-links.ts';
-import { foldText } from './product-linker.ts';
+import { foldText, phoneticKey } from './product-linker.ts';
 import { greekSoundKey, latinSoundKeys } from './search-query.ts';
 
 export type FoldMapping = { chain: string; code: string; productId: string; itemName: string | null };
@@ -115,9 +115,13 @@ export function mentionsWord(text: string, word: string): boolean {
   const b = wordsOf(word)[0];
   if (!b) return true;
   const sounds = new Set(soundsOf(b));
+  // phoneticKey also mends a word typed in mixed alphabets (Σκλαβενίτης'
+  // «SANΟΛΑ» with Greek Ο, Λ, Α = «SANOLA»).
+  const pb = phoneticKey(b);
   return wordsOf(text).some((w) => w === b
     || (Math.min(w.length, b.length) >= 3 && (w.startsWith(b) || b.startsWith(w)))
-    || soundsOf(w).some((k) => sounds.has(k)));
+    || soundsOf(w).some((k) => sounds.has(k))
+    || phoneticKey(w) === pb);
 }
 export function betterName(current: string, candidates: { chain: string; name: string }[], brand?: string | null): string | null {
   if (!shouting(current)) return null;

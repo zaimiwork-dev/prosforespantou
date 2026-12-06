@@ -705,6 +705,20 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      - name: Deduced barcodes for stores that publish none (from confirmed matches)
+        # 2026-12-06 (owner: «we need to find the barcodes somehow»): Market In,
+        # Σκλαβενίτης, Lidl and Discount Markt give no barcode anywhere we can
+        # reach. An item confirmed «same» as another store's item whose own
+        # barcode is proven inherits it (all partners agree, same size, brand
+        # named) → item_barcodes source 'inferred', refreshed in full. Only the
+        # fold below uses them; barcode-links never treats them as proof.
+        # See src/scripts/barcodes-from-verdicts.mjs + src/lib/barcode-inference.ts.
+        id: inferred_barcodes
+        continue-on-error: true
+        run: node src/scripts/barcodes-from-verdicts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - name: One Product per universal GTIN (fold duplicates onto the GTIN's Product)
         # 2026-12-06 (owner: «we need a universal one so we can make a good
         # comparison … products are not all over the place»): a store item whose
@@ -825,7 +839,7 @@ jobs:
         if: always()
         run: |
           failed=""
-          for pair in             "ab:${{ steps.r_ab.outcome }}"             "sklavenitis:${{ steps.r_sklavenitis.outcome }}"             "bazaar:${{ steps.r_bazaar.outcome }}"             "mymarket:${{ steps.r_mymarket.outcome }}"             "masoutis-web:${{ steps.r_masoutis_web.outcome }}"             "masoutis-leaflet:${{ steps.r_masoutis_leaflet.outcome }}"             "lidl:${{ steps.r_lidl.outcome }}"             "recompute-verdicts:${{ steps.rc_verdicts.outcome }}"             "recompute-hotness:${{ steps.rc_hotness.outcome }}"             "wolt-image-barcodes:${{ steps.wolt_image_barcodes.outcome }}"             "barcode-links:${{ steps.barcode_links.outcome }}"             "gtin-fold:${{ steps.gtin_fold.outcome }}"             "item-links:${{ steps.item_links.outcome }}"             "verify-comparisons:${{ steps.verify_pairs.outcome }}"             "recompute-comparison:${{ steps.rc_compare.outcome }}"             "watches:${{ steps.watches.outcome }}"             "prune-leaflets:${{ steps.prune_leaflets.outcome }}"; do
+          for pair in             "ab:${{ steps.r_ab.outcome }}"             "sklavenitis:${{ steps.r_sklavenitis.outcome }}"             "bazaar:${{ steps.r_bazaar.outcome }}"             "mymarket:${{ steps.r_mymarket.outcome }}"             "masoutis-web:${{ steps.r_masoutis_web.outcome }}"             "masoutis-leaflet:${{ steps.r_masoutis_leaflet.outcome }}"             "lidl:${{ steps.r_lidl.outcome }}"             "recompute-verdicts:${{ steps.rc_verdicts.outcome }}"             "recompute-hotness:${{ steps.rc_hotness.outcome }}"             "wolt-image-barcodes:${{ steps.wolt_image_barcodes.outcome }}"             "barcode-links:${{ steps.barcode_links.outcome }}"             "inferred-barcodes:${{ steps.inferred_barcodes.outcome }}"             "gtin-fold:${{ steps.gtin_fold.outcome }}"             "item-links:${{ steps.item_links.outcome }}"             "verify-comparisons:${{ steps.verify_pairs.outcome }}"             "recompute-comparison:${{ steps.rc_compare.outcome }}"             "watches:${{ steps.watches.outcome }}"             "prune-leaflets:${{ steps.prune_leaflets.outcome }}"; do
             name="${pair%%:*}"; outcome="${pair#*:}"
             echo "  $name -> $outcome"
             if [ "$outcome" = "failure" ]; then failed="$failed $name"; fi

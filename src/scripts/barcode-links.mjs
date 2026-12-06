@@ -35,8 +35,10 @@ async function run() {
 
   // Universal GTINs only (2026-12-06): an in-store code (prefix 2…, weight or
   // price in the digits) means a different thing in every store — lib/gtin.
+  // Deduced barcodes (source 'inferred', barcodes-from-verdicts) are never
+  // proof: they came FROM these links and the AI verdicts.
   const allListings = await prisma.$queryRawUnsafe(
-    `SELECT id::text, source, chain, name, barcode, chain_itemcode AS "chainItemcode" FROM item_barcodes`);
+    `SELECT id::text, source, chain, name, barcode, chain_itemcode AS "chainItemcode" FROM item_barcodes WHERE source <> 'inferred'`);
   const listings = allListings.filter((l) => isUniversalGtin(l.barcode));
   const mappings = await prisma.$queryRawUnsafe(
     `SELECT m.supermarket AS chain, m.chain_itemcode AS code, m.item_name AS "itemName", m.matched_via AS via,

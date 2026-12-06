@@ -10,7 +10,8 @@
 // lib/gtin-fold decides: a store item whose own universal GTIN is known but
 // which hangs from another Product record moves onto the GTIN's Product. Moved
 // with the item, scoped to that store + item code: its mapping (matched_via
-// 'barcode'), its offers, its price history, its watchers, this store's name
+// 'barcode', or 'inferred' when its only GTIN is deduced — barcodes-from-verdicts),
+// its offers, its price history, its watchers, this store's name
 // cache. A record left with no store item at all is folded whole: its other
 // rows follow and it gets products.merged_into (kept, hidden from the catalog —
 // soft and reversible; the log says what moved where).
@@ -35,7 +36,7 @@ async function run() {
   const { planGtinFolds, betterName } = await import('../lib/gtin-fold.ts');
 
   const [itemGtins, mappings, products, verdicts] = await Promise.all([
-    prisma.$queryRawUnsafe(`SELECT chain, chain_itemcode AS code, barcode FROM item_barcodes
+    prisma.$queryRawUnsafe(`SELECT source, chain, chain_itemcode AS code, barcode FROM item_barcodes
                             WHERE chain_itemcode IS NOT NULL AND chain <> ALL ($1::text[])`, SKIP_CHAINS),
     prisma.$queryRawUnsafe(`SELECT supermarket AS chain, chain_itemcode AS code, product_id::text AS "productId", item_name AS "itemName", matched_via AS via
                             FROM chain_product_mappings`),
@@ -49,6 +50,17 @@ async function run() {
     judge(`${v.chain_a}#${v.code_a}`, `${v.chain_b}#${v.code_b}`);
     judge(`${v.chain_b}#${v.code_b}`, `${v.chain_a}#${v.code_a}`);
   }
+  // An item whose universal GTINs are all deduced moves too, but its mapping
+  // says 'inferred' (barcode-links never reads it as proof) and its wording
+  // never renames the GTIN Product.
+  const { isUniversalGtin } = await import('../lib/gtin.ts');
+  const provenItems = new Set();
+  const deducedItems = new Set();
+  for (const r of itemGtins) {
+    if (!isUniversalGtin(r.barcode)) continue;
+    (r.source === 'inferred' ? deducedItems : provenItems).add(`${r.chain}#${r.code}`);
+  }
+  const viaOf = (f) => (deducedItems.has(`${f.chain}#${f.code}`) && !provenItems.has(`${f.chain}#${f.code}`) ? 'inferred' : 'barcode');
   const movable = mappings.filter((m) => !SKIP_CHAINS.includes(m.chain));
   // Shell detection needs every mapping (a retired chain's too), folding only the live ones.
   const plan = planGtinFolds({ itemGtins, mappings: movable, products, differentWith });
@@ -59,11 +71,12 @@ async function run() {
   const shellInto = new Map(plan.shells.filter((s) => allOn.get(s.id) === liveOn.get(s.id)).map((s) => [s.id, s.into]));
 
   const byChain = {};
+  for (const f of plan.folds) f.via = viaOf(f);
   for (const f of plan.folds) byChain[f.chain] = (byChain[f.chain] || 0) + 1;
-  console.log(`🔎 store items to move onto their GTIN's Product: ${plan.folds.length} ${JSON.stringify(byChain)}; records left empty → folded whole: ${shellInto.size}`);
+  console.log(`🔎 store items to move onto their GTIN's Product: ${plan.folds.length} ${JSON.stringify(byChain)} (${plan.folds.filter((f) => f.via === 'inferred').length} by a deduced barcode); records left empty → folded whole: ${shellInto.size}`);
   console.log(`   held back: ${JSON.stringify(plan.skipped)}`);
   for (const f of [...plan.folds].sort(() => Math.random() - 0.5).slice(0, 12)) {
-    console.log(`     ${f.chain} «${f.name}» → «${f.targetName}» (${f.gtin})`);
+    console.log(`     ${f.chain} «${f.name}» → «${f.targetName}» (${f.gtin}${f.via === 'inferred' ? ', deduced' : ''})`);
   }
 
   // RECOVER_LOG=<jsonl>: a run that died between chunks under the first
@@ -102,8 +115,9 @@ async function run() {
     await prisma.$transaction(async (tx) => {
       if (move) {
         const args = [rows.map((f) => f.chain), rows.map((f) => f.code), rows.map((f) => f.from), rows.map((f) => f.to)];
-        await tx.$executeRawUnsafe(`UPDATE chain_product_mappings m SET product_id = v.to_id, matched_via = 'barcode', verified_at = CURRENT_TIMESTAMP
-          FROM ${V} WHERE m.supermarket = v.chain AND m.chain_itemcode = v.code AND m.product_id = v.from_id`, ...args);
+        await tx.$executeRawUnsafe(`UPDATE chain_product_mappings m SET product_id = v.to_id, matched_via = v.via, verified_at = CURRENT_TIMESTAMP
+          FROM unnest($1::text[], $2::text[], $3::uuid[], $4::uuid[], $5::text[]) AS v(chain, code, from_id, to_id, via)
+          WHERE m.supermarket = v.chain AND m.chain_itemcode = v.code AND m.product_id = v.from_id`, ...args, rows.map((f) => f.via ?? 'barcode'));
         await tx.$executeRawUnsafe(`UPDATE discounts d SET product_id = v.to_id
           FROM ${V} WHERE d.supermarket = v.chain AND d.chain_itemcode = v.code AND d.product_id = v.from_id`, ...args);
         await tx.$executeRawUnsafe(`UPDATE price_snapshots s SET product_id = v.to_id
@@ -138,7 +152,7 @@ async function run() {
       }
       const renames = [];
       for (const id of new Set(rows.map((f) => f.to))) {
-        const candidates = [...(wordingsOn.get(id) ?? []), ...rows.filter((f) => f.to === id).map((f) => ({ chain: f.chain, name: f.name }))];
+        const candidates = [...(wordingsOn.get(id) ?? []), ...rows.filter((f) => f.to === id && f.via !== 'inferred').map((f) => ({ chain: f.chain, name: f.name }))];
         const name = betterName(nameOf.get(id) ?? '', candidates, brandOf.get(id));
         if (name) renames.push({ id, from: nameOf.get(id), name });
       }

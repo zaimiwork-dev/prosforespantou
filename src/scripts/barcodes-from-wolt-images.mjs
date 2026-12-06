@@ -55,7 +55,7 @@ async function run() {
   }
 
   const existing = await prisma.$queryRawUnsafe(
-    `SELECT chain, chain_itemcode AS code, barcode FROM item_barcodes WHERE chain_itemcode IS NOT NULL AND source <> 'wolt-image'`);
+    `SELECT chain, chain_itemcode AS code, barcode FROM item_barcodes WHERE chain_itemcode IS NOT NULL AND source NOT IN ('wolt-image', 'inferred')`);
   const knownByItem = new Map();
   for (const r of existing) {
     const k = `${r.chain}|${r.code}`;
