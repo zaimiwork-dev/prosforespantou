@@ -1,0 +1,109 @@
+// Product cards on sklavenitis.gr list pages — one parser for the offers
+// adapter and the full catalog.
+//
+// 2026-12 redesign (both runs scraped 0 items from 12-05): `data-productsku`,
+// `h4.product__title`, `.product_prices` and `main-price--previous` are gone.
+// A card is now `div.product`:
+//   a.product__title           href «/katigories/<dept>/<sub>/…/<slug>-<SKU>/», name as text
+//   .product__img img          «/images/320x320/jpg/files/products/<SKU>/0.jpg»
+//   .priceProduct [data-price] the price paid («Τελική τιμή»); class offerPrice on an offer
+//   .priceContainer__detail    on an offer: «Βασική Τιμή: 4,20€» (the regular price)
+//                              and «Χαμηλότερη Τιμή 30 ημερών: 2,35€»
+//   .priceAnagogis             price per kilo / litre / piece
+// The SKU is the same number as before (checked 12-07: all 30 on the offers
+// page were codes we already held). The old layout is still read as a fallback.
+import { load as loadHtml } from 'cheerio';
+
+export function parseEur(s) {
+  if (!s) return null;
+  const m = String(s).replace(/\s/g, '').match(/(\d+(?:[.,]\d+)?)/);
+  return m ? parseFloat(m[1].replace(',', '.')) : null;
+}
+
+// A code may end in letters: one product sold in several designs gets
+// «1489920santa», «1489920penguin», «1222608blue» … — each is its own item, and
+// our mappings already store them that way. Dropping the letters lost them
+// (6 of 30 cards on one offers page, 2026-12-07).
+const SKU_IN_HREF = /-(\d{4,}[a-z]*)\/?(?:[?#].*)?$/;
+const SKU_IN_IMAGE = /\/files\/products\/(\d{4,}[a-z]*)\//;
+
+/**
+ * [{ sku, name, href, price, basePrice, lowest30, unit, imageUrl, onOffer }]
+ * imageUrl is as the page gives it (absolute when site is passed); the
+ * callers pick their own size. basePrice is only set when it is above price.
+ */
+export function parseSklavenitisCards(html, { site = '' } = {}) {
+  const $ = loadHtml(html);
+  const out = [];
+  const absolute = (u) => {
+    if (!u) return null;
+    if (u.startsWith('//')) return `https:${u}`;
+    if (u.startsWith('/') && site) return site + u;
+    return u;
+  };
+
+  // New layout.
+  $('a.product__title').each((_, a) => {
+    const $a = $(a);
+    const $card = $a.closest('div.product');
+    if (!$card.length) return;
+    const name = $a.text().replace(/\s+/g, ' ').trim();
+    const href = $a.attr('href') || '';
+    const $img = $card.find('.product__img img').first();
+    const rawImg = $img.attr('src') || $img.attr('data-src') || null;
+    const sku = href.match(SKU_IN_HREF)?.[1] ?? rawImg?.match(SKU_IN_IMAGE)?.[1] ?? null;
+    const $price = $card.find('.priceProduct [data-price]').first();
+    const price = parseEur($price.attr('data-price') || $price.text());
+    if (!name || !sku || !price || price <= 0) return;
+    let basePrice = null;
+    let lowest30 = null;
+    $card.find('.priceContainer__detail').each((__, d) => {
+      const t = $(d).text().replace(/\s+/g, ' ');
+      if (/Βασική\s+Τιμή/i.test(t)) basePrice = parseEur(t.split(':').pop());
+      else if (/Χαμηλότερη\s+Τιμή/i.test(t)) lowest30 = parseEur(t.split(':').pop());
+    });
+    const onOffer = $price.hasClass('offerPrice') || basePrice != null;
+    const unit = $card.find('.priceAnagogis .priceContainer__price').first().text()
+      .replace(/Τιμή αναγωγής/i, '').replace(/\s+/g, ' ').trim() || null;
+    let imageUrl = absolute(rawImg);
+    if (imageUrl && imageUrl.includes('hourglass')) imageUrl = null; // lazy-load placeholder
+    out.push({
+      sku: String(sku), name, href, price,
+      basePrice: basePrice != null && basePrice > price ? basePrice : null,
+      lowest30, unit, imageUrl, onOffer,
+    });
+  });
+
+  // Old layout (before 2026-12): the wishlist icon carried data-productsku.
+  if (out.length === 0) {
+    $('[data-productsku]').each((_, el) => {
+      const $el = $(el);
+      const sku = $el.attr('data-productsku');
+      if (!sku) return;
+      let $root = null;
+      $el.parentsUntil('body').each((__, p) => {
+        const $p = $(p);
+        if ($p.find('h4.product__title').length === 1 && $p.find('.product_prices').length >= 1) { $root = $p; return false; }
+        return undefined;
+      });
+      if (!$root) return;
+      const $a = $root.find('h4.product__title a').first();
+      const name = $a.text().trim();
+      const $price = $root.find('.product_prices .price').first();
+      const price = parseEur($price.attr('data-price') || $price.text());
+      if (!name || !price || price <= 0) return;
+      const $img = $root.find('.product__figure img').first();
+      let imageUrl = absolute($img.attr('src') || $img.attr('data-src') || null);
+      if (imageUrl && imageUrl.includes('hourglass')) imageUrl = null;
+      out.push({
+        sku: String(sku), name, href: $a.attr('href') || '', price, basePrice: null, lowest30: null,
+        unit: $root.find('.priceKil').first().text().replace(/\s+/g, ' ').trim() || null,
+        imageUrl, onOffer: $root.find('.main-price--previous').length > 0,
+      });
+    });
+  }
+
+  const bySku = new Map();
+  for (const it of out) if (!bySku.has(it.sku)) bySku.set(it.sku, it);
+  return [...bySku.values()];
+}

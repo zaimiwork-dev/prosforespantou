@@ -11,15 +11,13 @@
 //   DRY_RUN=1 LIMIT=24 MAX_PAGES=1 node ...              # one-page unblock probe
 //
 // How it works:
-//   1. GET /sylloges/prosfores/?pg=N for N = 1..totalPages.
-//      The header HTML reports "X από τα Y προϊόντα" — we read totalCount from there.
-//   2. Each product card is identified by `data-productsku="<sku>"`. Around it:
-//        <h4 class="product__title"><a href="...">NAME</a></h4>
-//        <div class="price" data-price="1,39">1,39 €<span>/τεμ.</span></div>
-//        <div class="priceKil">1,85 €<span>/κιλό</span></div>  (optional unit price)
-//        <img alt="NAME" src="https://s1.sklavenitis.gr/...">
-//      Sklavenitis offer pages do NOT render a strikethrough originalPrice on the
-//      grid — every offer card is a single ΜΟΝΟ-style price. originalPrice=null.
+//   1. GET /sylloges/prosfores-hamiles-times/?pg=N (30 cards a page since the
+//      2026-12 redesign; the total is in «<span class="remain">»). Paging stops at
+//      the total, an empty page, or a page that brings nothing new.
+//   2. Cards are read by lib/sklavenitis-cards (div.product, SKU at the end of the
+//      product link, `.priceProduct [data-price]` = price paid). Since the redesign
+//      an offer card prints «Βασική Τιμή» — the regular price — which becomes
+//      originalPrice; it stays null when the card prints none.
 //      No GTIN is exposed on either the grid or the product detail page, so
 //      matching depends on the existing AB-style waterfall (ChainProductMapping →
 //      MatchCache → PendingMatch for the LLM resolver).
@@ -33,7 +31,7 @@
 // Σκλαβενίτης pictures stayed hotlinked at 450 px (found 2026-12-03).
 import 'dotenv/config';
 import dotenv from 'dotenv';
-import { load as loadHtml } from 'cheerio';
+import { parseSklavenitisCards } from '../lib/sklavenitis-cards.mjs';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
 import { sharpChainImage, sklavenitisOriginal } from '../../lib/chain-images.ts';
@@ -46,11 +44,13 @@ const DRY_RUN = process.env.DRY_RUN === '1';
 const ALLOW_PARTIAL_DRY_RUN = process.env.ALLOW_PARTIAL_DRY_RUN === '1';
 const REQUIRE_PROXY = process.env.REQUIRE_PROXY === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 30; // 30 cards per page since the 2026-12 redesign (was 24)
 const MAX_PAGES = envInt('MAX_PAGES', 200);
 const PACE_MS = envInt('PACE_MS', 1200);
 const JITTER_MS = envInt('JITTER_MS', 600);
-const BASE = 'https://www.sklavenitis.gr/sylloges/prosfores/';
+// The old /sylloges/prosfores/ redirects here and the redirect DROPS ?pg=N
+// (every page came back as page 1, 12-07) — so ask the new address directly.
+const BASE = 'https://www.sklavenitis.gr/sylloges/prosfores-hamiles-times/';
 
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -86,7 +86,8 @@ function parseGreekInt(s) {
 // (admin Υγεία tab) instead of rotting silently.
 function categoryFromHref(href) {
   if (!href) return null;
-  const parts = href.split('/').filter(Boolean);
+  // Since the 2026-12 redesign product links start with /katigories/.
+  const parts = href.split('/').filter(Boolean).filter((p, i) => !(i === 0 && p === 'katigories'));
   if (parts.length === 0) return null;
   return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : parts[0];
 }
@@ -98,72 +99,28 @@ async function fetchPage(pg) {
   return res.text();
 }
 
+// Card parsing lives in lib/sklavenitis-cards (shared with the full catalog;
+// rewritten for the 2026-12 redesign, old layout kept as a fallback).
 function extractItemsFromHtml(html) {
-  const $ = loadHtml(html);
-  const items = [];
-
-  // Each offer card has the wishlist icon with data-productsku; from there walk
-  // up to the product container, then read name/price/image.
-  $('[data-productsku]').each((_, el) => {
-    const $el = $(el);
-    const sku = $el.attr('data-productsku');
-    if (!sku) return;
-
-    // The card root isn't named consistently, so just walk up until we find
-    // both the title and price within reach.
-    const $card = $el.closest('article, .product, li, div').last().parents().addBack().filter((__, p) => {
-      const $p = $(p);
-      return $p.find('h4.product__title').length > 0 && $p.find('.product_prices').length > 0;
-    }).last();
-
-    // Fallback: nearest ancestor containing both title and price.
-    let $root = $card.length ? $card : $el.parentsUntil('body').filter((__, p) => {
-      const $p = $(p);
-      return $p.find('h4.product__title').length > 0 && $p.find('.product_prices').length > 0;
-    }).first();
-
-    if (!$root.length) return;
-
-    const $titleA = $root.find('h4.product__title a').first();
-    const name = $titleA.text().trim();
-    if (!name) return;
-
-    const href = $titleA.attr('href') || '';
-
-    // First .price element inside the card holds the current offer price.
-    const $price = $root.find('.product_prices .price').first();
-    const priceAttr = $price.attr('data-price');
-    const price = parseEur(priceAttr || $price.text());
-    if (!price || price <= 0) return;
-
-    // No strikethrough originalPrice is rendered on Sklavenitis offer cards.
-    // Per CONTEXT.md §4.1 we leave it null rather than synthesising.
-    const unit = $root.find('.priceKil').first().text().replace(/\s+/g, ' ').trim() || null;
-
-    const $img = $root.find('.product__figure img').first();
-    let imageUrl = $img.attr('src') || $img.attr('data-src') || null;
-    if (imageUrl && imageUrl.startsWith('//')) imageUrl = 'https:' + imageUrl;
-    // 450 px, not the 180 px list thumbnail (lib/chain-images, owner 12-03).
-    imageUrl = sharpChainImage(imageUrl);
-
-    items.push({
-      sku: String(sku),
-      name,
-      price,
-      unit,
-      href,
-      imageUrl,
-    });
-  });
-
-  // Dedup by sku — the same wishlist trigger can appear twice in some layouts.
-  const byCode = new Map();
-  for (const it of items) if (!byCode.has(it.sku)) byCode.set(it.sku, it);
-  return [...byCode.values()];
+  return parseSklavenitisCards(html, { site: 'https://www.sklavenitis.gr' }).map((c) => ({
+    sku: c.sku,
+    name: c.name,
+    price: c.price,
+    // «Βασική Τιμή» — the regular price the store itself prints beside the
+    // offer since the redesign (null when it prints none).
+    originalPrice: c.basePrice,
+    unit: c.unit,
+    href: c.href,
+    // 450 px, not the list thumbnail (lib/chain-images, owner 12-03).
+    imageUrl: sharpChainImage(c.imageUrl),
+  }));
 }
 
 function readTotalCount(html) {
-  // "24 από τα 2.895 προϊόντα"
+  // Since 2026-12: «<span class="seen">30</span> από <span class="remain">2622</span> προϊόντα».
+  const now = html.match(/class="remain">\s*([0-9][0-9.]*)\s*</);
+  if (now) return parseGreekInt(now[1]);
+  // Before: "24 από τα 2.895 προϊόντα"
   const m = html.match(/από\s*τα\s*([0-9][0-9.]*)\s*προϊ/);
   return m ? parseGreekInt(m[1]) : null;
 }
@@ -172,14 +129,15 @@ function toOfferItem(raw) {
   return {
     name: raw.name,
     price: raw.price,
-    originalPrice: null,
+    originalPrice: raw.originalPrice ?? null,
     chainItemcode: raw.sku,
     barcode: null,
     brand: null,
     unit: raw.unit,
     category: categoryFromHref(raw.href),
     imageUrl: raw.imageUrl,
-    offerType: 'mono',
+    // Since the redesign the store prints «Βασική Τιμή» beside most offers.
+    offerType: raw.originalPrice ? 'strikethrough' : 'mono',
   };
 }
 
@@ -219,12 +177,23 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
       process.stdout.write(`\r   page ${page} — empty, stopping       \n`);
       break;
     }
+    const before = byCode.size;
     for (const it of items) if (!byCode.has(it.sku)) byCode.set(it.sku, it);
+    if (page > 1 && byCode.size === before) {
+      process.stdout.write(`
+   page ${page} — nothing new, stopping       
+`);
+      break;
+    }
     process.stdout.write(`\r   page ${page} — unique so far: ${byCode.size}${totalCount ? '/' + totalCount : ''}   `);
 
     if (byCode.size >= limit) break;
     if (totalCount != null && byCode.size >= totalCount) break;
-    if (items.length < PAGE_SIZE && page > 1) break; // short page = end
+    if (totalCount != null && page * PAGE_SIZE >= totalCount) break;
+    // Short page = end, but only when the site gave no total: a card we fail
+    // to read makes a full page look short — on 2026-12-07 that ended the run
+    // at page 4 with 114 of 2,622 offers.
+    if (totalCount == null && items.length < PAGE_SIZE && page > 1) break;
     await pace(PACE_MS, JITTER_MS);
   }
   console.log('');

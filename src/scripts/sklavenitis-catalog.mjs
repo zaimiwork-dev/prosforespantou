@@ -38,6 +38,7 @@ dotenv.config();
 
 import { load as loadHtml } from 'cheerio';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
+import { parseSklavenitisCards } from './lib/sklavenitis-cards.mjs';
 import { sharpChainImage } from '../lib/chain-images.ts';
 import { installProxyFromEnv } from './lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
@@ -47,7 +48,7 @@ const REQUIRE_PROXY = process.env.REQUIRE_PROXY === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
 const MAX_CATEGORIES = process.env.MAX_CATEGORIES ? parseInt(process.env.MAX_CATEGORIES, 10) : Infinity;
 const MAX_PAGES_PER_CATEGORY = envInt('MAX_PAGES_PER_CATEGORY', 200);
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 30; // 30 cards per page since the 2026-12 redesign (was 24)
 const PACE_MS = envInt('PACE_MS', 1500);
 const JITTER_MS = envInt('JITTER_MS', 800);
 const SITE = 'https://www.sklavenitis.gr';
@@ -58,6 +59,8 @@ const NON_PRODUCT_PREFIXES = new Set([
   'about', 'account', 'voitheia-agoron', 'sitemap', 'sylloges', 'listes',
   'cctv', 'diagonismoi', 'anakoinoseis', 'oroi-hrisis', 'politiki-aporritou',
   'politiki-cookies', 'katigories',
+  // Since the 2026-12 redesign the index also links these two-level pages.
+  'en', 'stores', 'emarket', 'basket', 'userlists',
 ]);
 
 const HEADERS = {
@@ -98,13 +101,15 @@ async function fetchCategoryRoots() {
 
   $('a[href]').each((_, el) => {
     const href = $(el).attr('href') || '';
-    const m = href.match(/^\/([a-z0-9-]+)\/([a-z0-9-]+)\/$/);
+    // Since the 2026-12 redesign department links start with /katigories/
+    // («/katigories/allantika/salamia/»); the slug pair stays dept/sub.
+    const m = href.replace(SITE, '').match(/^(\/katigories)?\/([a-z0-9-]+)\/([a-z0-9-]+)\/$/);
     if (!m) return;
-    if (NON_PRODUCT_PREFIXES.has(m[1])) return;
-    const path = `/${m[1]}/${m[2]}/`;
+    if (NON_PRODUCT_PREFIXES.has(m[2])) return;
+    const path = `${m[1] ?? ''}/${m[2]}/${m[3]}/`;
     if (byPath.has(path)) return;
     byPath.set(path, {
-      slug: `${m[1]}/${m[2]}`,
+      slug: `${m[2]}/${m[3]}`,
       url: `${SITE}${path}`,
     });
   });
@@ -115,71 +120,33 @@ async function fetchCategoryRoots() {
 }
 
 function readTotalCount(html) {
-  // "24 από τα 2.895 προϊόντα"
+  // Since 2026-12: «<span class="seen">30</span> από <span class="remain">2622</span> προϊόντα».
+  const now = html.match(/class="remain">\s*([0-9][0-9.]*)\s*</);
+  if (now) return parseGreekInt(now[1]);
+  // Before: "24 από τα 2.895 προϊόντα"
   const m = html.match(/από\s*τα\s*([0-9][0-9.]*)\s*προϊ/);
   return m ? parseGreekInt(m[1]) : null;
 }
 
-// Each card is anchored by the wishlist icon's data-productsku. Walk up to the
-// nearest ancestor holding exactly one title + a price block, then read fields.
-// `main-price--previous` is Sklavenitis' on-offer marker (every offer card on
-// /sylloges/prosfores/ carries it; plain `main-price` = normal shelf price).
+// Cards are read by lib/sklavenitis-cards (shared with the offers adapter;
+// rewritten for the 2026-12 redesign, old layout kept as a fallback).
+// Normal price: a card not on offer gives it directly; an offer card that
+// prints «Βασική Τιμή» gives it there (the store's own regular price). An
+// offer card without one keeps its Product + mapping but writes no baseline,
+// so a promo price is never recorded as the normal price.
 function extractItems(html, slug) {
-  const $ = loadHtml(html);
-  const items = [];
-
-  $('[data-productsku]').each((_, el) => {
-    const $el = $(el);
-    const sku = $el.attr('data-productsku');
-    if (!sku) return;
-
-    let $root = null;
-    $el.parentsUntil('body').each((__, p) => {
-      const $p = $(p);
-      if ($p.find('h4.product__title').length === 1 && $p.find('.product_prices').length >= 1) {
-        $root = $p;
-        return false; // first (nearest) qualifying ancestor wins
-      }
-      return undefined;
-    });
-    if (!$root) return;
-
-    const name = $root.find('h4.product__title a').first().text().trim();
-    if (!name) return;
-
-    const href = $root.find('h4.product__title a').first().attr('href') || '';
-
-    const $price = $root.find('.product_prices .price').first();
-    const price = parseEur($price.attr('data-price') || $price.text());
-    if (!price || price <= 0) return;
-
-    const isOffer = $root.find('.main-price--previous').length > 0;
-
-    const $img = $root.find('.product__figure img').first();
-    let imageUrl = $img.attr('src') || $img.attr('data-src') || null;
-    if (imageUrl && imageUrl.startsWith('//')) imageUrl = 'https:' + imageUrl;
-    if (imageUrl && imageUrl.startsWith('/')) imageUrl = SITE + imageUrl;
-    // The lazy-load placeholder is not a real product image.
-    if (imageUrl && imageUrl.includes('hourglass')) imageUrl = null;
-    // 450 px, not the 180 px list thumbnail (lib/chain-images, owner 12-03).
-    imageUrl = sharpChainImage(imageUrl);
-
-    items.push({
-      chainItemcode: String(sku),
-      name,
-      price,
-      imageUrl,
+  return parseSklavenitisCards(html, { site: SITE }).map((c) => {
+    const normal = !c.onOffer ? c.price : c.basePrice;
+    return {
+      chainItemcode: c.sku,
+      name: c.name,
+      price: normal ?? c.price,
+      // 450 px, not the list thumbnail (lib/chain-images, owner 12-03).
+      imageUrl: sharpChainImage(c.imageUrl),
       category: slug,
-      // Promo price → keep the Product + mapping but don't snapshot it as a
-      // normal shelf baseline. The real shelf price arrives when it's off-offer.
-      baseline: !isOffer,
-    });
+      baseline: normal != null,
+    };
   });
-
-  // Dedup within a page by sku.
-  const byCode = new Map();
-  for (const it of items) if (!byCode.has(it.chainItemcode)) byCode.set(it.chainItemcode, it);
-  return [...byCode.values()];
 }
 
 // Keep the safer record when an SKU appears both as normal and on-offer: prefer
@@ -250,7 +217,9 @@ async function run() {
         if (byCode.size >= LIMIT) break;
         if (cards.length === 0) break;            // empty/blocked page = end
         if (total != null && page * PAGE_SIZE >= total) break;
-        if (cards.length < PAGE_SIZE) break;      // short page = last page
+        // Short page = last page, but only when the site gave no total: a card
+        // we fail to read makes a full page look short (2026-12-07).
+        if (total == null && cards.length < PAGE_SIZE) break;
         await pace(PACE_MS, JITTER_MS);
       }
     } catch (e) {
