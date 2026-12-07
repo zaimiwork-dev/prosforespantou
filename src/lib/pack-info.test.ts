@@ -143,6 +143,27 @@ describe('net size (persona test round 2, 2026-12-02)', () => {
     expect(unitPrice('ARIEL Pods Big One Alpine 21 κάψουλες', 9.98)).toEqual({ per: 'τεμ.', value: 0.48 });
     expect(unitPrice('CARE Χαρτί Υγείας 4 Φύλλα 16 Ρολά 1.968kg', 5.52)).toEqual({ per: 'ρολό', value: 0.35 });
   });
+
+  // Persona round 6 (12-07).
+  it('packs × pieces count every piece; tiny pieces are priced per 100', () => {
+    // Lidl wipes 3×54 at 2,15 € showed 0,72 €/τεμ. — the price of one pack.
+    expect(unitPrice('BABYCARE Μωρομάντηλα Sensitive Plus Triple Pack 3 x 54 τεμ.', 2.15)).toEqual({ per: '100 τεμ.', value: 1.33 });
+    expect(unitPrice('Babycare Sensitive Plus Μωρομάντηλα 3x54τεμ.', 2.64)).toEqual({ per: '100 τεμ.', value: 1.63 });
+    expect(unitPrice('BabyCare Sensitive Plus Μωρομάντηλα TRIPLE PACK 162 τεμαχίων (3X54)', 2.22)).toEqual({ per: '100 τεμ.', value: 1.37 });
+    expect(unitPrice('Babycare Family Μωρομάντηλα Karite 90τεμ.', 1.49)).toEqual({ per: '100 τεμ.', value: 1.66 });
+    expect(unitPrice('Pampers Premium Care Νο4 (9-14kg) 2x52τεμ', 26)).toEqual({ per: 'τεμ.', value: 0.25 });
+  });
+
+  it('wet toilet paper is not rolls', () => {
+    expect(unitPrice('Zewa Sensitive Υγρό Χαρτί Υγείας 42τεμ', 1.96)).toEqual({ per: '100 τεμ.', value: 4.67 });
+    expect(unitPrice('SOFTEX Classic Cotton Χαρτί Υγείας 3 Φύλλων 8τεμ 624g', 2.77)?.per).toBe('ρολό');
+  });
+
+  it('«21Mεζ» with a Latin M counts 21 capsules', () => {
+    // Fell back to the catalogue's 29 capsules: 0,34 €/τεμ. beside 0,48 at Σκλαβενίτης.
+    expect(unitPrice('Ariel Big One Απορρυπαντικό Πλυντηρίου Ρούχων Κάψουλες Alpine 21Mεζ', 9.95)).toEqual({ per: 'τεμ.', value: 0.47 });
+    expect(unitPrice('Skip Υγρό Απορρυπαντικό Πλυντηρίου Ρούχων Spring Fresh 52mez', 12.48)).toEqual({ per: 'μεζούρα', value: 0.24 });
+  });
 });
 
 describe('piecePrice (owner 2026-12-03: per piece in small letters)', () => {

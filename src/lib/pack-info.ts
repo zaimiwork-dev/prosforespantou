@@ -19,7 +19,7 @@ const MULTIPACK_RE = /(\d{1,3})\s*[x*×χ]\s*\d+(?:[.,]\d+)?\s*(?:ml|lt|l\b|gr|g
 // «21 κάψουλες» (detergent pods, coffee capsules) are pieces too: without it
 // Ariel 21 caps fell back to its product's 29-caps size and showed 0,34 €/τεμ.
 // instead of 0,48 (persona test 2026-12-02).
-const COUNT_RE = /(\d{1,3})\s*(?:τεμαχια|τεμ\.|τεμ(?=[^α-ωa-z]|$)|τμχ|ρολ(?:α|οι)?(?=[^α-ωa-z]|$)|pcs|καψουλ[α-ως]*|καψ\.|caps(?=[^a-z]|$))/;
+const COUNT_RE = /(\d{1,3})\s*(?:τεμαχι(?:α|ων)|τεμ\.|τεμ(?=[^α-ωa-z]|$)|τμχ|ρολ(?:α|οι)?(?=[^α-ωa-z]|$)|pcs|καψουλ[α-ως]*|καψ\.|caps(?=[^a-z]|$))/;
 // «5x330ml +1 Δώρο»: the gift is extra pieces on top of the multipack — six
 // cans, not five (persona test r3: ΦΙΞ showed 1,08 €/τεμ. instead of 0,90).
 const PLUS_GIFT_RE = /(?:^|[^\d])\+\s*(\d{1,2})\s*(?:τεμ\.?\s*)?δ(?:ωρο)?(?=[^α-ωa-z]|$)/;
@@ -28,13 +28,20 @@ const plusGift = (n: string): number => {
   const extra = m ? parseInt(m[1], 10) : 0;
   return extra >= 1 && extra <= 24 ? extra : 0;
 };
+// «3x54τεμ» wipes, «2x52τεμ» nappies: packs × pieces in each = the pieces
+// you take home. Counted as 3, Lidl's 162 wipes showed 0,72 €/τεμ. (round 6).
+const MULTI_COUNT_RE = /(\d{1,3})\s*[x*×χ]\s*(\d{1,3})\s*(?:τεμ|τμχ|pcs|φυλλ)/;
+// «Ariel … Κάψουλες 21Mεζ»: a Latin M before Greek «εζ» (My Market) — read as
+// μεζ, or the doses were missed and the catalogue's 29 capsules used (round 6).
+const fold = (name: string) =>
+  name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/mεζ/g, 'μεζ');
 // Toilet/kitchen paper: shoppers compare per roll, not per kilo.
 const ROLLS_RE = /(\d{1,3})\s*ρολ(?:α|οι|ο)?(?=[^α-ωa-z]|$)/;
 
 export function parsePack(name: string | null | undefined): PackInfo | null {
   if (!name) return null;
   // Accent-strip so δώρο/δωρο, τεμάχια/τεμαχια match uniformly.
-  const n = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const n = fold(name);
 
   // "9+3 Δώρο", "(5+1)Δ", "330ML(5+1)ΔΩΡΟ" — the promo wording is the most
   // explicit statement of what you take home, so it wins over pack-size text.
@@ -75,7 +82,7 @@ export function perUnitPrice(price: number | null | undefined, units: number): s
 // invisible until both say €/κιλό.
 
 export type UnitPrice = {
-  per: 'κιλό' | 'λίτρο' | 'μεζούρα' | 'τεμ.' | 'ρολό';
+  per: 'κιλό' | 'λίτρο' | 'μεζούρα' | 'τεμ.' | '100 τεμ.' | 'ρολό';
   value: number; // €
 };
 
@@ -109,7 +116,7 @@ const toBase = (value: number, unit: string): { qty: number; per: 'κιλό' | '
 
 export function unitPrice(name: string | null | undefined, price: number | null | undefined): UnitPrice | null {
   if (!name || !price || !Number.isFinite(price) || price <= 0) return null;
-  const n = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(RANGE_RE, ' ');
+  const n = fold(name).replace(RANGE_RE, ' ');
 
   // Sold by the kilo (deli counters): the price already answers the question.
   if (PER_KILO_RE.test(n)) return { per: 'κιλό', value: round2(price) };
@@ -122,7 +129,9 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   }
   // Toilet / kitchen paper counted in «τεμ.» («SOFTEX … Χαρτί Υγείας 3 Φύλλων
   // 8τεμ 624g») is rolls too — it sorted per kilo (persona test round 4).
-  if (/χαρτι\s+(υγει|κουζιν)|χαρτοπετσετα\s+ρολ|ρολο\s+κουζιν/.test(n)) {
+  // Not wet toilet paper («Zewa Υγρό Χαρτί Υγείας 42τεμ»): 42 wipes, not 42
+  // rolls — it came first in a per-roll sort (round 6).
+  if (/χαρτι\s+(υγει|κουζιν)|χαρτοπετσετα\s+ρολ|ρολο\s+κουζιν/.test(n) && !/υγρ|moist|wet/.test(n)) {
     const pack = parsePack(name);
     if (pack && pack.via !== 'gift' && pack.units >= 2 && pack.units <= 64) return { per: 'ρολό', value: round2(price / pack.units) };
   }
@@ -131,7 +140,8 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   const doses = n.match(DOSES_RE);
   if (doses) {
     const d = parseInt(doses[1], 10);
-    if (d >= 2 && d <= 200) return { per: 'μεζούρα', value: round2(price / d) };
+    // Capsules are pieces, as the stores that write «21 κάψουλες» are priced.
+    if (d >= 2 && d <= 200) return { per: /καψουλ|caps|pods/.test(n) ? 'τεμ.' : 'μεζούρα', value: round2(price / d) };
   }
 
   // Net weight/volume: count×size, multiplied again by a gift multibuy when
@@ -165,10 +175,20 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   }
 
   // Last resort: piece count alone (diapers, cups) → €/τεμ.
+  const mc = n.match(MULTI_COUNT_RE);
+  const total = mc ? parseInt(mc[1], 10) * parseInt(mc[2], 10) : 0;
+  if (total >= 2 && total <= 2000) return perPieces(price, total);
   const pack = parsePack(name);
-  if (pack) return { per: 'τεμ.', value: round2(price / pack.units) };
+  if (pack) return perPieces(price, pack.units);
 
   return null;
+}
+
+// «0,01 €/τεμ.» compares nothing (a wipe, a napkin): under 0,10 € a piece the
+// price is given per 100 pieces, as shelf labels do — «1,33 €/100 τεμ.».
+function perPieces(price: number, units: number): UnitPrice {
+  const each = price / units;
+  return each < 0.1 ? { per: '100 τεμ.', value: round2(each * 100) } : { per: 'τεμ.', value: round2(each) };
 }
 
 // The price of ONE piece when the shelf price buys several: «(9+3 Δώρο) 330ml»
