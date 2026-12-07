@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { nameSimilarity } from '@/lib/offer-similarity';
 import { dedupeDeals } from '@/lib/dedupe-deals';
+import { dietTier, isPlantDrink, wantsPlantDrinks } from '@/lib/similar-diet';
 
 const InputSchema = z.string().uuid();
 
@@ -28,17 +29,13 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
         if (!source?.category) return [];
 
         const now = new Date();
-        const candidates = await prisma.discount.findMany({
-          where: {
-            isActive: true,
-            validUntil: { gt: now },
-            category: source.category,
-            NOT: { id: source.id },
-            ...(source.productId ? { OR: [{ productId: null }, { productId: { not: source.productId } }] } : {}),
-          },
-          orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
-          take: 120,
-          select: {
+        const base = {
+          isActive: true,
+          validUntil: { gt: now },
+          NOT: { id: source.id },
+          ...(source.productId ? { OR: [{ productId: null }, { productId: { not: source.productId } }] } : {}),
+        };
+        const select = {
             id: true,
             productName: true,
             supermarket: true,
@@ -63,16 +60,37 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
             impliedPercent: true,
             comparisonCount: true,
             isCheapestInCluster: true,
-          },
+        } as const;
+        const sameAisle = prisma.discount.findMany({
+          where: { ...base, category: source.category },
+          orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
+          take: 120,
+          select,
         });
+        // Under a lactose-free milk, plant milks from any aisle (some are filed
+        // under «Σνακ & γλυκά»): the regex below keeps only real plant drinks.
+        const plant = wantsPlantDrinks(source.productName)
+          ? prisma.discount.findMany({
+              where: {
+                ...base,
+                AND: [{ OR: ['ρόφημα', 'ροφημα', 'Ρόφημα', 'ΡΟΦΗΜΑ', 'drink', 'Drink', 'DRINK', 'Alpro', 'ALPRO', 'Oatly', 'OATLY'].map((w) => ({ productName: { contains: w } })) }],
+              },
+              orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
+              take: 80,
+              select,
+            })
+          : Promise.resolve([]);
+        const [aisle, plantRows] = await Promise.all([sameAisle, plant]);
+        const seen = new Set(aisle.map((c) => c.id));
+        const candidates = [...aisle, ...plantRows.filter((c) => !seen.has(c.id) && isPlantDrink(c.productName))];
 
         const ranked = dedupeDeals(
           candidates
-            .map((c) => ({ ...c, sim: nameSimilarity(source.productName, c.productName) }))
-            .sort((a, b) => (b.sim - a.sim) || (b.hotScore ?? 0) - (a.hotScore ?? 0))
+            .map((c) => ({ ...c, sim: nameSimilarity(source.productName, c.productName), tier: dietTier(source.productName, c.productName) }))
+            .sort((a, b) => (a.tier - b.tier) || (b.sim - a.sim) || (b.hotScore ?? 0) - (a.hotScore ?? 0))
         ).slice(0, limit);
 
-        return ranked.map(({ sim: _sim, ...d }) => ({
+        return ranked.map(({ sim: _sim, tier: _tier, ...d }) => ({
           ...d,
           validFrom: d.validFrom.toISOString(),
           validUntil: d.validUntil.toISOString(),

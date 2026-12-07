@@ -71,6 +71,11 @@ const CENT = 0.005;
 // difference still shows in that chain's row. (The old 10-cent floor of
 // actions/get-cheaper-alternatives, which this file replaced on 2026-11-23.)
 export const MIN_LIST_SAVING = 0.10;
+// One item's «Πιο φθηνά στο …» tag: a difference worth changing store for —
+// at least 0,20 € AND 10% of its price (owner 12-07: «not like 5 cents»; on
+// a 31,50 € olive oil, 30 cents is not a reason to go elsewhere).
+export const MIN_ITEM_SAVING = 0.20;
+export const MIN_ITEM_SHARE = 0.10;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function compareBasket(items: BasketItem[], prices: Record<string, ItemPrices | undefined>): BasketComparison {
@@ -141,9 +146,9 @@ export type CheaperElsewhere = {
 
 // «Πιο φθηνά στο …» on one list item: the cheapest row its comparison sheet
 // shows at another chain (offer or regular shelf price), when it saves at
-// least MIN_LIST_SAVING a unit. Same prices as the card above, so the tag on
+// least MIN_ITEM_SAVING and MIN_ITEM_SHARE of the price, a unit. Same prices as the card above, so the tag on
 // an item and the chain rows can never disagree.
-export function cheaperElsewhere(item: BasketItem, p: ItemPrices | undefined, min = MIN_LIST_SAVING): CheaperElsewhere | null {
+export function cheaperElsewhere(item: BasketItem, p: ItemPrices | undefined, min = MIN_ITEM_SAVING, share = MIN_ITEM_SHARE): CheaperElsewhere | null {
   if (!p || !p.live || !Number.isFinite(item.price) || item.price <= 0) return null;
   let best: ChainPrice | null = null;
   for (const e of p.elsewhere) {
@@ -153,7 +158,7 @@ export function cheaperElsewhere(item: BasketItem, p: ItemPrices | undefined, mi
   }
   if (!best) return null;
   const savings = round2(item.price - best.price);
-  if (savings < min - CENT) return null;
+  if (savings < min - CENT || savings < item.price * share - CENT) return null;
   return { chain: best.chain, price: best.price, kind: best.kind, offerId: best.offerId ?? null, savings };
 }
 

@@ -150,20 +150,27 @@ describe('cheaperElsewhere', () => {
       chain: 'masoutis', price: 4.99, live: true,
       elsewhere: [
         { chain: 'sklavenitis', price: 4.6, kind: 'offer', offerId: 'o1' },
-        { chain: 'ab', price: 4.5, kind: 'shelf' },
+        { chain: 'ab', price: 4.4, kind: 'shelf' },
         { chain: 'masoutis', price: 3, kind: 'offer', offerId: 'own' },
       ],
     };
-    expect(cheaperElsewhere(item, p)).toEqual({ chain: 'ab', price: 4.5, kind: 'shelf', offerId: null, savings: 0.49 });
+    expect(cheaperElsewhere(item, p)).toEqual({ chain: 'ab', price: 4.4, kind: 'shelf', offerId: null, savings: 0.59 });
   });
-  it('prefers an offer on a tie, needs a 0,10 € saving and a live offer', () => {
+  it('prefers an offer on a tie, needs a real saving and a live offer', () => {
     const tie: ItemPrices = {
       chain: 'masoutis', price: 4.99, live: true,
-      elsewhere: [{ chain: 'ab', price: 4.5, kind: 'shelf' }, { chain: 'lidl', price: 4.5, kind: 'offer', offerId: 'o2' }],
+      elsewhere: [{ chain: 'ab', price: 4.4, kind: 'shelf' }, { chain: 'lidl', price: 4.4, kind: 'offer', offerId: 'o2' }],
     };
     expect(cheaperElsewhere(item, tie)?.chain).toBe('lidl');
-    expect(cheaperElsewhere(item, at('masoutis', 4.99, [['ab', 4.9]]))).toBeNull();
-    expect(cheaperElsewhere(item, at('masoutis', 4.99, [['ab', 4.89]]))?.savings).toBe(0.1);
+    // Owner 12-07: not for a few cents — 0,20 € and 10% of the price.
+    expect(cheaperElsewhere(item, at('masoutis', 4.99, [['ab', 4.89]]))).toBeNull(); // 0,10 €
+    expect(cheaperElsewhere(item, at('masoutis', 4.99, [['ab', 4.6]]))).toBeNull(); // 0,39 € but 8%
+    expect(cheaperElsewhere(item, at('masoutis', 4.99, [['ab', 4.49]]))?.savings).toBe(0.5); // 10%
+    const milk = { id: 'm', chain: 'ab', price: 1.8, quantity: 1 };
+    expect(cheaperElsewhere(milk, at('ab', 1.8, [['lidl', 1.6]]))?.savings).toBe(0.2); // 0,20 €, 11%
+    expect(cheaperElsewhere(milk, at('ab', 1.8, [['lidl', 1.65]]))).toBeNull(); // 0,15 €
+    const oil = { id: 'o', chain: 'ab', price: 31.5, quantity: 1 };
+    expect(cheaperElsewhere(oil, at('ab', 31.5, [['lidl', 31.2]]))).toBeNull(); // 1%
     expect(cheaperElsewhere(item, at('masoutis', 4.99, [['ab', 1]], false))).toBeNull();
     expect(cheaperElsewhere(item, undefined)).toBeNull();
   });
