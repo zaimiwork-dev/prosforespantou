@@ -3,6 +3,12 @@ name: Scrape supermarket chains
 # Runs the heavier adapters that exceed Vercel's 300s serverless timeout.
 # Each schedule entry below maps to one job via `if: github.event.schedule`.
 # Manual triggers via workflow_dispatch let us re-run any chain on demand.
+# ON TIME (12-07): GitHub starts schedule events 5–10 h late, so a Vercel cron
+# per hour (src/app/api/cron/dispatch/[slot], table in src/lib/job-dispatch.ts)
+# dispatches chain=scheduled + cron=<the schedule string> at the right hour.
+# Jobs listen for either. With repo variable CRON_SOURCE=vercel, GitHub's own
+# late schedule events are ignored (pipeline-health excepted: it stays the
+# alarm if the dispatcher stops). Back: gh variable set CRON_SOURCE --body github
 #
 # Required repo secrets (Settings → Secrets and variables → Actions):
 #   DATABASE_URL   — Supabase pooler URL (port 6543, pgbouncer)
@@ -130,6 +136,7 @@ on:
           - claude-auth-check
           - barcode-lookups
           - ab-barcode-probe
+          - scheduled
       limit:
         description: 'Cap items for a *-resolver-only smoke run (blank = no cap)'
         required: false
@@ -155,12 +162,17 @@ on:
         required: false
         default: ''
         type: string
+      cron:
+        description: 'chain=scheduled only: the schedule string to run now, e.g. 0 3 * * * (sent by the Vercel dispatcher)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: scrape-${{ github.workflow }}-${{ github.event.schedule || github.event.inputs.chain || github.run_id }}
+  group: scrape-${{ github.workflow }}-${{ github.event.schedule || github.event.inputs.cron || github.event.inputs.chain || github.run_id }}
   cancel-in-progress: false
 
 # Opt into Node 24 for the actions themselves (silences the deprecation
@@ -195,7 +207,7 @@ jobs:
     # budget (first fill); `store` picks one store.
     # ubuntu-24.04: AB reads its search hash with Playwright, which has no
     # Chromium build for ubuntu-latest (26.04) yet.
-    if: github.event.schedule == '30 0 * * *' || github.event.inputs.chain == 'barcode-lookups'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 0 * * *' || github.event.inputs.chain == 'barcode-lookups'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -222,7 +234,7 @@ jobs:
           MAX_MINUTES: ${{ github.event.inputs.limit && '330' || '75' }}
 
   kritikos-offers:
-    if: github.event.schedule == '0 2 * * *' || github.event.inputs.chain == 'kritikos-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 2 * * *' || github.event.inputs.chain == 'kritikos-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -250,7 +262,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
   ab-offers:
-    if: github.event.schedule == '0 3 * * *' || github.event.schedule == '10 22 * * *' || github.event.inputs.chain == 'ab-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 3 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '10 22 * * *' || github.event.inputs.chain == 'ab-offers'
     runs-on: ubuntu-24.04 # Playwright (hash recovery) has no Chromium build for ubuntu-latest (26.04) yet
     timeout-minutes: 60
     steps:
@@ -305,7 +317,7 @@ jobs:
           JITTER_MS: '500'
 
   sklavenitis-offers:
-    if: github.event.schedule == '0 1 * * *' || github.event.inputs.chain == 'sklavenitis-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 1 * * *' || github.event.inputs.chain == 'sklavenitis-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -365,7 +377,7 @@ jobs:
   # «ΦΥΛΛΑΔΙΟ» leaflet offers, then the web offers. See
   # src/scripts/lib/galaxias-api.mjs + galaxias-promos.mjs.
   galaxias:
-    if: github.event.schedule == '15 2 * * *' || github.event.schedule == '15 22 * * *' || github.event.inputs.chain == 'galaxias'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 2 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 22 * * *' || github.event.inputs.chain == 'galaxias'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -420,7 +432,7 @@ jobs:
   # step links the new products to the other stores the same night.
   # See src/scripts/lib/marketin-api.mjs.
   marketin:
-    if: github.event.schedule == '45 2 * * *' || github.event.inputs.chain == 'marketin'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '45 2 * * *' || github.event.inputs.chain == 'marketin'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -470,7 +482,7 @@ jobs:
     # server-rendered). Bazaar embeds the GTIN in the image filename, so most
     # offers barcode-match the canonical catalog directly. Bazaar throttles
     # bursts → slow pacing.
-    if: github.event.schedule == '30 2 * * *' || github.event.inputs.chain == 'bazaar-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 2 * * *' || github.event.inputs.chain == 'bazaar-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -495,7 +507,7 @@ jobs:
     # Weekly Sun 07:30 UTC + manual. Walks bazaar-online.gr's 16 OpenCart
     # departments (?page=N&limit=100) into barcode/SKU-keyed Products +
     # kind='normal' shelf-price baselines. On-offer cards skip the baseline.
-    if: github.event.schedule == '30 7 * * *' || github.event.inputs.chain == 'bazaar-catalog'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 7 * * *' || github.event.inputs.chain == 'bazaar-catalog'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -547,7 +559,7 @@ jobs:
           LIMIT: ${{ github.event.inputs.limit }}
 
   mymarket-offers:
-    if: github.event.schedule == '0 0 * * *' || github.event.inputs.chain == 'mymarket-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 0 * * *' || github.event.inputs.chain == 'mymarket-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -582,7 +594,7 @@ jobs:
     # has ~1,190 rows = 4.3h, which starved masoutis-leaflet and lidl in the
     # 2026-09-02 backfill. A per-chain cap trades a slower drain for one that
     # actually reaches every chain each night.
-    if: github.event.schedule == '0 4 * * *' || github.event.inputs.chain == 'resolvers-all'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 4 * * *' || github.event.inputs.chain == 'resolvers-all'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -946,7 +958,7 @@ jobs:
   # (src/scripts/discountmarkt-leaflet.mjs). `-f chain=discountmarkt -f probe=force`
   # re-reads the current leaflet.
   discountmarkt:
-    if: github.event.schedule == '20 6 * * *' || github.event.inputs.chain == 'discountmarkt'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '20 6 * * *' || github.event.inputs.chain == 'discountmarkt'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1121,7 +1133,7 @@ jobs:
     # Weekly Sun 04:30 UTC + manual. Walks AB's ~14 root categories via the
     # ProductList CATEGORY listing → SKU-keyed Products + shelf-price baselines
     # (+ self-hosted images). Auto-links AB offers as SKU mappings fill in.
-    if: github.event.schedule == '30 4 * * *' || github.event.inputs.chain == 'ab-catalog'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 4 * * *' || github.event.inputs.chain == 'ab-catalog'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1267,7 +1279,7 @@ jobs:
     # Daily 03:30 UTC + manual. Moved from the Vercel cron (2026-07-06) so both
     # masoutis feeds live where every other chain runs. Same site API the weekly
     # masoutis-catalog job has hit from GH runners for weeks (not IP-blocked).
-    if: github.event.schedule == '30 3 * * *' || github.event.inputs.chain == 'masoutis-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 3 * * *' || github.event.inputs.chain == 'masoutis-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1293,7 +1305,7 @@ jobs:
     # before writing an IngestRun row, which is why the feed silently went
     # stale. SOURCE=leaflet is load-bearing: ingest dedupes and deactivates
     # per (chain, source); mislabeling would wipe the web rows.
-    if: github.event.schedule == '0 3 * * 4' || github.event.inputs.chain == 'masoutis-leaflet'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 3 * * 4' || github.event.inputs.chain == 'masoutis-leaflet'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1315,7 +1327,7 @@ jobs:
   pipeline-health:
     # Daily 08:00 UTC + manual. Pings the staleness-watchdog route. Lives here
     # (not Vercel cron) so a dead watchdog is a visibly red workflow run.
-    if: github.event.schedule == '0 8 * * *' || github.event.inputs.chain == 'pipeline-health'
+    if: github.event.inputs.cron == '0 8 * * *' || github.event.schedule == '0 8 * * *' || github.event.inputs.chain == 'pipeline-health'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1345,7 +1357,7 @@ jobs:
     # use — with no published limit and no warning. If we cross it the photos
     # just stop loading for some visitors, and nothing in our own logs says so.
     # This is the alarm until the bucket gets a custom domain.
-    if: github.event.schedule == '0 8 * * *' || github.event.inputs.chain == 'image-hosts'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 8 * * *' || github.event.inputs.chain == 'image-hosts'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1367,7 +1379,7 @@ jobs:
     # from lidl-hellas.gr's structured e-shop search API (clean names/prices/dates/
     # photos — no OCR). Discounted items only, each shown with a badge. Runs free
     # and fast (~1–2 min); no Groq needed.
-    if: github.event.schedule == '15 6 * * *' || github.event.inputs.chain == 'lidl-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 6 * * *' || github.event.inputs.chain == 'lidl-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1389,7 +1401,7 @@ jobs:
     # Weekly Sun 03:30 UTC + manual. Walks Lidl's e-shop categories via the search
     # API (sitemap → /q/api/search, paged to completion) → SKU-keyed Products +
     # shelf-price baselines for the full assortment. Complements the offers adapter.
-    if: github.event.schedule == '45 3 * * *' || github.event.inputs.chain == 'lidl-catalog'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '45 3 * * *' || github.event.inputs.chain == 'lidl-catalog'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1436,7 +1448,7 @@ jobs:
   # one fails, and lets a manual dispatch of a single chain run on its own.
   mymarket-canonical:
     needs: sklavenitis-canonical
-    if: ${{ !cancelled() && (github.event.schedule == '0 5 * * 0' || github.event.inputs.chain == 'mymarket-canonical') }}
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'mymarket-canonical') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -1466,7 +1478,7 @@ jobs:
   # baselines; current offer cards only create/keep the SKU mapping so promo
   # prices are not stored as normal shelf prices. See src/scripts/mymarket-catalog.mjs.
   mymarket-catalog:
-    if: github.event.schedule == '0 6 * * *' || github.event.inputs.chain == 'mymarket-catalog'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 6 * * *' || github.event.inputs.chain == 'mymarket-catalog'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -1486,7 +1498,7 @@ jobs:
 
   sklavenitis-canonical:
     # First of the Sunday Wolt chain (see the note above mymarket-canonical).
-    if: github.event.schedule == '0 5 * * 0' || github.event.inputs.chain == 'sklavenitis-canonical'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'sklavenitis-canonical'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -1532,7 +1544,7 @@ jobs:
   # spread and large format for the same reason.
   masoutis-canonical:
     needs: mymarket-canonical
-    if: ${{ !cancelled() && (github.event.schedule == '0 5 * * 0' || github.event.inputs.chain == 'masoutis-canonical') }}
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'masoutis-canonical') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -1559,7 +1571,7 @@ jobs:
 
   ab-canonical:
     needs: masoutis-canonical
-    if: ${{ !cancelled() && (github.event.schedule == '0 5 * * 0' || github.event.inputs.chain == 'ab-canonical') }}
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'ab-canonical') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -1584,7 +1596,7 @@ jobs:
           FETCH_BACKOFF_MS: '5000'
 
   kritikos-canonical:
-    if: github.event.schedule == '0 6 * * 0' || github.event.inputs.chain == 'kritikos-canonical'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 6 * * 0' || github.event.inputs.chain == 'kritikos-canonical'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1625,7 +1637,7 @@ jobs:
     # SKU-keyed Products + normal shelf-price baselines. Current official web
     # and leaflet offer Itemcodes are excluded from normal baselines so MONO
     # promos don't poison the reference price.
-    if: github.event.schedule == '30 6 * * *' || github.event.inputs.chain == 'masoutis-catalog'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 6 * * *' || github.event.inputs.chain == 'masoutis-catalog'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -1669,7 +1681,7 @@ jobs:
     # without PROXY_URL this job no-ops (exit 0) rather than hammering a block.
     # Set the PROXY_URL secret to make it autonomous; until then run it locally
     # from a residential IP.
-    if: github.event.schedule == '0 7 * * *' || github.event.inputs.chain == 'sklavenitis-catalog'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 7 * * *' || github.event.inputs.chain == 'sklavenitis-catalog'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

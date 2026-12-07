@@ -1,6 +1,51 @@
 {
-  "regions": ["dub1"],
+  "regions": [
+    "dub1"
+  ],
   "crons": [
-    { "path": "/api/cron/newsletter", "schedule": "0 5 * * *" }
+    {
+      "path": "/api/cron/newsletter",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h22",
+      "schedule": "0 22 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h00",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h01",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h02",
+      "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h03",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h04",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h05",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h06",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h07",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h08",
+      "schedule": "0 8 * * *"
+    }
   ]
 }
