@@ -57,13 +57,16 @@ export type CatalogProduct = {
     discountPercent: number | null;
     hotScore?: number | null;
     productId: string | null;
+    // The store item the offer is for: the tile opens THIS item (round 6: a
+    // product holding two Σκλαβενίτης items showed one's offer, opened the other).
+    chainItemcode?: string | null;
   };
   // Last-known normal shelf price for products with NO current offer (owner
   // decision 2026-07-06: catalog tiles show a real price + the date we saw it,
   // not a bare "Κατάλογος" label). No freshness cutoff here — the printed
   // date carries the honesty; comparison rows (shelf-comparison.ts) are the
   // strict-freshness surface.
-  shelf: null | { price: number; recordedAt: string; supermarket: string };
+  shelf: null | { price: number; recordedAt: string; supermarket: string; code?: string | null };
   // The store item the tile stands for (owner 2026-12-02: every catalogue item
   // opens a page with its prices at each store and «Ειδοποίησέ με», on offer or
   // not) → /item/<chain>/<code>. null only for a product with no store item.
@@ -108,7 +111,10 @@ async function attachItems(products: CatalogProduct[], chains?: string[]): Promi
     const list = byProduct.get(p.id);
     if (!list || list.length === 0) continue;
     const want = p.offer?.supermarket ?? p.shelf?.supermarket ?? p.supermarket;
-    const pick = list.find((m) => m.supermarket === want) ?? list[0];
+    // The exact item whose price the tile shows, when there are two at one store.
+    const wantCode = p.offer ? p.offer.chainItemcode : p.shelf?.code;
+    const pick = (wantCode && list.find((m) => m.supermarket === want && m.chainItemcode === wantCode))
+      ?? list.find((m) => m.supermarket === want) ?? list[0];
     p.item = { chain: pick.supermarket, code: pick.chainItemcode };
   }
   return products;
@@ -139,28 +145,42 @@ async function attachShelfPrices(products: CatalogProduct[], chains?: string[]):
   const ids = products.filter((p) => !p.offer).map((p) => p.id);
   if (ids.length === 0) return products;
 
-  const snapshots = await prisma.priceSnapshot.findMany({
-    // Retired stores (Κρητικός) keep their old rows; their prices are not today's.
-    where: { productId: { in: ids }, kind: 'normal', supermarket: chains?.length ? { in: chains } : { notIn: [...RETIRED_SUPERMARKET_IDS] } },
-    // No distinct: the newest CHANGE can be an old row the store no longer
-    // lists while an older-changed row is still seen daily — pick by last seen.
-    orderBy: { recordedAt: 'desc' },
-    select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true },
-  });
+  const [snapshots, maps] = await Promise.all([
+    prisma.priceSnapshot.findMany({
+      // Retired stores (Κρητικός) keep their old rows; their prices are not today's.
+      where: { productId: { in: ids }, kind: 'normal', supermarket: chains?.length ? { in: chains } : { notIn: [...RETIRED_SUPERMARKET_IDS] } },
+      // No distinct: the newest CHANGE can be an old row the store no longer
+      // lists while an older-changed row is still seen daily — pick by last seen.
+      orderBy: { recordedAt: 'desc' },
+      select: { productId: true, supermarket: true, chainItemcode: true, price: true, recordedAt: true, lastSeenAt: true },
+    }),
+    prisma.chainProductMapping.findMany({
+      where: { productId: { in: ids } },
+      select: { productId: true, supermarket: true, chainItemcode: true },
+    }),
+  ]);
+  // Only a price from a store that has an item on this product, and from that
+  // item when the row names one (round 6: a leftover record kept a code-less
+  // July Μασούτης price after its Μασούτης item moved to the GTIN's record — the
+  // tile said «Μασούτης 4,28 €» and opened a Σκλαβενίτης page).
+  const mappedChain = new Set(maps.map((m) => `${m.productId}#${m.supermarket}`));
+  const mappedItem = new Set(maps.map((m) => `${m.productId}#${m.supermarket}#${m.chainItemcode}`));
 
-  const byProduct = new Map<string, { price: number; recordedAt: Date; supermarket: string }[]>();
+  const byProduct = new Map<string, { price: number; recordedAt: Date; supermarket: string; code: string | null }[]>();
   // Not seen for a month = the store no longer lists it (lib/shelf-comparison).
   const cutoff = Date.now() - SHELF_LAST_SEEN_MAX_AGE_DAYS * 86400000;
   for (const s of snapshots) {
     if (!s.supermarket || !Number.isFinite(s.price) || s.price <= 0) continue;
     if ((s.lastSeenAt ?? s.recordedAt).getTime() < cutoff) continue;
+    if (!mappedChain.has(`${s.productId}#${s.supermarket}`)) continue;
+    if (s.chainItemcode && !mappedItem.has(`${s.productId}#${s.supermarket}#${s.chainItemcode}`)) continue;
     const list = byProduct.get(s.productId) ?? [];
     // A snapshot is written when the price CHANGES; the daily catalogue run
     // only moves lastSeenAt. The date to print is the last time we saw it.
     const seen = s.lastSeenAt ?? s.recordedAt;
     const same = list.find((x) => x.supermarket === s.supermarket);
-    if (same) { if (seen > same.recordedAt) { same.price = s.price; same.recordedAt = seen; } }
-    else list.push({ price: s.price, recordedAt: seen, supermarket: s.supermarket });
+    if (same) { if (seen > same.recordedAt) { same.price = s.price; same.recordedAt = seen; same.code = s.chainItemcode; } }
+    else list.push({ price: s.price, recordedAt: seen, supermarket: s.supermarket, code: s.chainItemcode });
     byProduct.set(s.productId, list);
   }
 
@@ -174,6 +194,7 @@ async function attachShelfPrices(products: CatalogProduct[], chains?: string[]):
       price: pick.price,
       recordedAt: pick.recordedAt.toISOString(),
       supermarket: pick.supermarket,
+      code: pick.code,
     };
   }
   return products;
@@ -237,6 +258,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
             // treat every catalog-opened offer as fabricated-date.
             datesFromSource: true,
             updatedAt: true,
+            chainItemcode: true,
             hotScore: true,
             productId: true,
             comparisonCount: true,
