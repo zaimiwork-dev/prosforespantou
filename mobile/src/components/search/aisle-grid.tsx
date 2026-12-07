@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MetaResponse } from '@/lib/api';
 import { Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 import { CategoryIcon } from '@/components/home/icons';
+import { FitText } from '@/components/fit-text';
 import { useMemo } from 'react';
 
 type Cat = MetaResponse['categories'][number];
@@ -29,7 +30,8 @@ export function AisleGrid({ categories, onPick, title = 'Ανά διάδρομο
               <CategoryIcon id={c.id} size={26} color={C.brandText} />
             </View>
             <View>
-              <Text style={s.label} numberOfLines={2}>{c.label}</Text>
+              {/* «Γαλακτοκομικά» broke as «Γαλακτοκομικ / ά» in large text (round 6). */}
+              <FitText style={s.label} numberOfLines={2}>{c.label}</FitText>
               <Text style={s.count}>{c.offers.toLocaleString('el-GR')} προσφορές</Text>
             </View>
           </Pressable>

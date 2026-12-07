@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import Svg, { Path } from 'react-native-svg';
 import type { Chain } from '@/lib/api';
+import { FitText } from '@/components/fit-text';
 import { Fonts, Radius, Space, useType, useColors, type Palette, readableOn } from '@/constants/theme';
 
 export function ChainTile({
@@ -36,7 +37,7 @@ export function ChainTile({
       accessibilityRole="button"
       accessibilityLabel={name}
       accessibilityState={{ selected }}
-      style={({ pressed }) => [styles.tile, selected && styles.tileOn, pressed && { opacity: 0.85 }]}>
+      style={({ pressed }) => [styles.tile, compact && styles.tileCompact, selected && styles.tileOn, pressed && { opacity: 0.85 }]}>
       <View style={styles.logoBox}>
         {children ??
           (chain?.logoUrl ? (
@@ -45,13 +46,14 @@ export function ChainTile({
             <Text style={[T.text.h2, { color: readableOn(chain?.color, C.imageBg, C.ink) }]}>{chain?.short ?? name.slice(0, 2)}</Text>
           ))}
       </View>
-      <Text
+      {/* Each word on one line, shrinking to fit: «Σκλαβενίτ / ης», «AB Βασιλόπο…»
+          and «Τα καταστήματά ..» (rounds 5–6; adjustsFontSizeToFit is native-only
+          and counts a split word as fitting). */}
+      <FitText
         style={[T.text.caption, styles.name, compact && { fontSize: 14, lineHeight: 18 }, selected && { fontFamily: Fonts.sans700 }]}
-        numberOfLines={2}
-        adjustsFontSizeToFit={compact}
-        minimumFontScale={0.75}>
+        numberOfLines={2}>
         {name}
-      </Text>
+      </FitText>
       {selected ? (
         <View style={styles.check}>
           <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
@@ -76,6 +78,9 @@ const makeStyles = (C: Palette) => StyleSheet.create({
     borderColor: C.line,
     backgroundColor: C.surface,
   },
+  // Three to a row on a 360 px phone leaves ~70 px for the name: the side
+  // padding goes to the name so «Σκλαβενίτης» shrinks less (round 6: 10 px).
+  tileCompact: { paddingHorizontal: Space[1] },
   tileOn: { borderColor: C.brandText, backgroundColor: C.bgSoft },
   logoBox: { height: 52, width: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: C.imageBg, borderRadius: Radius.sm },
   logo: { height: 44, width: '80%' },
@@ -98,12 +103,13 @@ const makeStyles = (C: Palette) => StyleSheet.create({
 // the ninth sat alone below the fold and a tester never saw it, 2026-12-02).
 export function TileGrid({ children, columns = 2 }: { children: ReactNode[]; columns?: number }) {
   const items = children.filter(Boolean);
+  const gap = columns >= 3 ? Space[2] : Space[3];
   const rows: ReactNode[][] = [];
   for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
   return (
-    <View style={{ gap: Space[3] }}>
+    <View style={{ gap }}>
       {rows.map((r, i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: Space[3] }}>
+        <View key={i} style={{ flexDirection: 'row', gap }}>
           {r}
           {Array.from({ length: columns - r.length }, (_, k) => <View key={k} style={{ flex: 1 }} />)}
         </View>

@@ -6,7 +6,7 @@
 //
 // Works at 2-column grid width (~173 dp) and in rails: pass `width` for a rail,
 // leave it out in a grid cell (the card fills its parent).
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -18,6 +18,7 @@ import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn
 import { track } from '@/lib/analytics';
 import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
 import { dietLabels } from '@/lib/diet';
+import { fitFontSize } from '@/lib/fit-text';
 import { useSettings } from '@/lib/settings';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
@@ -60,6 +61,8 @@ export function DealCardView({
   const { items } = useShoppingList();
   const chain = chains.find((c) => c.id === deal.chain);
   const added = items.some((i) => i.id === deal.id);
+  // Room for the badge along the bottom of the photo (measured; see styles.strip).
+  const [stripWidth, setStripWidth] = useState(0);
   const exp = useMemo(
     () =>
       expiryInfo({
@@ -90,6 +93,12 @@ export function DealCardView({
         ? { text: deal.essential.label, urgent: false }
         : null;
 
+  // The badge's words each stay on one line, the font shrinking to fit — never
+  // «ΠΡΟΣΦ…» / «SUPER …» / «7 + 2 ΔΩ…» (round 6; adjustsFontSizeToFit is
+  // native-only). Longer texts («ΜΕ 6€-67 ΑΠΟ…») wrap to a second line.
+  const badgeSize = badge ? fitFontSize(badge, stripWidth - 12, T.text.badge.fontSize, 'black') : T.text.badge.fontSize;
+  const badgeFit = badgeSize === T.text.badge.fontSize ? null
+    : { fontSize: badgeSize, lineHeight: Math.round((T.text.badge.lineHeight * badgeSize) / T.text.badge.fontSize) };
   const tag = tagFor(deal);
   const diet = dietLabels(deal.name);
 
@@ -134,12 +143,10 @@ export function DealCardView({
           ) : (
             <View style={[styles.image, styles.noImage]} />
           )}
-          <View style={styles.strip} pointerEvents="none">
+          <View style={styles.strip} pointerEvents="none" onLayout={(e) => setStripWidth(e.nativeEvent.layout.width)}>
             {badge ? (
               <View style={styles.badge}>
-                {/* One line, shrinking to fit: beside the «+» a 360 px phone broke
-                    «ΠΡΟΣΦΟΡΑ» into «ΠΡΟΣΦΟ / ΡΑ» (round 4). */}
-                <Text style={styles.badgeText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{badge}</Text>
+                <Text style={[styles.badgeText, badgeFit]} numberOfLines={2}>{badge}</Text>
               </View>
             ) : null}
           </View>
@@ -156,7 +163,7 @@ export function DealCardView({
             </Text>
           </View>
           {eyebrow ? (
-            <Text style={[styles.eyebrow, eyebrow.urgent && styles.eyebrowUrgent]} numberOfLines={1}>
+            <Text style={[styles.eyebrow, eyebrow.urgent && styles.eyebrowUrgent]} numberOfLines={2}>
               {eyebrow.text}
             </Text>
           ) : null}
@@ -244,11 +251,13 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     imageWrap: { backgroundColor: C.imageBg, padding: Space[3] },
     image: { width: '100%', aspectRatio: 1 },
     noImage: { backgroundColor: C.bgSoft, borderRadius: Radius.md },
+    // Along the BOTTOM of the photo (round 6): beside the «+» at the top a two-
+    // column card left ~100 px, and «ΠΡΟΣΦΟΡΑ» / «SUPER ΤΙΜΗ» were cut.
     strip: {
       position: 'absolute',
-      top: Space[2],
+      bottom: Space[2],
       left: Space[2],
-      right: Space[2] + ADD_SIZE + 6, // clear of the «+»
+      right: Space[2],
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'flex-start',
