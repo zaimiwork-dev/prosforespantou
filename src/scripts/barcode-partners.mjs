@@ -31,20 +31,23 @@ async function run() {
   const { partnerCandidates, INFER_CHAINS } = await import('../lib/barcode-inference.ts');
   const { isUniversalGtin } = await import('../lib/gtin.ts');
   const { pairKeyOf } = await import('../lib/comparison-verdict.ts');
+  // 12-07: the nightly run died on «statement timeout» while the database was
+  // busy (a fold ran at the same time) — a busy minute is retried, not fatal.
+  const { withDbRetry } = await import('./lib/ingest-offers.mjs');
 
   const [offers, barcodeRows, verdictKeys] = await Promise.all([
-    prisma.$queryRawUnsafe(`SELECT d.supermarket AS chain, d.chain_itemcode AS code, COALESCE(m.item_name, d.product_name) AS name,
+    withDbRetry('partner offers', () => prisma.$queryRawUnsafe(`SELECT d.supermarket AS chain, d.chain_itemcode AS code, COALESCE(m.item_name, d.product_name) AS name,
                                    p.brand, MAX(COALESCE(d.hot_score, 0))::float AS priority
                             FROM discounts d JOIN products p ON p.id = d.product_id
                             LEFT JOIN chain_product_mappings m ON m.supermarket = d.supermarket AND m.chain_itemcode = d.chain_itemcode
                             WHERE d.is_active AND d.chain_itemcode IS NOT NULL AND d.supermarket = ANY ($1::text[])
-                            GROUP BY 1, 2, 3, 4`, INFER_CHAINS),
-    prisma.$queryRawUnsafe(`SELECT b.source, b.chain, b.chain_itemcode AS code, b.barcode, COALESCE(m.item_name, b.name) AS name, p.brand
+                            GROUP BY 1, 2, 3, 4`, INFER_CHAINS)),
+    withDbRetry('partner barcodes', () => prisma.$queryRawUnsafe(`SELECT b.source, b.chain, b.chain_itemcode AS code, b.barcode, COALESCE(m.item_name, b.name) AS name, p.brand
                             FROM item_barcodes b
                             LEFT JOIN chain_product_mappings m ON m.supermarket = b.chain AND m.chain_itemcode = b.chain_itemcode
                             LEFT JOIN products p ON p.id = m.product_id
-                            WHERE b.chain_itemcode IS NOT NULL AND b.chain <> 'kritikos'`),
-    prisma.$queryRawUnsafe(`SELECT pair_key AS "pairKey" FROM comparison_verdicts`),
+                            WHERE b.chain_itemcode IS NOT NULL AND b.chain <> 'kritikos'`)),
+    withDbRetry('partner verdicts', () => prisma.$queryRawUnsafe(`SELECT pair_key AS "pairKey" FROM comparison_verdicts`)),
   ]);
   // Every universal GTIN an item carries, proven or deduced.
   const gtinsOf = new Map();

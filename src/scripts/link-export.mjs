@@ -24,7 +24,10 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const { default: prisma } = await import('../lib/prisma.ts');
 const retired = [...RETIRED_SUPERMARKET_IDS];
-const q = (sql) => prisma.$queryRawUnsafe(sql, retired);
+// 12-07: the nightly run died on «statement timeout» while the database was
+// busy — a busy minute is retried, not fatal.
+const { withDbRetry } = await import('./lib/ingest-offers.mjs');
+const q = (sql) => withDbRetry('linker export', () => prisma.$queryRawUnsafe(sql, retired));
 const jsonl = (file, rows) => {
   fs.writeFileSync(path.join(OUT, file), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   console.log(`   ${file}: ${rows.length}`);

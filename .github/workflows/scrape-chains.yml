@@ -131,6 +131,7 @@ on:
           - verify-comparisons
           - verify-comparisons-eval
           - item-links
+          - barcode-partners
           - discountmarkt-probe
           - discountmarkt
           - claude-auth-check
@@ -906,7 +907,12 @@ jobs:
     #                            (no database writes)
     #   item-links               the nightly cross-store link step on demand
     #                            (limit = Groq cap), then refresh the chips
-    if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'verify-comparisons-eval' || github.event.inputs.chain == 'item-links'
+    #   barcode-partners         the nightly barcode-partner chain on demand
+    #                            (12-07: clear the Σκλαβενίτης backlog faster):
+    #                            look-alikes → judge (limit, default 1200; stops
+    #                            cleanly on the daily budget) → deduced barcodes
+    #                            → aliases → fold → refresh the chips
+    if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'verify-comparisons-eval' || github.event.inputs.chain == 'item-links' || github.event.inputs.chain == 'barcode-partners'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -918,7 +924,7 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - name: Judge pairs
-        if: github.event.inputs.chain != 'item-links'
+        if: github.event.inputs.chain != 'item-links' && github.event.inputs.chain != 'barcode-partners'
         run: node src/scripts/verify-comparisons.mjs
         env:
           EVAL: ${{ github.event.inputs.chain == 'verify-comparisons-eval' && '1' || '' }}
@@ -941,8 +947,23 @@ jobs:
           LINK_OUT_DIR: /tmp/link-out
           LINK_ALL_SOURCES: '1'
           LIMIT: ${{ github.event.inputs.limit || '300' }}
+      - name: Barcode partners → judge → deduced barcodes → aliases → fold (same scripts as the nightly steps)
+        if: github.event.inputs.chain == 'barcode-partners'
+        run: |
+          OUT=/tmp/barcode-partners.json node src/scripts/barcode-partners.mjs
+          LIMIT="$JUDGE_LIMIT" LINKS_META=/tmp/barcode-partners.json node src/scripts/verify-comparisons.mjs
+          node src/scripts/barcodes-from-verdicts.mjs
+          node src/scripts/merge-barcode-aliases.mjs
+          node src/scripts/fold-onto-gtin.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          JUDGE_LIMIT: ${{ github.event.inputs.limit || '1200' }}
+          CHUNK: '25'
       - name: Recompute comparison counts from the new verdicts
-        if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'item-links'
+        if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'item-links' || github.event.inputs.chain == 'barcode-partners'
         run: node src/scripts/recompute-comparison-counts.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
