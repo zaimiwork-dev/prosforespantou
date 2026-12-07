@@ -21,6 +21,15 @@ describe('aliasConflict', () => {
     expect(wordsApart('Elvive Extraordinary Oil Λάδι Μαλλιών 100ml', 'ELVIVE Μάσκα Μαλλιών Extraordinary Oil 100ml')).toBe(true);
     expect(wordsApart('Fix Μπύρα Φιάλη 500ml', 'FIX Μπύρα Lager Φιάλη 500ml')).toBe(false);
   });
+  it('reads one word written two ways as the same word', () => {
+    expect(wordsApart('Trident Senses Τσίχλες Δυόσμος 27γρ', 'TRIDENT Τσίκλα Senses Δυόσμος 27gr')).toBe(false);
+    expect(wordsApart('Merito Σπρέι Σιδερώματος 500ml.', 'Merito Spray Σιδερώματος 500ml')).toBe(false);
+    expect(wordsApart('Tessera Πιρούνι Ξύλινο 16cm 8τμχ', 'TESSERA Πιρούνια Ξύλινα 16cm 8τεμ')).toBe(false);
+    // Still apart: another scent, another size word.
+    expect(wordsApart('BREF Μπλοκ Τουαλέτας WC Blue Activ Floral 2x50g', 'Bref Wc Self Active Μπλοκ Τουαλέτας Flower 2x50γρ')).toBe(true);
+    expect(wordsApart('Diana Καλσόν Starlyn 20Den Large Caramel', 'Diana Καλσόν Starlyn 20Den XLarge Caramel')).toBe(true);
+    expect(wordsApart('Alfa Παραδοσιακή Μετσόβου Σπανάκι 850gr', 'Alfa Σπανακοτυρόπιτα Παραδοσιακή Μετσόβου 850γρ')).toBe(true);
+  });
 });
 
 describe('planBarcodeAliases', () => {

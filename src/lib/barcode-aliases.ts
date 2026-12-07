@@ -59,9 +59,33 @@ export const ALIAS_SIMILARITY_FLOOR = 0.6;
 
 const plainWords = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
   .split(/[^\p{L}\d]+/u).filter((w) => w.length >= 4 && !/\d/.test(w));
+// One word written two ways by the stores (Greek / English, spelling). Without
+// these, about 100 true pairs read as «apart» (12-07: «Τσίχλες» / «Τσίκλα»,
+// «Σπρέι» / «Spray», «Κρασί» / «Οίνος»).
+const SAME_WORD: string[][] = [
+  ['σπρει', 'σπρευ', 'spray'], ['τσιχλα', 'τσιχλες', 'τσικλα', 'τσικλες'], ['κρασι', 'οινος'],
+  ['μεντα', 'mint'], ['σαμπουαν', 'shampoo'], ['κετσαπ', 'ketchup'], ['φρουτου', 'φρουτα', 'fruit', 'fruits'],
+  ['ουισκι', 'ουισκυ', 'whisky', 'whiskey'], ['βοτκα', 'vodka'], ['μπυρα', 'μπιρα', 'beer'],
+  ['σοκολατα', 'chocolate'], ['λεμονι', 'lemon'], ['πορτοκαλι', 'orange'], ['φραουλα', 'strawberry'],
+];
+const synonymsOf = new Map<string, string[]>();
+for (const group of SAME_WORD) for (const w of group) synonymsOf.set(w, group);
+// Greek endings change with gender and number («Ξύλινο» / «Ξύλινα», «Κλασικό» /
+// «Κλασική»): a shared start of ≥ 4 letters, the shorter word missing at most 2
+// at the end and the longer at most 4 — «Σπανάκι» is not «Σπανακοτυρόπιτα».
+const sameStem = (a: string, b: string) => {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  return i >= 4 && i >= n - 2 && Math.max(a.length, b.length) - i <= 4;
+};
 /** Each name holds a word the other lacks («Freddo» / «Americano», «Λάδι» / «Μάσκα»). */
 export function wordsApart(x: string, y: string): boolean {
-  const lacks = (from: string, other: string) => plainWords(from).some((w) => !mentionsWord(other, w));
+  const lacks = (from: string, other: string) => {
+    const others = plainWords(other);
+    return plainWords(from).some((w) => !mentionsWord(other, w)
+      && !others.some((u) => sameStem(w, u) || synonymsOf.get(w)?.includes(u)));
+  };
   return lacks(x, y) && lacks(y, x);
 }
 
