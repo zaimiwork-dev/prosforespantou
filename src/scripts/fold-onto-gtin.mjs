@@ -26,7 +26,9 @@ dotenv.config();
 const DRY_RUN = process.env.DRY_RUN === '1';
 const LIMIT = Number(process.env.LIMIT) > 0 ? Number(process.env.LIMIT) : Infinity;
 const LOG_FILE = process.env.LOG_FILE || null;
-const CHUNK = 100;
+// Items per transaction; CHUNK=25 when the database is busy (12-07: a 100-item
+// chunk ran past the 120 s transaction limit while the site was re-rendering).
+const CHUNK = Number(process.env.CHUNK) > 0 ? Number(process.env.CHUNK) : 100;
 // Retired chains (lib/constants RETIRED_SUPERMARKET_IDS): their items are not
 // moved, but their mappings still count when deciding a record is empty.
 const SKIP_CHAINS = ['kritikos'];
@@ -66,7 +68,7 @@ async function run() {
   const viaOf = (f) => (deducedItems.has(`${f.chain}#${f.code}`) && !provenItems.has(`${f.chain}#${f.code}`) ? 'inferred' : 'barcode');
   const movable = mappings.filter((m) => !SKIP_CHAINS.includes(m.chain));
   // Shell detection needs every mapping (a retired chain's too), folding only the live ones.
-  const plan = planGtinFolds({ itemGtins, mappings: movable, products, differentWith, aliases });
+  const plan = planGtinFolds({ itemGtins, mappings: movable, products, differentWith, aliases, provenItems });
   const allOn = new Map();
   for (const m of mappings) allOn.set(m.productId, (allOn.get(m.productId) ?? 0) + 1);
   const liveOn = new Map();
@@ -78,6 +80,12 @@ async function run() {
   for (const f of plan.folds) byChain[f.chain] = (byChain[f.chain] || 0) + 1;
   console.log(`🔎 store items to move onto their GTIN's Product: ${plan.folds.length} ${JSON.stringify(byChain)} (${plan.folds.filter((f) => f.via === 'inferred').length} by a deduced barcode); records left empty → folded whole: ${shellInto.size}`);
   console.log(`   held back: ${JSON.stringify(plan.skipped)}`);
+  // Old name guesses undone by the item's own barcode (lib/gtin-fold).
+  const corrected = plan.folds.filter((f) => f.corrected);
+  console.log(`   of the moves, ${corrected.length} correct an old name guess (the item's record carries another barcode)`);
+  for (const f of [...corrected].sort(() => Math.random() - 0.5).slice(0, 10)) {
+    console.log(`     ✎ ${f.chain} «${f.name}» → «${f.targetName}» (${f.gtin})`);
+  }
   for (const f of [...plan.folds].sort(() => Math.random() - 0.5).slice(0, 12)) {
     console.log(`     ${f.chain} «${f.name}» → «${f.targetName}» (${f.gtin}${f.via === 'inferred' ? ', deduced' : ''})`);
   }
@@ -133,8 +141,11 @@ async function run() {
       }
       // Records with no store item left, checked in the database (a record
       // whose items span two chunks is folded by the chunk that empties it).
-      const emptied = await tx.$queryRawUnsafe(`SELECT p.id::text FROM products p WHERE p.id = ANY ($1::uuid[]) AND p.merged_into IS NULL
-          AND NOT EXISTS (SELECT 1 FROM chain_product_mappings m WHERE m.product_id = p.id)`, [...new Set(rows.map((f) => f.from))]);
+      // A record with a universal GTIN of its own is never folded whole: it is
+      // another product an item left after a name guess was corrected.
+      const emptied = (await tx.$queryRawUnsafe(`SELECT p.id::text, p.barcode FROM products p WHERE p.id = ANY ($1::uuid[]) AND p.merged_into IS NULL
+          AND NOT EXISTS (SELECT 1 FROM chain_product_mappings m WHERE m.product_id = p.id)`, [...new Set(rows.map((f) => f.from))]))
+        .filter((r) => !isUniversalGtin(r.barcode));
       if (emptied.length) {
         const firstTarget = new Map();
         for (const f of rows) if (!firstTarget.has(f.from)) firstTarget.set(f.from, f.to);

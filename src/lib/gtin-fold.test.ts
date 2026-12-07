@@ -53,6 +53,23 @@ describe('planGtinFolds', () => {
     expect(none.skipped.noTarget).toBe(1);
   });
 
+  it('lets a proven barcode undo an old name guess onto another product, never hiding that product', () => {
+    const PEACH = '5200119511212';
+    const APRICOT = '5200119511885';
+    const jam: FoldProduct[] = [
+      { id: 'apricot', name: 'Evlogia Μαρμελάδα Βερίκοκο 280γρ.', barcode: APRICOT, mergedIntoId: null },
+      { id: 'peach', name: 'Evlogia Μαρμελάδα Ροδάκινο 280gr', barcode: PEACH, mergedIntoId: null },
+    ];
+    const mappings: FoldMapping[] = [{ chain: 'mymarket', code: 'J1', productId: 'apricot', itemName: 'Evlogia Μαρμελάδα Ροδάκινο 280gr', via: 'cache' }];
+    const itemGtins = [{ chain: 'mymarket', code: 'J1', barcode: PEACH }];
+    const p = planGtinFolds({ itemGtins, mappings, products: jam, differentWith: new Map(), provenItems: new Set(['mymarket#J1']) });
+    expect(p.folds).toEqual([expect.objectContaining({ from: 'apricot', to: 'peach', corrected: true })]);
+    expect(p.shells).toEqual([]);
+    // Deduced barcode, or a mapping that is not a name guess: left for a person.
+    expect(planGtinFolds({ itemGtins, mappings, products: jam, differentWith: new Map(), provenItems: new Set() }).skipped.conflict).toBe(1);
+    expect(planGtinFolds({ itemGtins, mappings: [{ ...mappings[0], via: 'catalog' }], products: jam, differentWith: new Map(), provenItems: new Set(['mymarket#J1']) }).skipped.conflict).toBe(1);
+  });
+
   it('moves an item whose several GTINs all name one Product (an alias)', () => {
     const other = '5449000000996'; // Fanta in another pack design
     const p = plan({

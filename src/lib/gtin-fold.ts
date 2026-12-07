@@ -14,10 +14,11 @@ import { sameSize } from './packaging.ts';
 import { MAX_ITEMS_PER_BARCODE_PER_STORE } from './barcode-links.ts';
 import { foldText, phoneticKey } from './product-linker.ts';
 import { greekSoundKey, latinSoundKeys } from './search-query.ts';
+import { numberConflict, quantityConflict, variantConflict } from './offer-similarity.ts';
 
-export type FoldMapping = { chain: string; code: string; productId: string; itemName: string | null };
+export type FoldMapping = { chain: string; code: string; productId: string; itemName: string | null; via?: string | null };
 export type FoldProduct = { id: string; name: string; barcode: string | null; mergedIntoId: string | null };
-export type Fold = { chain: string; code: string; from: string; to: string; gtin: string; name: string; targetName: string };
+export type Fold = { chain: string; code: string; from: string; to: string; gtin: string; name: string; targetName: string; corrected?: boolean };
 export type FoldPlan = {
   folds: Fold[];
   // Records every store item of which moves away → hidden, pointed at `into`.
@@ -26,6 +27,14 @@ export type FoldPlan = {
 };
 
 const itemKey = (chain: string, code: string) => `${chain}#${code}`;
+
+// The store's own wording fits the barcode's Product: same net size, no
+// flavour / quantity / number conflict, and its first word (the brand) there.
+function wordingFits(itemName: string, productName: string): boolean {
+  return sameSize(itemName, productName)
+    && !variantConflict(itemName, productName) && !quantityConflict(itemName, productName) && !numberConflict(itemName, productName)
+    && mentionsWord(productName, itemName);
+}
 
 export function planGtinFolds(input: {
   itemGtins: { chain: string; code: string; barcode: string }[];
@@ -36,6 +45,9 @@ export function planGtinFolds(input: {
   differentWith: Map<string, Set<string>>;
   // A Product's other GTINs (product_barcodes, lib/barcode-aliases).
   aliases?: { barcode: string; productId: string }[];
+  // Items with a GTIN of their own that is not merely deduced (item_barcodes
+  // source other than 'inferred') — the only ones that may undo a name guess.
+  provenItems?: Set<string>;
 }): FoldPlan {
   const gtinsOf = new Map<string, Set<string>>();
   const perGtinStore = new Map<string, number>();
@@ -92,15 +104,27 @@ export function planGtinFolds(input: {
     if (target.id === m.productId) continue;
     const current = productsById.get(m.productId);
     // Its record already carries ANOTHER universal GTIN: one of the two is
-    // wrong (a name match, or a multipack/unit barcode) — left for a person.
-    if (current?.barcode && isUniversalGtin(current.barcode)) { plan.skipped.conflict++; continue; }
+    // wrong (a name match, or a multipack/unit barcode) — left for a person,
+    // UNLESS the item only sits there by an old name guess (match cache) and
+    // its own proven barcode names a Product its own wording agrees with: all
+    // 838 such items on 2026-12-07 were cache matches, most onto another
+    // flavour or size (Evlogia «Ροδάκινο» on «Βερίκοκο», Coffee Island 84g on
+    // 170g, Alpro vanilla on chocolate). A barcode beats a name guess.
+    let corrected = false;
+    if (current?.barcode && isUniversalGtin(current.barcode)) {
+      if (!(m.via === 'cache' && m.itemName && input.provenItems?.has(key) && wordingFits(m.itemName, target.name))) {
+        plan.skipped.conflict++;
+        continue;
+      }
+      corrected = true;
+    }
     // A barcode on several of one store's items is a generic code, not proof.
     if ([...gtins].some((g) => (perGtinStore.get(`${g}|${m.chain}`) ?? 0) > MAX_ITEMS_PER_BARCODE_PER_STORE)) { plan.skipped.crowded++; continue; }
     const name = m.itemName || current?.name || '';
     if (!sameSize(name, target.name)) { plan.skipped.size++; continue; }
     const judged = input.differentWith.get(key);
     if (judged && [...(itemsOn.get(target.id) ?? [])].some((k) => judged.has(k))) { plan.skipped.verdict++; continue; }
-    plan.folds.push({ chain: m.chain, code: m.code, from: m.productId, to: target.id, gtin, name, targetName: target.name });
+    plan.folds.push({ chain: m.chain, code: m.code, from: m.productId, to: target.id, gtin, name, targetName: target.name, ...(corrected ? { corrected } : {}) });
   }
 
   // A record left with no store item at all is hidden and points at the
@@ -115,6 +139,11 @@ export function planGtinFolds(input: {
   for (const [id, to] of leaving) {
     const moved = [...to.values()].reduce((a, b) => a + b, 0);
     if (moved < (mappingsOn.get(id) ?? 0)) continue;
+    // A record with a universal GTIN of its own is another product (an item
+    // left it only because a name guess was corrected): never hidden inside
+    // the target, or its GTIN would lead there.
+    const own = productsById.get(id)?.barcode;
+    if (own && isUniversalGtin(own)) continue;
     const into = [...to.entries()].sort((a, b) => b[1] - a[1])[0][0];
     plan.shells.push({ id, into });
   }
