@@ -5,7 +5,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { nameSimilarity } from '@/lib/offer-similarity';
 import { dedupeDeals } from '@/lib/dedupe-deals';
-import { dietTier, isPlantDrink, wantsPlantDrinks } from '@/lib/similar-diet';
+import { dietTier, isLactoseFree, isPlantDrink, wantsPlantDrinks } from '@/lib/similar-diet';
 
 const InputSchema = z.string().uuid();
 
@@ -80,9 +80,27 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
               select,
             })
           : Promise.resolve([]);
-        const [aisle, plantRows] = await Promise.all([sameAisle, plant]);
+        // The aisle's 120 hottest can hold no other lactose-free milk at all
+        // (live check 12-07: only plant drinks came up), so ask for them.
+        const lactoseFree = isLactoseFree(source.productName)
+          ? prisma.discount.findMany({
+              where: {
+                ...base,
+                category: source.category,
+                AND: [{ OR: ['λακτόζη', 'Λακτόζη', 'ΛΑΚΤΟΖΗ', 'λακτοζη', 'Λακτοζη', 'lactose', 'Lactose', 'LACTOSE'].map((w) => ({ productName: { contains: w } })) }],
+              },
+              orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
+              take: 80,
+              select,
+            })
+          : Promise.resolve([]);
+        const [aisle, plantRows, lfRows] = await Promise.all([sameAisle, plant, lactoseFree]);
         const seen = new Set(aisle.map((c) => c.id));
-        const candidates = [...aisle, ...plantRows.filter((c) => !seen.has(c.id) && isPlantDrink(c.productName))];
+        const extra = [
+          ...lfRows.filter((c) => isLactoseFree(c.productName)),
+          ...plantRows.filter((c) => isPlantDrink(c.productName)),
+        ].filter((c) => !seen.has(c.id) && (seen.add(c.id), true));
+        const candidates = [...aisle, ...extra];
 
         const ranked = dedupeDeals(
           candidates
