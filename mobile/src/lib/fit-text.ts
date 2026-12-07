@@ -36,17 +36,42 @@ export function wordEms(word: string, weight: Weight = 'regular'): number {
   return ems;
 }
 
+/** Lines the text takes at `size` px in `width` px, wrapping at spaces. */
+export function linesAt(text: string, width: number, size: number, weight: Weight = 'regular'): number {
+  const room = width * ROOM;
+  const space = SPACE_EM * size;
+  let lines = 1;
+  let used = 0;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const w = wordEms(word, weight) * size;
+    if (used === 0) used = w;
+    else if (used + space + w <= room) used += space + w;
+    else {
+      lines++;
+      used = w;
+    }
+  }
+  return lines;
+}
+
+// The table above already reads ~4% wide of Inter; 3% more covers kerning.
+const ROOM = 0.97;
+const SPACE_EM = 0.28;
+
 /**
- * The font size at which the text's longest word fits in `width` px: `base`
- * when it already fits, never below `base * minScale` (then the word may still
+ * The font size at which the text's longest word fits in `width` px — and,
+ * with `maxLines`, the whole text in that many lines («Τα καταστήματά μου» took
+ * three lines of a two-line tile and was cut to «Τα καταστήματ…»): `base` when
+ * it already fits, never below `base * minScale` (then the word may still
  * break — rarer than before, and never a silent cut). Unknown width → base.
  */
-export function fitFontSize(text: string, width: number, base: number, weight: Weight = 'regular', minScale = 0.7): number {
+export function fitFontSize(text: string, width: number, base: number, weight: Weight = 'regular', minScale = 0.7, maxLines?: number): number {
   if (!(width > 0) || !(base > 0)) return base;
   const longest = Math.max(0, ...text.split(/\s+/).filter(Boolean).map((w) => wordEms(w, weight)));
   if (longest === 0) return base;
-  // The table above already reads ~4% wide of Inter; 3% more covers kerning.
-  const fits = (width * 0.97) / longest;
-  if (fits >= base) return base;
-  return Math.max(base * minScale, Math.floor(fits * 2) / 2);
+  const floor = base * minScale;
+  const fits = (width * ROOM) / longest;
+  let size = fits >= base ? base : Math.max(floor, Math.floor(fits * 2) / 2);
+  if (maxLines) while (size - 0.5 >= floor && linesAt(text, width, size, weight) > maxLines) size -= 0.5;
+  return size;
 }

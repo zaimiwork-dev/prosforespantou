@@ -137,7 +137,10 @@ function SheetBody({
 
   const tiles = [
     myChains.length ? (
-      <ChainTile key="mine" label="Τα καταστήματά μου" selected={draft.mine} onPress={() => setDraft({ ...draft, mine: !draft.mine })}>
+      // «Τα καταστήματά μου» and single stores are alternatives: ticking one
+      // unticks the other. Adding Bazaar to a ticked «mine» still showed the
+      // shopper's own stores and the count said 4 (round 6, four testers).
+      <ChainTile key="mine" label="Τα καταστήματά μου" selected={draft.mine} onPress={() => setDraft({ ...draft, mine: !draft.mine, chains: draft.mine ? draft.chains : [] })}>
         {/* On the light logo frame, so the fill green (the text green is for dark backgrounds) */}
         <Svg width={36} height={36} viewBox="0 0 24 24" fill="none" stroke={C.brand} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
           <Path d="M12 20.5s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10.5c0 5.4-7 10-7 10z" />
@@ -145,7 +148,7 @@ function SheetBody({
       </ChainTile>
     ) : null,
     ...chains.map((c) => (
-      <ChainTile key={c.id} chain={c} selected={draft.chains.includes(c.id)} onPress={() => setDraft({ ...draft, chains: toggle(draft.chains, c.id) })} />
+      <ChainTile key={c.id} chain={c} selected={draft.chains.includes(c.id)} onPress={() => setDraft({ ...draft, mine: false, chains: toggle(draft.chains, c.id) })} />
     )),
   ];
 

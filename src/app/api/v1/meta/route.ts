@@ -27,6 +27,8 @@ export async function GET() {
         label: c.label,
         full: c.full ?? c.id,
         offers: counts.byCategory[c.id] ?? 0,
+        // Per store, for counts in the shopper's own stores.
+        byChain: counts.byCategoryChain?.[c.id] ?? {},
       })),
       total: counts.total,
     });

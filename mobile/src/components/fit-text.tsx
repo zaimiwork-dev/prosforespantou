@@ -16,7 +16,7 @@ export function FitText({
   const [width, setWidth] = useState(0);
   const flat = StyleSheet.flatten(style) ?? {};
   const base = typeof flat.fontSize === 'number' ? flat.fontSize : 14;
-  const size = fitFontSize(children, width, base, weightOf(typeof flat.fontFamily === 'string' ? flat.fontFamily : undefined), minScale);
+  const size = fitFontSize(children, width, base, weightOf(typeof flat.fontFamily === 'string' ? flat.fontFamily : undefined), minScale, rest.numberOfLines);
   const sized = size === base ? null : {
     fontSize: size,
     ...(typeof flat.lineHeight === 'number' ? { lineHeight: Math.round((flat.lineHeight * size) / base) } : null),

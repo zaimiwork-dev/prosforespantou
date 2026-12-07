@@ -6,6 +6,7 @@ import { Radius, Space, useType, type TypeScale, type Palette } from '@/constant
 import { CategoryIcon } from '@/components/home/icons';
 import { FitText } from '@/components/fit-text';
 import { useMemo } from 'react';
+import { useSettings } from '@/lib/settings';
 
 type Cat = MetaResponse['categories'][number];
 
@@ -13,7 +14,12 @@ export function AisleGrid({ categories, onPick, title = 'Ανά διάδρομο
   const T = useType();
   const C = T.c;
   const s = useMemo(() => makeStyles(T), [T]);
-  const tiles = (categories ?? []).filter((c) => c.offers > 0);
+  const { myChains, onlyMine } = useSettings();
+  // The count the tile's list will show: an aisle opens on the shopper's own
+  // stores when «Μόνο τα καταστήματά μου» is on (tile 564, list 284 — round 6).
+  const tiles = (categories ?? [])
+    .map((c) => ({ ...c, offers: aisleCount(c, onlyMine ? myChains : []) }))
+    .filter((c) => c.offers > 0);
   if (tiles.length === 0) return null;
   return (
     <View>
@@ -39,6 +45,13 @@ export function AisleGrid({ categories, onPick, title = 'Ανά διάδρομο
       </View>
     </View>
   );
+}
+
+// Offers in an aisle across `chains` (all stores when empty, or when the
+// server sent no per-store counts).
+export function aisleCount(c: Cat, chains: string[]): number {
+  if (!chains.length || !c.byChain) return c.offers;
+  return chains.reduce((n, id) => n + (c.byChain?.[id] ?? 0), 0);
 }
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>

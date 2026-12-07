@@ -10,7 +10,7 @@ const getCountsCached = unstable_cache(
     const now = new Date();
     const where = activePublicDealWhere(now);
 
-    const [bySm, byCat, total] = await Promise.all([
+    const [bySm, byCat, byBoth, total] = await Promise.all([
       prisma.discount.groupBy({
         by: ['supermarket'],
         where,
@@ -18,6 +18,13 @@ const getCountsCached = unstable_cache(
       }),
       prisma.discount.groupBy({
         by: ['category'],
+        where,
+        _count: { _all: true },
+      }),
+      // Aisle × store, so the app's aisle tiles can count only the shopper's
+      // stores — the tile said 564 and the list it opened 284 (persona r6).
+      prisma.discount.groupBy({
+        by: ['category', 'supermarket'],
         where,
         _count: { _all: true },
       }),
@@ -30,9 +37,15 @@ const getCountsCached = unstable_cache(
     const byCategory: Record<string, number> = {};
     for (const r of byCat) if (r.category) byCategory[r.category] = r._count._all;
 
-    return { bySupermarket, byCategory, total };
+    const byCategoryChain: Record<string, Record<string, number>> = {};
+    for (const r of byBoth) {
+      if (!r.category || !r.supermarket) continue;
+      (byCategoryChain[r.category] ??= {})[r.supermarket] = r._count._all;
+    }
+
+    return { bySupermarket, byCategory, byCategoryChain, total };
   },
-  ['deals:counts'],
+  ['deals:counts:v2'],
   { tags: ['deals:default'], revalidate: 300 }
 );
 
@@ -41,6 +54,6 @@ export async function getDealCounts() {
     return await getCountsCached();
   } catch (error) {
     Sentry.captureException(error);
-    return { bySupermarket: {}, byCategory: {}, total: 0 };
+    return { bySupermarket: {}, byCategory: {}, byCategoryChain: {}, total: 0 };
   }
 }

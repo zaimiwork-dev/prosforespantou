@@ -49,7 +49,9 @@ function initialFilters(chain?: string, category?: string, sort?: DealSort): Fil
     const mine = !chain && st.onlyMine && st.myChains.length > 0;
     return { ...NO_FILTERS, chains: chain ? [chain] : [], categories: category ? [category] : [], sort: sort ?? NO_FILTERS.sort, mine };
   }
-  return { ...NO_FILTERS, mine: getSettings().myChains.length > 0, sort: lastSort ?? NO_FILTERS.sort };
+  // Follows «Όλα / Μόνο τα καταστήματά μου», as a change of it does below.
+  const st = getSettings();
+  return { ...NO_FILTERS, mine: st.onlyMine && st.myChains.length > 0, sort: lastSort ?? NO_FILTERS.sort };
 }
 
 // A stable empty list, so a missing /meta does not hand the filter sheet a new array every render.
@@ -107,7 +109,9 @@ export default function DealsScreen() {
   const [seenScope, setSeenScope] = useState(scopeKey);
   if (seenScope !== scopeKey) {
     setSeenScope(scopeKey);
-    setFilters((f) => ({ ...f, mine: onlyMine && myChains.length > 0 }));
+    // Stores picked in the sheet go too: they kept «3 προσφορές» on screen
+    // after a switch to «Όλα» (round 6).
+    setFilters((f) => ({ ...f, chains: [], mine: onlyMine && myChains.length > 0 }));
   }
 
   const paramKey = `${pChain ?? ''}|${pCategory ?? ''}|${pSort ?? ''}`;
@@ -169,6 +173,11 @@ export default function DealsScreen() {
     setReloadKey((k) => k + 1);
     startReload();
   };
+  // Back to the screen's default: the shopper's scope, no picked stores or aisles.
+  const resetPicks = () => {
+    setFilters((f) => ({ ...f, chains: [], categories: [], mine: onlyMine && myChains.length > 0 }));
+    startReload();
+  };
   const retry = () => {
     setReloadKey((k) => k + 1);
     startReload();
@@ -212,6 +221,14 @@ export default function DealsScreen() {
   const cardWidth = (width - Space[4] * 2 - Space[3]) / 2;
 
   const nActive = activeCount(filters, myChains);
+  // What is applied, in words: an aisle picked in the sheet was invisible and a
+  // tester sat on «3 προσφορές» without knowing why (round 6).
+  const applied = [
+    filters.mine ? 'Τα καταστήματά μου' : null,
+    ...filters.chains.map((id) => chains.find((c) => c.id === id)?.name ?? id),
+    ...filters.categories.map((id) => categories.find((c) => c.id === id)?.label ?? id),
+  ].filter(Boolean).join(' · ');
+  const picked = filters.chains.length > 0 || filters.categories.length > 0;
   const sortLabel = SORTS.find((x) => x.id === sort)?.label ?? 'Δημοφιλή';
 
   const header = (
@@ -219,6 +236,16 @@ export default function DealsScreen() {
       <View style={styles.titleBlock}>
         <Text style={styles.h2}>Προσφορές</Text>
         {total !== null ? <Text style={styles.sub}>{total.toLocaleString('el-GR')} προσφορές</Text> : null}
+        {applied ? (
+          <View style={styles.appliedRow}>
+            <Text style={styles.applied}>{applied}</Text>
+            {picked ? (
+              <Pressable onPress={resetPicks} accessibilityRole="button" accessibilityLabel="Καθαρισμός φίλτρων" hitSlop={12}>
+                <Text style={styles.appliedClear}>Καθαρισμός</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
       <View style={styles.pillRow}>
         <Pressable
@@ -321,6 +348,9 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     titleBlock: { paddingHorizontal: Space[4], paddingTop: Space[4], paddingBottom: Space[3] },
     h2: { ...T.text.h2, color: C.ink },
     sub: { ...T.text.body, color: C.ink3Text, marginTop: 2 },
+    appliedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: Space[3], rowGap: 2, marginTop: 2 },
+    applied: { ...T.text.body, color: C.ink, flexShrink: 1 },
+    appliedClear: { ...T.text.body, color: C.brandText, fontFamily: Fonts.sans700, textDecorationLine: 'underline' },
     pillRow: { flexDirection: 'row', gap: Space[2], paddingHorizontal: Space[4], paddingBottom: Space[3], alignItems: 'center' },
     pill: {
       minHeight: 48,

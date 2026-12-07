@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitFontSize, weightOf, wordEms } from './fit-text';
+import { fitFontSize, linesAt, weightOf, wordEms } from './fit-text';
 
 describe('fitFontSize', () => {
   it('keeps the size when the longest word already fits', () => {
@@ -21,6 +21,17 @@ describe('fitFontSize', () => {
   it('measures the longest word, not the whole label', () => {
     expect(fitFontSize('Τα καταστήματά μου', 100, 14, 'bold'))
       .toBe(fitFontSize('καταστήματά', 100, 14, 'bold'));
+  });
+
+  it('with a line limit, shrinks until the whole label fits in it', () => {
+    // «Τα / καταστήματά / μου» in a two-line tile was cut to «Τα καταστήματ…».
+    const free = fitFontSize('Τα καταστήματά μου', 130, 17, 'regular');
+    const two = fitFontSize('Τα καταστήματά μου', 130, 17, 'regular', 0.7, 2);
+    expect(linesAt('Τα καταστήματά μου', 130, free)).toBe(3);
+    expect(two).toBeLessThan(free);
+    expect(linesAt('Τα καταστήματά μου', 130, two)).toBeLessThanOrEqual(2);
+    // Fits already → unchanged.
+    expect(fitFontSize('Κρέας & ψάρι', 130, 17, 'regular', 0.7, 2)).toBe(17);
   });
 
   it('reads the weight from the font family', () => {

@@ -34,7 +34,8 @@ export type Chain = {
 
 export type MetaResponse = {
   chains: Chain[];
-  categories: { id: string; label: string; full: string; offers: number }[];
+  // byChain: offers per store (older servers leave it out).
+  categories: { id: string; label: string; full: string; offers: number; byChain?: Record<string, number> }[];
   total: number;
 };
 
