@@ -18,3 +18,30 @@ export function abItemName(p) {
   if (!WEIGHT_RE.test(w) || STATES_WEIGHT_RE.test(name)) return name;
   return `${name} ${w.startsWith('~') ? w : `~${w}`}`;
 }
+
+// Latin capitals typed inside Greek words («Super Tιμή»): the Greek letter.
+const LOOKALIKE = { A: 'Α', B: 'Β', E: 'Ε', H: 'Η', I: 'Ι', K: 'Κ', M: 'Μ', N: 'Ν', O: 'Ο', P: 'Ρ', T: 'Τ', X: 'Χ', Y: 'Υ', Z: 'Ζ' };
+const greekText = (s) =>
+  String(s ?? '')
+    .replace(/[ABEHIKMNOPTXYZ](?=[α-ωά-ώ])/g, (c) => LOOKALIKE[c])
+    .replace(/(\d)\.(\d)/g, '$1,$2') // AB writes «1.99€»; Greek is «1,99€»
+    .replace(/\s+/g, ' ')
+    .trim();
+const hasGreek = (s) => /[α-ωά-ώΑ-Ω]/.test(s);
+
+// The sticker for an AB price promotion with no struck-through price. It was
+// the promotion's TYPE — 68 cards said «GROCERY BUY X GET Y FREE» (persona r6).
+// «1+1 Δώρο» from the counts; else AB's own title when it is Greek
+// («Κέρδος 17%», «-30% στα 2»); else its Greek message without the
+// «Προσφορά για όλους:» lead-in; else nothing (the card says «ΠΡΟΣΦΟΡΑ»).
+export function abSticker(pr) {
+  if (!pr) return null;
+  const q = Number(pr.qualifyingCount);
+  const f = Number(pr.freeCount);
+  if (/buy x get y free/i.test(pr.promotionType ?? '') && f >= 1 && q > f) return `${q - f}+${f} Δώρο`;
+  const title = greekText(pr.title || pr.description);
+  if (title && hasGreek(title) && title.length <= 24) return title;
+  const msg = greekText(pr.simplePromotionMessage).replace(/^Προσφορά (?:για όλους|μόνο για μέλη AB Plus)\s*:\s*/i, '');
+  if (msg && hasGreek(msg) && msg.length <= 24) return msg.charAt(0).toLocaleUpperCase('el') + msg.slice(1);
+  return null;
+}

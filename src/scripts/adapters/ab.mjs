@@ -39,7 +39,7 @@ import { mirrorImages } from '../lib/mirror-images.mjs';
 // AB writes the brand in its own field and leaves it out of the name
 // («Υγρό Απορρυπαντικό Ρούχων 40 μεζούρες» is PRODERM): the card shows
 // «PRODERM Υγρό …», as AB's own site shows the brand above the name (11-25).
-import { abItemName } from '../lib/ab-name.mjs';
+import { abItemName, abSticker } from '../lib/ab-name.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -182,8 +182,7 @@ function toOfferItem(p) {
   const endDates = promos.map((pr) => parseAbDate(pr.endDate, { endOfDay: true })).filter(Boolean);
   const validUntil = endDates.length ? new Date(Math.min(...endDates.map((d) => d.getTime()))) : null;
 
-  const primaryType = promos.find((pr) => PRICE_AFFECTING_PROMOS.has(pr.promotionType))?.promotionType
-    || promos[0].promotionType || null;
+  const primary = promos.find((pr) => PRICE_AFFECTING_PROMOS.has(pr.promotionType)) || promos[0];
 
   // Not a price promotion: the one-item price stays the regular one and AB's
   // own short title is the sticker. «−0,76€ στα 4» is a deal for everyone
@@ -217,7 +216,7 @@ function toOfferItem(p) {
     category: p.firstLevelCategory?.name?.trim() || 'Άλλο',
     imageUrl: pickImage(p.images),
     validUntil: validUntil ? validUntil.toISOString() : undefined,
-    description: originalPrice ? null : primaryType,
+    description: originalPrice ? null : abSticker(primary),
     offerType: originalPrice ? 'strikethrough' : 'mono',
   };
 }
