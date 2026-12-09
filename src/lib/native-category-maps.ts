@@ -809,6 +809,38 @@ export const CHAIN_NATIVE_MAPS: Record<string, Record<string, string | null>> = 
     'vrefikes-paidikes-trofes/vrefikes-paidikes-kremes': D.baby,
     'xiroi-karpoi-snak/patatakia-garidakia-alla-snak': D.snacks,
     'xiroi-karpoi-snak/xiroi-karpoi-apoxiramena-froyta': D.snacks,
+    // Names from the 2026-12 site redesign. Unmapped, they fell to keyword
+    // guessing: Smarties «κουΦΕΤΑκια» → Τυριά, Monster «…ice-TEA…» slug →
+    // Πρωινό, noodles «με Αυγά» → dairy (persona r6, 12-09: ~400 offers).
+    'allantika/mpeikon-zampon-prosouto': D.cheese,
+    'anapsyktika-nera-chymoi/anapsyktika-sodes': D.drinks,
+    // Energy drinks + isotonic + ice tea + ice coffee: the name decides
+    // (ενεργειακό ποτό → Κάβα, ice tea / coffee → Πρωινό).
+    'anapsyktika-nera-chymoi/energeiaka-isotonika-pota-ice-tea-ice-coffee': null,
+    'ayga-voytyra-margarines-nopes-zymes-zomoi-psygeioy/ayga': D.dairy,
+    'ayga-voytyra-margarines-nopes-zymes-zomoi-psygeioy/margarines': D.dairy,
+    'ayga-voytyra-margarines-nopes-zymes-zomoi-psygeioy/voytyra': D.dairy,
+    'ayga-voytyra-margarines-nopes-zymes-zomoi-psygeioy/zomoi-psygeioy': D.dairy,
+    'ayga-voytyra-margarines-nopes-zymes-zomoi-psygeioy/zymes-nopes-magia-nopi': D.dairy,
+    'eidi-artozacharoplasteioy/fruganies-crispbread-krouton': D.bakery,
+    'eidi-artozacharoplasteioy/kritsinia-paximadia-bake-rolls': D.bakery,
+    'eidi-artozacharoplasteioy/pites-tortigies-pinsa': D.bakery,
+    'eidi-oikiakis-chrisis/ilektrikes-mikrosuskeues': D.home,
+    'eidi-oikiakis-chrisis/mpataries-lampes-ilektrologika-eidi-tainies': D.home,
+    'eidi-proinoy-rofimata/dimitriaka': D.breakfast,
+    'eidi-proinoy-rofimata/melia-siropia-marmelades': D.breakfast,
+    'eidi-proinoy-rofimata/mpares-dimitriakon-mpares-proteinis-ryzogofretes': D.breakfast,
+    'eidi-proinoy-rofimata/zachari-ypokatastata-zacharis': D.pantry,
+    'galata-rofimata-chymoi-psygeioy/fytika-rofimata': D.dairy,
+    'giaoyrtia-kremes-galaktos-epidorpia-psygeioy/ryzogala-kremes-poytiges-alla-glyka-psygeiou': D.dairy,
+    'mpiskota-sokolates-zacharodi/sokolates-gofretes': D.snacks,
+    'orektika-delicatessen/psaria-pasta-kapnista-se-ladi': D.meat,
+    'trofima-pantopoleioy/magia-besamel-alla-ulika-mageirikis': D.pantry,
+    'trofima-pantopoleioy/meigmata-gia-glukismata': D.pantry,
+    'trofima-pantopoleioy/noodles': D.pantry,
+    'trofima-pantopoleioy/pouredes-soupes': D.pantry,
+    'trofima-pantopoleioy/ryzia-ylika-gia-sushi': D.pantry,
+    'trofima-pantopoleioy/ulika-zaharoplastikis': D.pantry,
   },
 
   ab: {
