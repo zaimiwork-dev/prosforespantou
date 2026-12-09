@@ -1,6 +1,6 @@
 // Λίστα › Αγαπημένα (owner 2026-12-03: the heart = favourite + «Ειδοποίησέ με»):
 // every followed product with today's best price and where, what we alert on,
-// «Η τιμή μου» for a price of one's own, and the heart to stop following.
+// «Σε ποια καταστήματα» (every store or only mine), and the heart to stop following.
 // `legacy`: hearts saved on the phone before 12-03 (no alert behind them).
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -10,6 +10,7 @@ import { atChain } from '@shared/list-basket';
 import { refreshWatches, useWatches } from '@/lib/alerts';
 import type { WatchView } from '@/lib/api';
 import { useChains } from '@/lib/chains';
+import { useSettings } from '@/lib/settings';
 import { formatPrice } from '@/lib/format';
 import { AlertSheet, HEART_PATH, unfollow } from '@/components/watch-sheet';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
@@ -58,13 +59,9 @@ function WatchRow({ w }: { w: WatchView }) {
   const nameOf = (id: string) => chains.find((c) => c.id === id)?.name ?? id;
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
-  // «όταν μπει σε προσφορά ή πέσει η τιμή» — one «όταν», the last joined by «ή».
-  const parts = [
-    w.onOffer ? 'μπει σε προσφορά' : null,
-    w.onDrop ? 'πέσει η τιμή' : null,
-    w.targetPrice != null ? `φτάσει τα ${formatPrice(w.targetPrice)}` : null,
-  ].filter((s): s is string => Boolean(s));
-  const what = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ή ${parts[parts.length - 1]}` : parts[0] ?? '';
+  // One rule for every alert (owner 2026-12-09); the only choice is which stores.
+  const { myChains } = useSettings();
+  const mine = (w.chains?.length ?? 0) > 0;
   const open = () => {
     if (w.now?.offerId) router.push(`/offer/${w.now.offerId}`);
     else router.push({ pathname: '/item/[chain]/[code]', params: { chain: w.chain, code: w.code } });
@@ -82,7 +79,9 @@ function WatchRow({ w }: { w: WatchView }) {
           ) : (
             <Text style={styles.nowMuted}>Δεν έχουμε σημερινή τιμή</Text>
           )}
-          {what ? <Text style={styles.what}>Σε ειδοποιούμε όταν {what}.</Text> : null}
+          <Text style={styles.what}>
+            Σε ειδοποιούμε όταν μπει σε προσφορά ή πέσει η τιμή{mine ? ', μόνο στα καταστήματά σου' : ''}.
+          </Text>
         </Pressable>
         <Pressable
           style={styles.remove}
@@ -95,13 +94,15 @@ function WatchRow({ w }: { w: WatchView }) {
           </Svg>
         </Pressable>
       </View>
-      <Pressable
-        style={styles.mine}
-        onPress={() => setEditing(true)}
-        accessibilityRole="button"
-        accessibilityLabel={`Η τιμή μου και ειδοποιήσεις: ${w.name}`}>
-        <Text style={styles.mineText}>{w.targetPrice != null ? 'Αλλαγή ειδοποιήσεων' : 'Η τιμή μου'}</Text>
-      </Pressable>
+      {myChains.length > 0 ? (
+        <Pressable
+          style={styles.mine}
+          onPress={() => setEditing(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Σε ποια καταστήματα: ${w.name}`}>
+          <Text style={styles.mineText}>Σε ποια καταστήματα</Text>
+        </Pressable>
+      ) : null}
       {editing ? (
         <AlertSheet chain={w.chain} itemCode={w.code} name={w.name} watch={w} onClose={() => setEditing(false)} />
       ) : null}

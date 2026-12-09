@@ -14,7 +14,8 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 });
 vi.mock('./analytics', () => ({ track: () => {} }));
 
-import { buildShareText, groupByChain, isExpired, type ListItem } from './shopping-list';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { addNote, addToList, buildShareText, groupByChain, isExpired, replaceNoteWithOffer, type ListItem } from './shopping-list';
 
 const item = (o: Partial<ListItem>): ListItem => ({
   id: 'x', productId: null, name: 'Γάλα', chain: 'ab', price: 2, imageUrl: null,
@@ -73,5 +74,34 @@ describe('written lines («ψωμί», persona test 2026-12-02)', () => {
     expect(text).toContain('Ακόμα:\n• ψωμί');
     expect(buildShareText([note], () => 'ΑΒ')).toContain('• ψωμί');
     expect(buildShareText([note], () => 'ΑΒ')).not.toContain('Σύνολο');
+  });
+});
+
+describe('replaceNoteWithOffer («Διάλεξε προϊόν», owner 2026-12-09)', () => {
+  const saved = async (): Promise<ListItem[]> => JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1')) ?? '[]');
+  const offer = (id: string, price: number) => ({
+    id, productId: 'p' + id, name: 'Γάλα ΔΕΛΤΑ 1lt', title: '', chain: 'ab', price, imageUrl: null,
+    validUntil: '2999-01-01T00:00:00Z', datesFromSource: true,
+  });
+
+  it('turns the typed line into the picked offer, keeping its quantity and tick', async () => {
+    await addNote('γάλα');
+    const note = (await saved()).find((i) => i.note)!;
+    await replaceNoteWithOffer(note.id, offer('o1', 1.29));
+    const items = await saved();
+    expect(items.some((i) => i.id === note.id)).toBe(false);
+    expect(items.find((i) => i.id === 'o1')).toMatchObject({ price: 1.29, quantity: 1, checked: false, chain: 'ab' });
+    expect(groupByChain(items).total).toBeCloseTo(1.29);
+  });
+
+  it('adds to an offer that is already on the list instead of listing it twice', async () => {
+    await addToList(offer('o2', 2));
+    await addNote('κάτι');
+    const note = (await saved()).find((i) => i.note && i.name === 'κάτι')!;
+    await replaceNoteWithOffer(note.id, offer('o2', 2));
+    const items = await saved();
+    expect(items.filter((i) => i.id === 'o2')).toHaveLength(1);
+    expect(items.find((i) => i.id === 'o2')!.quantity).toBe(2);
+    expect(items.some((i) => i.id === note.id)).toBe(false);
   });
 });

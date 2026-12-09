@@ -143,27 +143,44 @@ export function addShelfToList(it: { chain: string; code: string; name: string; 
   });
 }
 
-export function addToList(offer: Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'>, quantity = 1) {
+type ListableOffer = Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'>;
+
+const offerItem = (offer: ListableOffer, quantity: number, checked = false): ListItem => ({
+  id: offer.id,
+  productId: offer.productId,
+  name: offer.title || offer.name,
+  chain: offer.chain,
+  price: offer.price,
+  imageUrl: offer.imageUrl,
+  validUntil: offer.validUntil,
+  datesFromSource: offer.datesFromSource,
+  quantity,
+  checked,
+});
+
+export function addToList(offer: ListableOffer, quantity = 1) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
   return store.update((items) => {
     if (items.some((i) => i.id === offer.id)) {
       return items.map((i) => (i.id === offer.id ? { ...i, quantity: i.quantity + quantity } : i));
     }
-    return [
-      ...items,
-      {
-        id: offer.id,
-        productId: offer.productId,
-        name: offer.title || offer.name,
-        chain: offer.chain,
-        price: offer.price,
-        imageUrl: offer.imageUrl,
-        validUntil: offer.validUntil,
-        datesFromSource: offer.datesFromSource,
-        quantity,
-        checked: false,
-      },
-    ];
+    return [...items, offerItem(offer, quantity)];
+  });
+}
+
+/** A line the shopper typed («γάλα») becomes the offer they picked for it: a
+ *  price, counted in the total and compared (owner 2026-12-09). Keeps the
+ *  line's quantity and tick; an offer already listed just gains the quantity. */
+export function replaceNoteWithOffer(noteId: string, offer: ListableOffer) {
+  track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
+  return store.update((items) => {
+    const note = items.find((i) => i.id === noteId);
+    const rest = items.filter((i) => i.id !== noteId);
+    const quantity = note?.quantity ?? 1;
+    if (rest.some((i) => i.id === offer.id)) {
+      return rest.map((i) => (i.id === offer.id ? { ...i, quantity: i.quantity + quantity } : i));
+    }
+    return [...rest, offerItem(offer, quantity, note?.checked ?? false)];
   });
 }
 

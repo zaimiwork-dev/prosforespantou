@@ -11,8 +11,9 @@ import { formatPrice } from '@/lib/format';
 import type { ListItem } from '@/lib/shopping-list';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
-// Stores shown before «Δες και τα άλλα …»: the list itself stays in view.
-const ROWS = 3;
+// The card says the one thing (the lead) and the per-store rows wait behind a
+// button: three rows under the list read as clutter and confused the owner
+// («why does it say the list costs less at Σκλαβενίτης?», 2026-12-09).
 
 export function ListBasketCard({ items, prices }: { items: ListItem[]; prices: Record<string, ItemPrices> }) {
   const T = useType();
@@ -28,14 +29,12 @@ export function ListBasketCard({ items, prices }: { items: ListItem[]; prices: R
     nameOf,
   );
   if (!text.lead) return null;
-  const rows = all ? text.rows : text.rows.slice(0, ROWS);
-  const more = text.rows.length - ROWS;
 
   return (
     <View style={styles.card} accessibilityRole="summary">
       <Text style={styles.title} accessibilityRole="header">Σε ποιο κατάστημα βγαίνει φθηνότερα</Text>
       <Text style={styles.lead}>{text.lead}</Text>
-      {rows.map((r) => (
+      {(all ? text.rows : []).map((r) => (
         <View key={r.chain} style={styles.row}>
           <View style={[styles.dot, { backgroundColor: chains.find((c) => c.id === r.chain)?.color ?? C.ink2 }]} />
           <View style={styles.rowBody}>
@@ -45,11 +44,9 @@ export function ListBasketCard({ items, prices }: { items: ListItem[]; prices: R
           </View>
         </View>
       ))}
-      {!all && more > 0 ? (
+      {!all && text.rows.length > 0 ? (
         <Pressable onPress={() => setAll(true)} accessibilityRole="button" style={styles.more}>
-          <Text style={styles.moreText}>
-            {more === 1 ? 'Δες και το άλλο κατάστημα' : `Δες και τα άλλα ${more} καταστήματα`}
-          </Text>
+          <Text style={styles.moreText}>Δες ανά κατάστημα</Text>
         </Pressable>
       ) : null}
       <Text style={styles.note}>{text.note}</Text>

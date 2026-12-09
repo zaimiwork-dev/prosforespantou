@@ -32,6 +32,7 @@ import { GearIcon } from '@/components/home/icons';
 import { useWatches } from '@/lib/alerts';
 import { useListPrices } from '@/lib/list-prices';
 import { useSettings } from '@/lib/settings';
+import { PickProductSheet } from '@/components/list/pick-product-sheet';
 import { atChain, cheaperElsewhere, type CheaperElsewhere } from '@shared/list-basket';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
 
@@ -132,7 +133,6 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
     }
     return out;
   }, [offers, prices]);
-  const savings = offers.reduce((s, i) => s + (alternatives[i.id]?.savings ?? 0) * i.quantity, 0);
   const checkedCount = items.filter((i) => i.checked).length;
   const chainOf = (id: string | null) => chains.find((c) => c.id === id);
 
@@ -196,14 +196,12 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             // the milk and coffee she had written, and nothing said so).
             <Text style={styles.totalNote}>
               {/* Name them (round 4: «which 2?»). */}
-              {`Χωρίς ${notes.map((n) => n.name).slice(0, 4).join(', ')}${notes.length > 4 ? ` και ${notes.length - 4} ακόμα` : ''}: τα έγραψες εσύ, δεν έχουν τιμή`}
+              {`Χωρίς ${notes.map((n) => n.name).slice(0, 4).join(', ')}${notes.length > 4 ? ` και ${notes.length - 4} ακόμα` : ''}: πάτα «Διάλεξε προϊόν» για να μετρήσουν`}
             </Text>
           ) : null}
-          {savings >= 0.095 ? (
-            <Text style={styles.footSavings}>
-              Με αλλαγή καταστημάτων η λίστα γίνεται έως {formatPrice(savings)} φθηνότερη
-            </Text>
-          ) : null}
+          {/* No «έως X € φθηνότερη» line here: each item already says where it is
+              cheaper and the store card sums it up (owner 2026-12-09: «I don't
+              want the list to have too many things on it»). */}
     </>
   );
 
@@ -211,11 +209,6 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
     <View style={styles.flex}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <NoteInput />
-        {groups.length > 1 ? (
-          <Text style={styles.multi}>
-            Σε {groups.length} καταστήματα · υποσύνολο ανά κατάστημα
-          </Text>
-        ) : null}
         {groups.map((g) => {
           const chain = chainOf(g.chain);
           return (
@@ -319,6 +312,8 @@ function NoteInput() {
 function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
   const T = useType();
   const styles = useMemo(() => makeStyles(T), [T]);
+  // «Διάλεξε προϊόν»: turn «γάλα» into a priced offer (owner 2026-12-09).
+  const [picking, setPicking] = useState(false);
   return (
     <View style={[styles.item, first && styles.itemFirst]}>
       <Pressable
@@ -339,11 +334,11 @@ function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
         <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={3}>{item.name}</Text>
         <View style={styles.priceRow}>
           <Pressable
-            onPress={() => router.navigate({ pathname: '/search', params: { q: item.name, t: String(Date.now()) } })}
-            accessibilityRole="link"
-            accessibilityLabel={`Δες προσφορές για «${item.name}»`}
+            onPress={() => setPicking(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Διάλεξε προϊόν για «${item.name}»`}
             style={styles.remove}>
-            <Text style={styles.noteSearch}>Δες προσφορές</Text>
+            <Text style={styles.noteSearch}>Διάλεξε προϊόν</Text>
           </Pressable>
           <Pressable
             onPress={() => removeFromList(item.id)}
@@ -354,6 +349,7 @@ function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
           </Pressable>
         </View>
       </View>
+      {picking ? <PickProductSheet noteId={item.id} text={item.name} onClose={() => setPicking(false)} /> : null}
     </View>
   );
 }
@@ -563,7 +559,6 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     footNote: { ...T.text.body, color: C.accentText, marginTop: Space[2] },
     // Good news, not an error: same size as footNote, ink colour.
     footInfo: { ...T.text.body, color: C.ink2, marginTop: Space[2] },
-    footSavings: { ...T.text.secondary, color: C.brandText, marginTop: Space[1] },
     // A text link, not a pill: the column beside the photo is ~200 dp wide and
     // a bordered pill wrapped mid-phrase there.
     cheaper: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
