@@ -94,6 +94,8 @@ export type WatchRequest = {
   onOffer: boolean;
   onDrop: boolean;
   targetPrice: number | null;
+  // «Μόνο στα καταστήματά μου»: alert only for these stores; missing/[] = every store.
+  chains?: string[];
 };
 
 export type DealSort = 'hot' | 'expiring' | 'discount' | 'newest' | 'price_asc' | 'price_desc' | 'unit_asc';

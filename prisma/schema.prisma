@@ -635,6 +635,9 @@ model ProductWatch {
   lastNotifiedAt    DateTime?   @map("last_notified_at")
   lastNotifiedPrice Decimal?    @db.Decimal(10, 2) @map("last_notified_price")
   notifiedOfferIds  String[]    @default([]) @map("notified_offer_ids") // offers already alerted — never twice
+  // «Μόνο στα καταστήματά μου» (owner 2026-12-09): alert only for these stores;
+  // empty = every store (the default, «σε όλα τα καταστήματα»).
+  chains            String[]    @default([])
   isActive          Boolean     @default(true) @map("is_active")
   createdAt         DateTime    @default(now()) @map("created_at")
   device            AppDevice?  @relation(fields: [deviceId], references: [id], onDelete: Cascade)

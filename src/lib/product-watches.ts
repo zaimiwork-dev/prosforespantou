@@ -4,7 +4,7 @@
 // The nightly check is src/scripts/fire-product-watches.mjs (rules in
 // lib/watch-alerts).
 import { loadItemPrices, type ListPricesReader } from './list-prices.ts';
-import { lowest, type PricePoint, type WatchView } from './watch-alerts.ts';
+import { inScope, lowest, type PricePoint, type WatchView } from './watch-alerts.ts';
 
 type Owner = { deviceId: string } | { subscriberId: string };
 
@@ -14,6 +14,8 @@ export type WatchInput = {
   onOffer: boolean;
   onDrop: boolean;
   targetPrice: number | null;
+  // Only these stores; [] or missing = every store.
+  chains?: string[];
 };
 
 export type { WatchView };
@@ -24,6 +26,7 @@ export const MAX_WATCHES = 200;
 type Reader = ListPricesReader & {
   productWatch: {
     findMany(args: any): Promise<any[]>;
+    findUnique(args: any): Promise<any | null>;
     count(args: any): Promise<number>;
     upsert(args: any): Promise<any>;
     deleteMany(args: any): Promise<{ count: number }>;
@@ -44,11 +47,21 @@ export async function saveWatch(prisma: Reader, owner: Owner, input: WatchInput)
   if (!item) return { ok: false, watch: null, error: 'unknown item' };
   const existing = await prisma.productWatch.count({ where: { ...ownerWhere(owner), isActive: true } });
   if (existing >= MAX_WATCHES) return { ok: false, watch: null, error: 'too many watches' };
-  const best = lowest(item.points);
+  const chains = [...new Set(input.chains ?? [])].sort();
+  const scoped = inScope(item.points, chains);
+  const best = lowest(scoped);
   const uniqueKey = 'deviceId' in owner
     ? { deviceId_chain_chainItemcode: { deviceId: owner.deviceId, chain: input.chain, chainItemcode: input.code } }
     : { subscriberId_chain_chainItemcode: { subscriberId: owner.subscriberId, chain: input.chain, chainItemcode: input.code } };
-  const data = { onOffer: input.onOffer, onDrop: input.onDrop, targetPrice: input.targetPrice, isActive: true };
+  const data: Record<string, unknown> = { onOffer: input.onOffer, onDrop: input.onDrop, targetPrice: input.targetPrice, isActive: true, chains };
+  // A new set of stores is a new baseline: «cheaper than when I started» and
+  // «a new low» are about THOSE stores (a Lidl price must not keep an AB-only
+  // watch silent).
+  const before = await prisma.productWatch.findUnique({ where: uniqueKey, select: { chains: true } });
+  if (before && [...(before.chains ?? [])].sort().join(',') !== chains.join(',')) {
+    data.startPrice = best?.price ?? null;
+    data.lastNotifiedPrice = null;
+  }
   const row = await prisma.productWatch.upsert({
     where: uniqueKey,
     create: {
@@ -59,7 +72,7 @@ export async function saveWatch(prisma: Reader, owner: Owner, input: WatchInput)
       name: item.name,
       startPrice: best?.price ?? null,
       // Offers on screen when they start watching are not news to them.
-      notifiedOfferIds: item.points.filter((p) => p.kind === 'offer' && p.offerId).map((p) => p.offerId),
+      notifiedOfferIds: scoped.filter((p) => p.kind === 'offer' && p.offerId).map((p) => p.offerId),
       ...data,
     },
     update: data,
@@ -83,8 +96,9 @@ export async function removeWatch(prisma: Reader, owner: Owner, watchId: string)
   return res.count > 0;
 }
 
-function toView(r: any, points: PricePoint[]): WatchView {
-  const best = lowest(points);
+function toView(r: any, all: PricePoint[]): WatchView {
+  const chains: string[] = r.chains ?? [];
+  const best = lowest(inScope(all, chains));
   return {
     id: r.id,
     chain: r.chain,
@@ -94,6 +108,7 @@ function toView(r: any, points: PricePoint[]): WatchView {
     onDrop: r.onDrop,
     targetPrice: num(r.targetPrice),
     startPrice: num(r.startPrice),
+    chains,
     now: best ? { chain: best.chain, price: best.price, kind: best.kind, offerId: best.offerId ?? null } : null,
     createdAt: new Date(r.createdAt).toISOString(),
   };

@@ -42,7 +42,7 @@ async function sendPushBatch(messages) {
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const { loadItemPrices } = await import('../lib/list-prices.ts');
-  const { decideWatchAlert, alertText } = await import('../lib/watch-alerts.ts');
+  const { decideWatchAlert, alertText, inScope } = await import('../lib/watch-alerts.ts');
   const { atChain } = await import('../lib/list-basket.ts');
   const { formatPrice } = await import('../lib/format-price.ts');
   const { SUPERMARKETS } = await import('../lib/constants.js');
@@ -67,7 +67,8 @@ async function run() {
   const num = (d) => (d == null ? null : Number(d));
   const decisions = [];
   for (const w of watches) {
-    const points = prices[`${w.chain}#${w.chainItemcode}`]?.points ?? [];
+    // «Μόνο στα καταστήματά μου»: only the stores the person chose (w.chains; [] = all).
+    const points = inScope(prices[`${w.chain}#${w.chainItemcode}`]?.points ?? [], w.chains);
     const state = {
       onOffer: w.onOffer, onDrop: w.onDrop, targetPrice: num(w.targetPrice), startPrice: num(w.startPrice),
       lastNotifiedAt: w.lastNotifiedAt, lastNotifiedPrice: num(w.lastNotifiedPrice), notifiedOfferIds: w.notifiedOfferIds ?? [],

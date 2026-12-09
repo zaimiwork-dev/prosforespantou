@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertText, decideWatchAlert, lowest, COOLDOWN_HOURS, type WatchState } from './watch-alerts';
+import { alertText, decideWatchAlert, inScope, lowest, COOLDOWN_HOURS, type WatchState } from './watch-alerts';
 
 const base: WatchState = {
   onOffer: true, onDrop: true, targetPrice: null, startPrice: null,
@@ -72,5 +72,24 @@ describe('alertText', () => {
       .toBe('1,50 € στον ΑΒ (ήταν 1,70 €).');
     expect(alertText('Lacta 85g', { reason: 'target', chain: 'ab', price: 1.2, offerId: null, before: 1.25 }, fmt, at).title)
       .toBe('Έπεσε στην τιμή σου: Lacta 85g');
+  });
+});
+
+describe('inScope («Μόνο στα καταστήματά μου», 2026-12-09)', () => {
+  const pts = [
+    { chain: 'lidl', price: 1.5, kind: 'offer' as const, offerId: 'o-lidl' },
+    { chain: 'ab', price: 1.9, kind: 'shelf' as const },
+    { chain: 'sklavenitis', price: 1.7, kind: 'offer' as const, offerId: 'o-skl' },
+  ];
+  it('every store when none were chosen', () => {
+    expect(inScope(pts, [])).toEqual(pts);
+    expect(inScope(pts, undefined)).toEqual(pts);
+  });
+  it('only the chosen stores: a Lidl offer does not alert an AB + Σκλαβενίτης watch', () => {
+    const mine = inScope(pts, ['ab', 'sklavenitis']);
+    expect(mine.map((p) => p.chain)).toEqual(['ab', 'sklavenitis']);
+    const w = { onOffer: true, onDrop: false, targetPrice: null, startPrice: 1.9, lastNotifiedAt: null, lastNotifiedPrice: null, notifiedOfferIds: [] };
+    expect(decideWatchAlert(w, mine).alert).toMatchObject({ reason: 'offer', chain: 'sklavenitis', price: 1.7 });
+    expect(decideWatchAlert(w, inScope(pts, ['ab'])).alert).toBeNull();
   });
 });

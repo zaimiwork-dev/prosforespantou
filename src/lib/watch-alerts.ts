@@ -4,7 +4,10 @@
 //
 // The owner chose three triggers, any combination per watch:
 //   onOffer      — it goes on offer at ANY store (the item itself, or the same
-//                  product at another store: barcode / checked link)
+//                  product at another store: barcode / checked link) — or,
+//                  when the person chose «Μόνο στα καταστήματά μου», at one
+//                  of THEIR stores (ProductWatch.chains; callers pass
+//                  inScope(points, chains), 2026-12-09)
 //   onDrop       — its lowest price across stores falls below where it was
 //                  when they started watching (and below the last alert)
 //   targetPrice  — its lowest price reaches the person's own price
@@ -51,10 +54,18 @@ export type WatchView = {
   onDrop: boolean;
   targetPrice: number | null;
   startPrice: number | null;
-  // The best price we can prove right now, and where.
+  // Stores this watch alerts for; [] = every store (owner 2026-12-09). Older
+  // servers send no field: read a missing one as [].
+  chains: string[];
+  // The best price we can prove right now, and where (within `chains`).
   now: { chain: string; price: number; kind: 'offer' | 'shelf'; offerId: string | null } | null;
   createdAt: string;
 };
+
+/** The prices a watch looks at: its chosen stores only, or every store when it chose none. */
+export function inScope(points: PricePoint[], chains: string[] | null | undefined): PricePoint[] {
+  return chains && chains.length > 0 ? points.filter((p) => chains.includes(p.chain)) : points;
+}
 
 export const COOLDOWN_HOURS = 20;
 // A «drop» smaller than this is noise (a cent of rounding), not news.

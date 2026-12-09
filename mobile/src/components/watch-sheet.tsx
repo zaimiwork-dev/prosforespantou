@@ -4,12 +4,17 @@
 // when it goes on offer or gets cheaper. Notification permission is asked on
 // the first tap, never at start-up. A price of one's own («όταν φτάσει τα 2,50 €»)
 // is set from Λίστα › Αγαπημένα (AlertSheet). Server rules: src/lib/watch-alerts.ts.
+// Which stores (owner 2026-12-09): every store by default; the sheet offers
+// «Μόνο στα καταστήματά μου» (ProductWatch.chains), reachable from the toast
+// right after the heart («Επιλογές»).
 import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { enableNotifications, findWatch, refreshWatches, removeWatch, saveWatch, useWatches, type NotificationState } from '@/lib/alerts';
 import type { WatchView } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
+import { useChains } from '@/lib/chains';
+import { useSettings } from '@/lib/settings';
 import { tap } from '@/lib/haptics';
 import { showToast } from '@/components/ui/toast';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
@@ -26,7 +31,7 @@ export const parsePrice = (s: string): number | null => {
 
 const FOLLOWED: Record<NotificationState, string> = {
   // «Is it free? Do I need an account?» (Κώστας, 67, round 4).
-  on: 'Στα Αγαπημένα. Θα σε ειδοποιήσουμε όταν μπει σε προσφορά ή πέσει η τιμή. Δωρεάν, χωρίς λογαριασμό.',
+  on: 'Στα Αγαπημένα. Θα σε ειδοποιήσουμε όταν μπει σε προσφορά ή πέσει η τιμή, σε όλα τα καταστήματα. Δωρεάν, χωρίς λογαριασμό.',
   denied: 'Στα Αγαπημένα. Οι ειδοποιήσεις είναι κλειστές στις ρυθμίσεις του κινητού.',
   unavailable: 'Στα Αγαπημένα, στη Λίστα. Δωρεάν, χωρίς λογαριασμό.',
 };
@@ -39,7 +44,7 @@ export async function unfollow(w: WatchView): Promise<void> {
   showToast({
     message: 'Βγήκε από τα Αγαπημένα.',
     actionLabel: 'Αναίρεση',
-    onAction: () => void saveWatch({ chain: w.chain, code: w.code, onOffer: w.onOffer, onDrop: w.onDrop, targetPrice: w.targetPrice }).catch(() => {}),
+    onAction: () => void saveWatch({ chain: w.chain, code: w.code, onOffer: w.onOffer, onDrop: w.onDrop, targetPrice: w.targetPrice, chains: w.chains ?? [] }).catch(() => {}),
   });
 }
 
@@ -71,10 +76,11 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
     setPending(true);
     try {
       const target = offerId ? { offerId } : { chain: chain ?? undefined, code: itemCode ?? undefined };
-      await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null });
+      await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null, chains: [] });
       onFollow?.();
       const state = await enableNotifications();
-      showToast({ message: FOLLOWED[state], durationMs: 10000, actionLabel: 'Τιμή-στόχος', onAction: () => setSheet(true) });
+      // «Επιλογές»: only my stores, or a price of my own (the sheet).
+      showToast({ message: FOLLOWED[state], durationMs: 10000, actionLabel: 'Επιλογές', onAction: () => setSheet(true) });
     } catch {
       showToast({ message: 'Δεν αποθηκεύτηκε. Έλεγξε τη σύνδεση και δοκίμασε ξανά.' });
     } finally {
@@ -113,6 +119,11 @@ export function AlertSheet({ offerId, chain, itemCode, name, watch, onClose }: {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
+  const { myChains } = useSettings();
+  const chains = useChains();
+  const myNames = myChains.map((id) => chains.find((c) => c.id === id)?.name ?? id).join(', ');
+  // Every store unless this watch was set to the shopper's own stores.
+  const [mineOnly, setMineOnly] = useState((watch?.chains?.length ?? 0) > 0 && myChains.length > 0);
   const [onOffer, setOnOffer] = useState(watch?.onOffer ?? true);
   const [onDrop, setOnDrop] = useState(watch?.onDrop ?? true);
   const [useTarget, setUseTarget] = useState(watch?.targetPrice != null);
@@ -136,7 +147,7 @@ export function AlertSheet({ offerId, chain, itemCode, name, watch, onClose }: {
     setError(null);
     try {
       const target = offerId ? { offerId } : { chain: chain ?? undefined, code: itemCode ?? undefined };
-      await saveWatch({ ...target, onOffer, onDrop, targetPrice });
+      await saveWatch({ ...target, onOffer, onDrop, targetPrice, chains: mineOnly ? myChains : [] });
       const state = await enableNotifications();
       onClose();
       showToast({ message: state === 'on' ? 'Αποθηκεύτηκε.' : FOLLOWED[state], durationMs: 5000 });
@@ -167,9 +178,7 @@ export function AlertSheet({ offerId, chain, itemCode, name, watch, onClose }: {
         <View style={styles.sheet} accessibilityViewIsModal>
           <Text style={styles.title} accessibilityRole="header">Πότε να σε ειδοποιούμε</Text>
           <Text style={styles.name} numberOfLines={2}>{name}</Text>
-          <Text style={styles.lead}>Το παρακολουθούμε σε όλα τα καταστήματα που το έχουν.</Text>
-
-          <Option label="Όταν μπει σε προσφορά" sub="σε οποιοδήποτε κατάστημα" on={onOffer} onPress={() => setOnOffer((v) => !v)} />
+          <Option label="Όταν μπει σε προσφορά" sub={mineOnly ? 'σε ένα από τα καταστήματά σου' : 'σε οποιοδήποτε κατάστημα'} on={onOffer} onPress={() => setOnOffer((v) => !v)} />
           <Option label="Όταν πέσει η τιμή" sub={watch?.startPrice != null ? `κάτω από ${formatPrice(watch.startPrice)}` : 'κάτω από τη σημερινή χαμηλότερη'} on={onDrop} onPress={() => setOnDrop((v) => !v)} />
           <Option label="Όταν φτάσει την τιμή μου" on={useTarget} onPress={() => setUseTarget((v) => !v)} />
           {useTarget ? (
@@ -189,6 +198,16 @@ export function AlertSheet({ offerId, chain, itemCode, name, watch, onClose }: {
             </View>
           ) : null}
 
+          <Text style={styles.section} accessibilityRole="header">Σε ποια καταστήματα</Text>
+          <Choice label="Σε όλα τα καταστήματα" on={!mineOnly} onPress={() => setMineOnly(false)} />
+          <Choice
+            label="Μόνο στα καταστήματά μου"
+            sub={myChains.length > 0 ? myNames : 'Διάλεξε πρώτα τα καταστήματά σου στις Ρυθμίσεις'}
+            on={mineOnly}
+            disabled={myChains.length === 0}
+            onPress={() => setMineOnly(true)}
+          />
+
           {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
 
           <Pressable style={[styles.primary, busy && { opacity: 0.6 }]} onPress={save} disabled={busy} accessibilityRole="button">
@@ -205,6 +224,27 @@ export function AlertSheet({ offerId, chain, itemCode, name, watch, onClose }: {
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+// One of two (a radio): which stores the alert is for.
+function Choice({ label, sub, on, disabled, onPress }: { label: string; sub?: string; on: boolean; disabled?: boolean; onPress: () => void }) {
+  const T = useType();
+  const styles = useMemo(() => makeStyles(T), [T]);
+  return (
+    <Pressable
+      style={[styles.option, disabled && { opacity: 0.5 }]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on, disabled }}
+      accessibilityLabel={sub ? `${label}, ${sub}` : label}>
+      <View style={[styles.radio, on && styles.radioOn]}>{on ? <View style={styles.radioDot} /> : null}</View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.optionLabel}>{label}</Text>
+        {sub ? <Text style={styles.optionSub}>{sub}</Text> : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -241,11 +281,14 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       padding: Space[5], paddingBottom: Space[6],
     },
     title: { ...T.text.h2, color: C.ink },
-    name: { ...T.text.bodyStrong, color: C.ink, marginTop: Space[1] },
-    lead: { ...T.text.secondary, color: C.ink2, marginTop: Space[1], marginBottom: Space[3] },
+    name: { ...T.text.bodyStrong, color: C.ink, marginTop: Space[1], marginBottom: Space[3] },
     option: { flexDirection: 'row', alignItems: 'center', gap: Space[3], minHeight: 56, paddingVertical: Space[2] },
     box: { width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: C.line2, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface },
     boxOn: { backgroundColor: C.brand, borderColor: C.brand },
+    radio: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: C.line2, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface },
+    radioOn: { borderColor: C.brand },
+    radioDot: { width: 14, height: 14, borderRadius: 7, backgroundColor: C.brand },
+    section: { ...T.text.bodyStrong, color: C.ink, marginTop: Space[4], marginBottom: Space[1] },
     optionLabel: { ...T.text.bodyStrong, color: C.ink },
     optionSub: { ...T.text.secondary, color: C.ink3Text },
     targetRow: { flexDirection: 'row', alignItems: 'center', gap: Space[2], marginLeft: 28 + Space[3], marginBottom: Space[2] },

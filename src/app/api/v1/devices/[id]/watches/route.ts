@@ -2,7 +2,8 @@
 //      with the best price we can prove right now (lib/product-watches).
 // POST /api/v1/devices/:id/watches — start (or change) watching a store item,
 //      on offer or not: {chain, code} or {offerId} (the item that offer is
-//      for), plus {onOffer, onDrop, targetPrice}.
+//      for), plus {onOffer, onDrop, targetPrice} and optional {chains}
+//      («Μόνο στα καταστήματά μου»; missing = every store).
 // Personal data: never cached.
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
@@ -18,6 +19,8 @@ const Body = z.object({
   onOffer: z.boolean(),
   onDrop: z.boolean(),
   targetPrice: z.number().positive().max(10000).nullable(),
+  // «Μόνο στα καταστήματά μου»: the stores to alert for; missing/[] = every store.
+  chains: z.array(z.string().regex(/^[a-z]{2,20}$/)).max(12).optional(),
 }).refine((b) => Boolean(b.offerId) || Boolean(b.chain && b.code), { message: 'chain+code or offerId' });
 
 async function device(id: string) {
@@ -54,7 +57,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       code = offer.chainItemcode;
     }
     // Zod has checked every field (the project's non-strict tsconfig types them optional).
-    const input: WatchInput = { chain, code, onOffer: b.onOffer, onDrop: b.onDrop, targetPrice: b.targetPrice ?? null };
+    const input: WatchInput = { chain, code, onOffer: b.onOffer, onDrop: b.onDrop, targetPrice: b.targetPrice ?? null, chains: b.chains ?? [] };
     const res = await saveWatch(prisma as never, { deviceId: id }, input);
     if (!res.ok) return fail(res.error === 'unknown item' ? 404 : 400, res.error);
     return ok({ watch: res.watch }, null);

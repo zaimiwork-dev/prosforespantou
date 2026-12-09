@@ -74,6 +74,8 @@ export function updateSettings(patch: Partial<Settings>) {
 }
 
 export const getSettings = () => state;
+// For non-React modules: has storage been read yet (before it, myChains is the default []).
+export const settingsLoaded = () => loaded;
 
 function subscribe(l: () => void) {
   listeners.add(l);

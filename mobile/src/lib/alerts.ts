@@ -12,6 +12,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { api, type WatchRequest, type WatchView } from './api';
+import { getSettings, settingsLoaded, subscribeSettings } from './settings';
 
 const DEVICE_KEY = 'prosfores-pantou:device:v1';
 export const ALERT_CHANNEL = 'alerts';
@@ -84,7 +85,35 @@ export async function refreshWatches(): Promise<void> {
     loaded = true;
     emit();
   }
+  // Stores changed while the list was not loaded (another session).
+  if (settingsLoaded()) await syncWatchStores(getSettings().myChains).catch(() => {});
 }
+
+const storesKey = (chains: string[]) => [...new Set(chains)].sort().join(',');
+
+// A «Μόνο στα καταστήματά μου» watch follows the shopper's stores: when they
+// change them in Ρυθμίσεις, those watches are saved again with the new list
+// (no stores left = every store). Watches set to every store are untouched.
+export async function syncWatchStores(myChains: string[]): Promise<void> {
+  const key = storesKey(myChains);
+  const stale = watches.filter((w) => (w.chains?.length ?? 0) > 0 && storesKey(w.chains) !== key);
+  for (const w of stale) {
+    await saveWatch({ chain: w.chain, code: w.code, onOffer: w.onOffer, onDrop: w.onDrop, targetPrice: w.targetPrice, chains: key ? key.split(',') : [] });
+  }
+}
+
+let lastStores: string | null = settingsLoaded() ? storesKey(getSettings().myChains) : null;
+subscribeSettings(() => {
+  if (!settingsLoaded()) return;
+  const key = storesKey(getSettings().myChains);
+  if (lastStores === null) {
+    lastStores = key; // storage just read: nothing changed
+    return;
+  }
+  if (key === lastStores) return;
+  lastStores = key;
+  if (loaded) void syncWatchStores(getSettings().myChains).catch(() => {});
+});
 
 export async function saveWatch(req: WatchRequest): Promise<WatchView> {
   const id = await ensureDevice();
