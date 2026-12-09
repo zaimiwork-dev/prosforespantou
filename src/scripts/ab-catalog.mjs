@@ -20,7 +20,7 @@ dotenv.config();
 
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { mirrorImages } from './lib/mirror-images.mjs';
-import { nameWithBrand } from './lib/item-barcodes.mjs';
+import { abItemName } from './lib/ab-name.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
 import { KNOWN_PQ_HASH, resolvePqHash } from './lib/ab-persisted-query.mjs';
 
@@ -85,7 +85,7 @@ function toCatalogItem(p) {
   if (!p.code || !p.name || !(price > 0)) return null;
   return {
     chainItemcode: String(p.code),
-    name: nameWithBrand(p.name, p.manufacturerName),
+    name: abItemName(p),
     price,                                   // regular shelf price
     imageUrl: pickImage(p.images),
     brand: p.manufacturerName?.trim() || null,
