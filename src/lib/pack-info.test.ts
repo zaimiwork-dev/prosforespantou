@@ -220,3 +220,26 @@ describe('size readings (mapping audit, 12-06)', () => {
     expect(sameNetSize('ΝΟΥΝΟΥ Γάλα Συμπυκνωμένο Πλήρες 400g', 'Νουνού Γάλα Συμπυκνωμένο 6x400γρ.')).toBe(false);
   });
 });
+
+describe('no contents: nappies and containers (round 6, per-kilo sort)', () => {
+  it('nappies go per piece, never per kilo of the baby', () => {
+    expect(unitPrice('Pampers Premium Care πάνα Μέγεθος 3 (6kg-10kg) - 78 Πάνες', 17.23)).toEqual({ per: 'τεμ.', value: 0.22 });
+    expect(unitPrice('PAMPERS Πάνες βρακάκι Μαγιό Μωρού Splashers Νο5-6 14kg+ 10 Τεμάχια', 6.22)).toEqual({ per: 'τεμ.', value: 0.62 });
+    expect(unitPrice('Babylino Sensitive Extra Large Plus Πάνες N.7 15kg+ 36τεμ', 10.39)).toEqual({ per: 'τεμ.', value: 0.29 });
+    // the product record's «1,319 kg» is no help either
+    expect(unitPrice('Pampers Premium Care πάνα Μέγεθος 1 (2kg-5kg) - 72 Πάνες 1,319 kg', 13.89)).toEqual({ per: 'τεμ.', value: 0.19 });
+  });
+  it('a cup or a food box states a capacity, not contents', () => {
+    expect(unitPrice('OKI DOKI Crystal Ποτήρια Διάφανα 430ml 36τεμ', 1.6)).toEqual({ per: '100 τεμ.', value: 4.44 });
+    expect(unitPrice('Chef Basics Φαγητοδοχείο Παραλληλόγραμμο 1600ml', 6.01)).toBeNull();
+    expect(unitPrice('Ready2U Καρότσι Λαικής 33lt', 8.9)).toBeNull();
+    expect(unitPrice('Bic Καλσόν Panty Slim & Support 40L Honey', 5.29)).toBeNull();
+  });
+  it('keeps the contents of what comes with a gift glass, and of «πανάκια» or beeswax cream', () => {
+    expect(unitPrice("Hendrick's Τζιν 700ml Δώρο Ποτήρι", 36.96)).toEqual({ per: 'λίτρο', value: 52.8 });
+    expect(unitPrice('WYBOROWA Βότκα 700ml +Ποτήρι Δώρο', 14)).toEqual({ per: 'λίτρο', value: 20 });
+    expect(unitPrice('Le Petit Marseillais Κρέμα Χεριών Καραμέλα Αλάτι & Κερί Μέλισσας 75ml', 3)).toEqual({ per: 'λίτρο', value: 40 });
+    expect(unitPrice('Άλτις Ελαιόλαδο Κλασσικό Δοχείο 3lt', 21)).toEqual({ per: 'λίτρο', value: 7 });
+    expect(unitPrice('Soupline Μαλακτικά Πανάκια Στεγνωτηρίου Mistral 20τεμ.', 3)).toEqual({ per: 'τεμ.', value: 0.15 });
+  });
+});

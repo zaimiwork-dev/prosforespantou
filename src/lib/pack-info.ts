@@ -19,7 +19,7 @@ const MULTIPACK_RE = /(\d{1,3})\s*[x*×χ]\s*\d+(?:[.,]\d+)?\s*(?:ml|lt|l\b|gr|g
 // «21 κάψουλες» (detergent pods, coffee capsules) are pieces too: without it
 // Ariel 21 caps fell back to its product's 29-caps size and showed 0,34 €/τεμ.
 // instead of 0,48 (persona test 2026-12-02).
-const COUNT_RE = /(\d{1,3})\s*(?:τεμαχι(?:α|ων)|τεμ\.|τεμ(?=[^α-ωa-z]|$)|τμχ|ρολ(?:α|οι)?(?=[^α-ωa-z]|$)|pcs|καψουλ[α-ως]*|καψ\.|caps(?=[^a-z]|$))/;
+const COUNT_RE = /(\d{1,3})\s*(?:τεμαχι(?:α|ων)|παν(?:ες|ων)(?=[^α-ωa-z]|$)|τεμ\.|τεμ(?=[^α-ωa-z]|$)|τμχ|ρολ(?:α|οι)?(?=[^α-ωa-z]|$)|pcs|καψουλ[α-ως]*|καψ\.|caps(?=[^a-z]|$))/;
 // «5x330ml +1 Δώρο»: the gift is extra pieces on top of the multipack — six
 // cans, not five (persona test r3: ΦΙΞ showed 1,08 €/τεμ. instead of 0,90).
 const PLUS_GIFT_RE = /(?:^|[^\d])\+\s*(\d{1,2})\s*(?:τεμ\.?\s*)?δ(?:ωρο)?(?=[^α-ωa-z]|$)/;
@@ -88,6 +88,17 @@ export type UnitPrice = {
 
 // Weight ranges on diapers/clothing ("Νο4 (9-14kg)", "4-10 ετών 20-35kg") are
 // NOT pack sizes — strip them before any size token can match.
+// Nappies state the BABY's weight («(6kg-10kg)», «14kg+»), never the pack's:
+// compared per piece (round 6: Pampers showed and sorted per kilo). Not
+// «πανάκια» (cloths, wipes).
+const NAPPY_RE = /(?:^|[^α-ω])(?:πανες|πανα|βρακακι[α-ω]*)(?=[^α-ω]|$)|pampers|babylino|huggies/;
+// A capacity, not contents: cups, food boxes, jugs, a trolley «33lt», an
+// insulated bag «20lt», tights «40L» (round 6: «Ποτήρια 430ml 36τεμ» came
+// first per litre at 0,10 €). Not a glass given with a drink («+Ποτήρι
+// Δώρο»): the drink's litres stand. Not «κερί» («Κρέμα Χεριών … Κερί
+// Μέλισσας 75ml» is cream).
+const CAPACITY_RE = /(?:^|[^α-ω])(?:ποτηρ[α-ω]*|φαγητοδοχει[α-ω]*|φλυτζαν[α-ω]*|κανατ[α-ω]*|καροτσ[α-ω]*|καλσον|ισοθερμικ[α-ω]*)(?=[^α-ω]|$)/;
+const GIFT_GLASS_RE = /ποτηρ[α-ω]*\s+δωρο|δωρο\s*:?\s*ποτηρ/;
 const RANGE_RE = /\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?\s*(?:kg|κιλ|gr|g|γρ)/g;
 // "12x500ml", "2*500γρ" — total = count × size.
 const MULTI_SIZE_RE = /(\d{1,3})\s*[x*×χ]\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a-zα-ω]|$)|gr|g(?=[^a-zα-ω]|$)|γρ|kg|κιλ)/;
@@ -145,19 +156,21 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   }
 
   // Net weight/volume: count×size, multiplied again by a gift multibuy when
-  // the size describes ONE piece ("(9+3 Δώρο) 500ml" = 12×500ml).
-  const multi = n.match(MULTI_SIZE_RE);
+  // the size describes ONE piece ("(9+3 Δώρο) 500ml" = 12×500ml). Not for
+  // nappies or containers, whose kg / ml are no contents (NAPPY_RE, CAPACITY_RE).
+  const noContent = NAPPY_RE.test(n) || (CAPACITY_RE.test(n) && !GIFT_GLASS_RE.test(n));
+  const multi = noContent ? null : n.match(MULTI_SIZE_RE);
   const plus = n.match(PLUS_SIZE_RE);
   let qty: number | null = null;
   let per: 'κιλό' | 'λίτρο' | null = null;
-  const plusQty = plus ? sumPlus(plus) : null;
+  const plusQty = plus && !noContent ? sumPlus(plus) : null;
   if (plusQty) {
     qty = plusQty.qty; per = plusQty.per;
   } else if (multi) {
     const count = parseInt(multi[1], 10) + plusGift(n);
     const base = toBase(num(multi[2], multi[3]), multi[3]);
     if (count >= 1 && count <= 99) { qty = count * base.qty; per = base.per; }
-  } else {
+  } else if (!noContent) {
     const size = n.match(SIZE_RE);
     if (size) {
       const base = toBase(num(size[1], size[2]), size[2]);
