@@ -105,14 +105,15 @@ export async function getOfferPriceTimeline(discountId: string): Promise<PriceTi
         if (!parsed.success) return EMPTY;
         const d = await prisma.discount.findUnique({
           where: { id: parsed.data },
-          select: { productId: true, supermarket: true, chainItemcode: true, discountedPrice: true, validFrom: true, validUntil: true, isActive: true },
+          select: { productId: true, supermarket: true, chainItemcode: true, discountedPrice: true, validFrom: true, validUntil: true, isActive: true, offerType: true },
         });
         if (!d) return EMPTY;
         const active = d.isActive && d.validUntil.getTime() > Date.now();
         return await getPriceTimeline(d.productId, {
           supermarket: d.supermarket,
           chainItemcode: d.chainItemcode ?? null,
-          offer: { price: Number(d.discountedPrice), firstSeenAt: d.validFrom, active },
+          // A points offer is at the regular price: no offer period (as the API route).
+          offer: d.offerType === 'points' ? null : { price: Number(d.discountedPrice), firstSeenAt: d.validFrom, active },
         });
       } catch (error) {
         Sentry.captureException(error);

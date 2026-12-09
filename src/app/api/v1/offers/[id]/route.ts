@@ -52,7 +52,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         // Discount has no first-seen column. validFrom is the earliest start we
         // can stand behind (re-stamped by runs when dates are not the chain's,
         // which only understates how long the offer has run - never overstates).
-        offer: { price: Number(offer.discountedPrice), firstSeenAt: offer.validFrom, active },
+        // A loyalty-points offer is at the regular price: it is no offer period
+        // on the chart and no «Σε προσφορά N φορές» (persona round 6, Νίκος).
+        offer: offer.offerType === 'points' ? null : { price: Number(offer.discountedPrice), firstSeenAt: offer.validFrom, active },
       }),
       getSimilarOffers(id),
     ]);
