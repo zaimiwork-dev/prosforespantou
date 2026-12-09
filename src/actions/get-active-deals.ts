@@ -6,6 +6,8 @@ import { dedupeDeals } from '@/lib/dedupe-deals';
 import { capPerFamily } from '@/lib/deal-family';
 import { activePublicDealWhere, withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { ESSENTIALS, pickEssentials } from '@/lib/weekly-essentials';
+import { cardUnitPrice } from '@/lib/api/deal-card';
+import { orderByUnit } from '@/lib/unit-sort';
 
 const getDefaultDeals = unstable_cache(
   async (limit: number) => {
@@ -34,7 +36,7 @@ import * as Sentry from "@sentry/nextjs";
 /**
  * Fetches active discounts from the database with filtering and pagination.
  */
-type SortBy = 'hot' | 'expiring' | 'discount' | 'newest' | 'price_asc' | 'price_desc';
+type SortBy = 'hot' | 'expiring' | 'discount' | 'newest' | 'price_asc' | 'price_desc' | 'unit_asc';
 
 // Every sort ends on { id } so equal-key rows keep a stable order across
 // requests and pagination pages (Postgres otherwise returns ties arbitrarily).
@@ -44,9 +46,44 @@ const orderByFor = (sortBy: SortBy): any => {
   if (sortBy === 'expiring') return [{ validUntil: 'asc' }, { id: 'asc' }];
   if (sortBy === 'price_asc') return [{ discountedPrice: 'asc' }, { validUntil: 'asc' }, { id: 'asc' }];
   if (sortBy === 'price_desc') return [{ discountedPrice: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }];
-  // 'hot' (default): merchandising rank.
+  // 'hot' (default): merchandising rank. 'unit_asc' is ordered in code (below).
   return [{ hotScore: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }];
 };
+
+function dealsWhere(now: Date, supermarketId: string, category: string | string[], preferredSMs?: string[]) {
+  const where: any = activePublicDealWhere(now);
+  if (supermarketId !== 'all') {
+    where.supermarket = supermarketId;
+  } else if (preferredSMs && preferredSMs.length > 0) {
+    where.supermarket = { in: preferredSMs };
+  }
+  if (Array.isArray(category)) {
+    if (category.length > 0) where.category = { in: category.slice(0, 8) };
+  } else if (category !== 'all') {
+    where.category = category;
+  }
+  return where;
+}
+
+// «Φθηνότερο ανά κιλό» (persona round 6, Κώστας). The unit price comes from the
+// name and size text in code (lib/pack-info), so SQL cannot sort by it: the
+// whole filtered set is ordered once (lib/unit-sort, the card's own €/κιλό)
+// and cached per filter; each page then loads its rows by id. Runs purge
+// 'deals:default' after writing, so the order follows the data.
+const MAX_UNIT_SORT_ROWS = 8000;
+const getUnitOrder = unstable_cache(
+  async (supermarketId: string, category: string | string[], preferredSMs: string[]): Promise<string[]> => {
+    const rows = await prisma.discount.findMany({
+      where: dealsWhere(new Date(), supermarketId, category, preferredSMs),
+      select: { id: true, productName: true, discountedPrice: true, description: true, category: true, product: { select: { name: true, unitInfo: true } } },
+      orderBy: orderByFor('hot'),
+      take: MAX_UNIT_SORT_ROWS,
+    });
+    return orderByUnit(rows.map((r) => ({ id: r.id, unit: cardUnitPrice(r), category: r.category })));
+  },
+  ['deals:unit-order:v1'],
+  { tags: ['deals:default'], revalidate: 300 }
+);
 
 export async function getActiveDeals(
   limit = 20,
@@ -64,20 +101,18 @@ export async function getActiveDeals(
         return await getDefaultDeals(limit);
       }
 
+      if (sortBy === 'unit_asc') {
+        const order = await getUnitOrder(supermarketId, category, preferredSMs ?? []);
+        const ids = order.slice(offset, offset + limit);
+        const rows = ids.length
+          ? await prisma.discount.findMany({ where: { id: { in: ids } }, include: { store: true, leaflet: true, product: true } })
+          : [];
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        return { deals: ids.map((id) => byId.get(id)).filter((r): r is (typeof rows)[number] => r != null), total: order.length };
+      }
+
       const now = new Date();
-      const where: any = activePublicDealWhere(now);
-
-      if (supermarketId !== 'all') {
-        where.supermarket = supermarketId;
-      } else if (preferredSMs && preferredSMs.length > 0) {
-        where.supermarket = { in: preferredSMs };
-      }
-
-      if (Array.isArray(category)) {
-        if (category.length > 0) where.category = { in: category.slice(0, 8) };
-      } else if (category !== 'all') {
-        where.category = category;
-      }
+      const where = dealsWhere(now, supermarketId, category, preferredSMs);
 
       const [deals, total] = await Promise.all([
         prisma.discount.findMany({

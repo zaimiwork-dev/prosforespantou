@@ -96,7 +96,7 @@ export type WatchRequest = {
   targetPrice: number | null;
 };
 
-export type DealSort = 'hot' | 'expiring' | 'discount' | 'newest' | 'price_asc' | 'price_desc';
+export type DealSort = 'hot' | 'expiring' | 'discount' | 'newest' | 'price_asc' | 'price_desc' | 'unit_asc';
 
 export type DealsQuery = {
   limit?: number;

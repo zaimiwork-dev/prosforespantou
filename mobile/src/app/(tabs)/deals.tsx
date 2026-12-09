@@ -229,7 +229,9 @@ export default function DealsScreen() {
     ...filters.categories.map((id) => categories.find((c) => c.id === id)?.label ?? id),
   ].filter(Boolean).join(' · ');
   const picked = filters.chains.length > 0 || filters.categories.length > 0;
-  const sortLabel = SORTS.find((x) => x.id === sort)?.label ?? 'Δημοφιλή';
+  const sortPick = SORTS.find((x) => x.id === sort);
+  const sortLabel = sortPick?.label ?? 'Δημοφιλή';
+  const sortShort = sortPick?.short ?? sortLabel;
 
   const header = (
     <View>
@@ -270,7 +272,7 @@ export default function DealsScreen() {
           accessibilityLabel={`Σειρά: ${sortLabel}`}
           style={({ pressed }) => [styles.pill, pressed && { opacity: 0.85 }]}>
           <Text style={[T.text.chip, { color: C.ink }]} numberOfLines={1}>
-            {sortLabel}
+            {sortShort}
           </Text>
           <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
             <Path d="M6 9l6 6 6-6" />

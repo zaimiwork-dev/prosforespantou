@@ -10,11 +10,14 @@ import { ChainTile, TileGrid } from '@/components/chain-tile';
 import { Chip } from '@/components/chip';
 import { Fonts, Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
 
-export const SORTS: { id: DealSort; label: string }[] = [
+// `short`: the one-line pill on the offers tab, when the full label would be cut.
+export const SORTS: { id: DealSort; label: string; short?: string }[] = [
   { id: 'hot', label: 'Δημοφιλή' },
   { id: 'expiring', label: 'Λήγουν σύντομα' },
   { id: 'discount', label: 'Μεγαλύτερη έκπτωση' },
   { id: 'price_asc', label: 'Τιμή: χαμηλή → υψηλή' },
+  // Per kilo, not per pack (persona round 6, Κώστας); same words as search.
+  { id: 'unit_asc', label: 'Φθηνότερο ανά κιλό, λίτρο ή τεμάχιο', short: 'Φθηνότερο ανά κιλό' },
   { id: 'price_desc', label: 'Τιμή: υψηλή → χαμηλή' },
   { id: 'newest', label: 'Νεότερες' },
 ];

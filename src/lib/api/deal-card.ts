@@ -112,21 +112,34 @@ export function resolveImage(row: Pick<Row, 'imageUrl' | 'product'>): string | n
 // The store's sticker, never a pack size (lib/sticker; same rule as the site cards).
 const stickerOf = stickerText;
 
+// Lidl writes some names with a leading «- » («- Κιμάς βόειος XXL», round 4).
+const cardName = (row: Pick<Row, 'productName' | 'product'>) => (row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '');
+// Lidl writes the pack size in the description («650 g»): it is the item's
+// own statement, so it comes before the product record's unitInfo.
+const cardSizeText = (row: Pick<Row, 'description'>) => {
+  const desc = row.description?.trim() ?? '';
+  return desc.length <= 24 && isSizeText(desc) ? desc : null;
+};
+
+/** The €/κιλό (λίτρο, τεμ. …) the card prints — also the offers tab's «ανά κιλό» sort key. */
+export function cardUnitPrice(row: Pick<Row, 'productName' | 'product' | 'description' | 'discountedPrice'>): UnitPrice | null {
+  const name = cardName(row);
+  const sizeText = cardSizeText(row);
+  const price = row.discountedPrice;
+  return unitPrice(name, price)
+    || (sizeText ? unitPrice(`${name} ${sizeText}`, price) : null)
+    || (row.product?.unitInfo ? unitPrice(`${name} ${row.product.unitInfo}`, price) : null);
+}
+
 export function toDealCard(row: Row): DealCard {
-  // Lidl writes some names with a leading «- » («- Κιμάς βόειος XXL», round 4).
-  const name = (row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '');
+  const name = cardName(row);
   const parts = splitNameAndSize(name);
   const price = row.discountedPrice;
   const original = row.originalPrice ?? null;
   const percent = row.discountPercent
     ?? (original && price ? Math.round((1 - price / original) * 100) : null);
-  // Lidl writes the pack size in the description («650 g»): it is the item's
-  // own statement, so it comes before the product record's unitInfo.
-  const desc = row.description?.trim() ?? '';
-  const sizeText = desc.length <= 24 && isSizeText(desc) ? desc : null;
-  const unit = unitPrice(name, price)
-    || (sizeText ? unitPrice(`${name} ${sizeText}`, price) : null)
-    || (row.product?.unitInfo ? unitPrice(`${name} ${row.product.unitInfo}`, price) : null);
+  const sizeText = cardSizeText(row);
+  const unit = cardUnitPrice(row);
   // From the same text the unit line came from: Lidl's «FIX Μπύρα 5% Vol.»
   // states its «8x330 ml» only in the size field (persona test r3).
   const piece = piecePrice(name, price, unit)

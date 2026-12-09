@@ -1,6 +1,6 @@
 // GET /api/v1/deals — one ranked page of active offers.
 //
-//   ?limit=24 (1–60) &offset=0 &chain=ab[,lidl…] &category=<id>[,<id>…] &sort=hot
+//   ?limit=24 (1–60) &offset=0 &chain=ab[,lidl…] &category=<id>[,<id>…] &sort=hot (or unit_asc: «ανά κιλό»)
 //
 // Several chains («Τα καταστήματά μου» in the app) are one ranked query, so
 // paging and order stay right — merging per-chain pages on the phone could not.
@@ -20,7 +20,7 @@ const Query = z.object({
   offset: z.coerce.number().int().min(0).max(5000).default(0),
   chain: z.string().regex(/^[a-z]{2,20}(,[a-z]{2,20}){0,9}$/).optional(),
   category: z.string().max(400).optional(),
-  sort: z.enum(['hot', 'expiring', 'discount', 'newest', 'price_asc', 'price_desc']).default('hot'),
+  sort: z.enum(['hot', 'expiring', 'discount', 'newest', 'price_asc', 'price_desc', 'unit_asc']).default('hot'),
 });
 
 export async function GET(req: Request) {
