@@ -310,6 +310,23 @@ const TRAILING_SIZE_RE = new RegExp(
 
 export type NameParts = { title: string; size: string | null };
 
+// The size as a card or a comparison row prints it, one way for every store:
+// «3Χ200ΓΡ» (Γαλαξίας), «3x200gr» and «3*200g» all read «3×200g», «1.5LT»
+// reads «1,5lt» (persona round 6: Ελένη could not tell the rows were the same
+// pack). DISPLAY ONLY — parse the store's own text, never this. A dot with
+// three digits after it is a thousands dot («1.480ml») and stays.
+export function prettySize(size: string | null | undefined): string | null {
+  if (!size) return null;
+  return size
+    .replace(/(\d)\s*[xχ*×]\s*(?=\d)/giu, '$1×')
+    .replace(/(\d)\.(\d{1,2})(?!\d)/g, '$1,$2')
+    .replace(/(\d)\s*(?:γραμμ[α-ω]*|γρ|grs?|g)\.?(?![a-zα-ω])/giu, '$1g')
+    .replace(/(\d)\s*(?:κιλ[α-ω]*|kgr?)\.?(?![a-zα-ω])/giu, '$1kg')
+    .replace(/(\d)\s*(?:ml|μλ)\.?(?![a-zα-ω])/giu, '$1ml')
+    .replace(/(\d)\s*(?:λιτ[α-ω]*|lt|l)\.?(?![a-zα-ω])/giu, '$1lt')
+    .replace(/(\d)\s*(?:τεμ[α-ω]*|τμχ)\.?(?![a-zα-ω])/giu, '$1τεμ.');
+}
+
 export function splitNameAndSize(name: string | null | undefined): NameParts {
   if (!name) return { title: name ?? '', size: null };
   const m = name.match(TRAILING_SIZE_RE);

@@ -16,7 +16,7 @@
 // is a v2.
 import { baselineForCard } from '../baseline-price.ts';
 import { isPositiveVerdict } from '../price-verdict.ts';
-import { piecePrice, splitNameAndSize, unitPrice, type PiecePrice, type UnitPrice } from '../pack-info.ts';
+import { piecePrice, prettySize, splitNameAndSize, unitPrice, type PiecePrice, type UnitPrice } from '../pack-info.ts';
 import { displayCategoryForProduct } from '../display-category.js';
 import { isSizeText, stickerText } from '../sticker.ts';
 
@@ -154,7 +154,7 @@ export function toDealCard(row: Row): DealCard {
     chain: row.supermarket ?? null,
     name,
     title: parts.title,
-    size: parts.size ?? sizeText,
+    size: prettySize(parts.size ?? sizeText),
     category: displayCategoryForProduct(name, row.category ?? '') ?? row.category ?? '',
     price,
     originalPrice: original,

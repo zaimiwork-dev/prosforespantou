@@ -13,7 +13,7 @@ import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { useSettings } from '@/lib/settings';
 import { scopeComparison } from './comparison-scope';
-import { splitNameAndSize } from '@shared/pack-info';
+import { prettySize, splitNameAndSize } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
 type Row = {
@@ -40,7 +40,7 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
     ...comparison.map((r, i): Row =>
       r.type === 'offer'
         ? { key: r.deal.id, chain: r.deal.chain, price: r.deal.price, unit: r.deal.unit, kind: 'offer', size: r.deal.size }
-        : { key: `shelf-${r.chain}-${i}`, chain: r.chain, price: r.price, unit: null, kind: 'shelf', checkedAt: r.checkedAt || r.recordedAt, size: splitNameAndSize(r.name).size },
+        : { key: `shelf-${r.chain}-${i}`, chain: r.chain, price: r.price, unit: null, kind: 'shelf', checkedAt: r.checkedAt || r.recordedAt, size: prettySize(splitNameAndSize(r.name).size) },
     ),
   ] as Row[]).sort((a, b) => a.price - b.price);
   const { shown: rows, hidden } = scopeComparison(allRows, onlyMine ? myChains : null, showAll);

@@ -13,7 +13,7 @@ import { surfaceFromPath } from '@/lib/impression-queue';
 import { isPositiveVerdict } from '@/lib/price-verdict';
 import { displayCategoryForProduct } from '@/lib/display-category';
 import { expiryInfo } from '@/lib/expiry-label';
-import { piecePrice, splitNameAndSize, unitPrice } from '@/lib/pack-info';
+import { piecePrice, prettySize, splitNameAndSize, unitPrice } from '@/lib/pack-info';
 import { baselineForCard } from '@/lib/baseline-price';
 import { stickerText } from '@/lib/sticker';
 
@@ -225,7 +225,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
             the product title alone («GMUNDNER MILCH …») doesn't say «Γάλα». */}
         {d.essential?.label && <div className="card-eyebrow">{d.essential.label}</div>}
         <h3 className="card-title" title={displayName}>{nameParts.title}</h3>
-        {nameParts.size && <div className="card-size">{nameParts.size}</div>}
+        {nameParts.size && <div className="card-size">{prettySize(nameParts.size)}</div>}
 
         {/* Source tags only when a product is genuinely in BOTH the weekly
             web offers and the leaflet — on every card the tag was noise. */}

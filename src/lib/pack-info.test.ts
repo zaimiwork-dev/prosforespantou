@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { netQuantity, parsePack, perUnitPrice, piecePrice, sameNetSize, splitNameAndSize, unitPrice } from './pack-info';
+import { netQuantity, parsePack, perUnitPrice, piecePrice, prettySize, sameNetSize, splitNameAndSize, unitPrice } from './pack-info';
 
 // €/κιλό-€/λίτρο — the shelf-label number. Names are real DB rows.
 describe('unitPrice', () => {
@@ -241,5 +241,25 @@ describe('no contents: nappies and containers (round 6, per-kilo sort)', () => {
     expect(unitPrice('Le Petit Marseillais Κρέμα Χεριών Καραμέλα Αλάτι & Κερί Μέλισσας 75ml', 3)).toEqual({ per: 'λίτρο', value: 40 });
     expect(unitPrice('Άλτις Ελαιόλαδο Κλασσικό Δοχείο 3lt', 21)).toEqual({ per: 'λίτρο', value: 7 });
     expect(unitPrice('Soupline Μαλακτικά Πανάκια Στεγνωτηρίου Mistral 20τεμ.', 3)).toEqual({ per: 'τεμ.', value: 0.15 });
+  });
+});
+
+describe('prettySize (round 6: the same pack written three ways)', () => {
+  it('writes every store the same way', () => {
+    expect(prettySize('3Χ200ΓΡ')).toBe('3×200g');
+    expect(prettySize('3x200gr')).toBe('3×200g');
+    expect(prettySize('3*200g')).toBe('3×200g');
+    expect(prettySize('600g')).toBe('600g');
+    expect(prettySize('1.5LT')).toBe('1,5lt');
+    expect(prettySize('1,5L')).toBe('1,5lt');
+    expect(prettySize('500ML')).toBe('500ml');
+    expect(prettySize('1ΚΙΛΟ')).toBe('1kg');
+    expect(prettySize('6x330ml')).toBe('6×330ml');
+    expect(prettySize('52ΤΕΜ')).toBe('52τεμ.');
+  });
+  it('keeps a thousands dot and what it does not know', () => {
+    expect(prettySize('1.480ml')).toBe('1.480ml');
+    expect(prettySize('Νο4')).toBe('Νο4');
+    expect(prettySize(null)).toBeNull();
   });
 });
