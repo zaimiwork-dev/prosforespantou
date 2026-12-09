@@ -5,10 +5,11 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePathname } from 'expo-router';
 import { Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
 export type ToastOptions = { message: string; actionLabel?: string; onAction?: () => void; durationMs?: number };
-type Toast = Readonly<ToastOptions & { id: number }>;
+type Toast = Readonly<ToastOptions & { id: number; at: number }>;
 
 let current: Toast | null = null;
 let seq = 0;
@@ -25,7 +26,7 @@ const subscribe = (l: () => void) => {
 };
 
 export function showToast(opts: ToastOptions) {
-  publish({ ...opts, id: ++seq });
+  publish({ ...opts, id: ++seq, at: Date.now() });
 }
 export const hideToast = () => publish(null);
 
@@ -34,6 +35,13 @@ const ABOVE_TABS = 68 + Space[3];
 
 export function ToastHost() {
   const toast = useSyncExternalStore(subscribe, () => current, () => null);
+  const path = usePathname();
+  // A message belongs to the screen it was shown on: «Στα Αγαπημένα…» showing
+  // up on the next screen confused two testers (persona round 6). One shown
+  // just before a navigation (under 600 ms) is about that move, so it stays.
+  useEffect(() => {
+    if (current && Date.now() - current.at > 600) hideToast();
+  }, [path]);
   return toast ? <ToastView key={toast.id} toast={toast} /> : null;
 }
 
@@ -57,7 +65,13 @@ function ToastView({ toast }: { toast: Toast }) {
         styles.wrap,
         { bottom: insets.bottom + ABOVE_TABS, opacity: anim, transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] },
       ]}>
-      <View style={styles.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
+      {/* Without a button, taps go through to what is under it (it covered
+          «Στη λίστα» on the product page for a tester, round 6). */}
+      <View
+        pointerEvents={toast.actionLabel ? 'auto' : 'none'}
+        style={styles.toast}
+        accessibilityLiveRegion="polite"
+        accessibilityRole="alert">
         <Text style={styles.message}>{toast.message}</Text>
         {toast.actionLabel ? (
           <Pressable

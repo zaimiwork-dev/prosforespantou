@@ -7,7 +7,7 @@ const base: WatchState = {
 };
 const now = new Date('2026-11-24T08:00:00Z');
 const fmt = (n: number) => `${n.toFixed(2).replace('.', ',')} €`;
-const at = (c: string) => ({ sklavenitis: 'στον Σκλαβενίτη', ab: 'στον AB' } as Record<string, string>)[c] ?? `στο ${c}`;
+const at = (c: string) => ({ sklavenitis: 'στον Σκλαβενίτη', ab: 'στον ΑΒ' } as Record<string, string>)[c] ?? `στο ${c}`;
 
 describe('decideWatchAlert', () => {
   it('first look only remembers the starting price', () => {
@@ -69,7 +69,7 @@ describe('alertText', () => {
     expect(alertText('Lacta 85g', { reason: 'offer', chain: 'sklavenitis', price: 1.29, offerId: 'o', before: null }, fmt, at))
       .toEqual({ title: 'Σε προσφορά: Lacta 85g', body: '1,29 € στον Σκλαβενίτη.' });
     expect(alertText('Lacta 85g', { reason: 'drop', chain: 'ab', price: 1.5, offerId: null, before: 1.7 }, fmt, at).body)
-      .toBe('1,50 € στον AB (ήταν 1,70 €).');
+      .toBe('1,50 € στον ΑΒ (ήταν 1,70 €).');
     expect(alertText('Lacta 85g', { reason: 'target', chain: 'ab', price: 1.2, offerId: null, before: 1.25 }, fmt, at).title)
       .toBe('Έπεσε στην τιμή σου: Lacta 85g');
   });

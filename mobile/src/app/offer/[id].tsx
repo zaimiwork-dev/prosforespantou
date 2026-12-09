@@ -9,6 +9,7 @@ import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router
 import * as WebBrowser from 'expo-web-browser';
 import Svg, { Path } from 'react-native-svg';
 import { expiryInfo, formatFullDate } from '@shared/expiry-label';
+import { atChain } from '@shared/list-basket';
 import { api, ApiError, type OfferResponse } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
@@ -52,8 +53,10 @@ export default function OfferScreen() {
     }),
   );
   const chainName = data ? chains.find((c) => c.id === data.offer.chain)?.name : undefined;
+  // The top bar names the page, not the store: «ΑΒ Βασιλόπουλος» up there read
+  // as a store page to a tester (persona round 6). The store is in the price label.
   const headerOptions = {
-    title: chainName ?? 'Προσφορά',
+    title: 'Προσφορά',
     headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink },
   };
 
@@ -184,7 +187,10 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       {offer.size ? <Text style={styles.size}>{offer.size}</Text> : null}
 
       {/* A points offer is at the regular price: never call it an offer price. */}
-      <Text style={styles.priceLabel}>{offer.points ? 'ΤΙΜΗ' : 'ΤΙΜΗ ΠΡΟΣΦΟΡΑΣ'}</Text>
+      <Text style={styles.priceLabel}>
+        {offer.points ? 'ΤΙΜΗ' : 'ΤΙΜΗ ΠΡΟΣΦΟΡΑΣ'}
+        {chain ? ` ${atChain(chain.id, chain.name).toLocaleUpperCase('el')}` : ''}
+      </Text>
       <View style={styles.priceRow}>
         <Text style={[styles.price, struck && !muted && styles.priceSale, muted && styles.priceMuted]}>
           {formatPrice(offer.price)}

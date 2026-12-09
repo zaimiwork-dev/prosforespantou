@@ -42,9 +42,8 @@ export default function ItemScreen() {
       throw e;
     }),
   );
-  const storeName = chains.find((c) => c.id === chain)?.name;
   const headerOptions = {
-    title: storeName ?? 'Προϊόν',
+    title: 'Προϊόν',
     headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink },
   };
 

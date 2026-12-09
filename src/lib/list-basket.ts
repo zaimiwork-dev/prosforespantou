@@ -165,7 +165,7 @@ export function cheaperElsewhere(item: BasketItem, p: ItemPrices | undefined, mi
 // «στον Σκλαβενίτη», «στα Lidl», «στο My Market»: Greek puts an article
 // after «σε», and a bare «στο Σκλαβενίτης» reads as machine text.
 const AT_CHAIN: Record<string, string> = {
-  ab: 'στον AB',
+  ab: 'στον ΑΒ',
   sklavenitis: 'στον Σκλαβενίτη',
   masoutis: 'στον Μασούτη',
   kritikos: 'στον Κρητικό',
