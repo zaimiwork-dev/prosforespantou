@@ -26,7 +26,8 @@ const FOLLOWED: Record<NotificationState, string> = {
   // «Is it free? Do I need an account?» (Κώστας, 67, round 4).
   on: 'Στα Αγαπημένα. Θα σε ειδοποιήσουμε όταν μπει σε προσφορά ή πέσει η τιμή, σε όλα τα καταστήματα. Δωρεάν, χωρίς λογαριασμό.',
   denied: 'Στα Αγαπημένα. Οι ειδοποιήσεις είναι κλειστές στις ρυθμίσεις του κινητού.',
-  unavailable: 'Στα Αγαπημένα, στη Λίστα. Δωρεάν, χωρίς λογαριασμό.',
+  // «Στα Αγαπημένα, στη Λίστα» read as cryptic (Κατερίνα, round 7).
+  unavailable: 'Μπήκε στα Αγαπημένα. Θα το βρεις στην καρτέλα Λίστα. Δωρεάν, χωρίς λογαριασμό.',
 };
 
 export const HEART_PATH = 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z';
@@ -74,7 +75,7 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
       const state = await enableNotifications();
       // «Επιλογές»: every store or only mine — nothing to choose without stores of one's own.
       showToast(myChains.length > 0
-        ? { message: FOLLOWED[state], durationMs: 10000, actionLabel: 'Επιλογές', onAction: () => setSheet(true) }
+        ? { message: FOLLOWED[state], durationMs: 7000, actionLabel: 'Επιλογές', onAction: () => setSheet(true) }
         : { message: FOLLOWED[state], durationMs: 6000 });
     } catch {
       showToast({ message: 'Δεν αποθηκεύτηκε. Έλεγξε τη σύνδεση και δοκίμασε ξανά.' });
@@ -129,7 +130,15 @@ export function AlertSheet({ offerId, chain, itemCode, name, watch, onClose }: {
       await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null, chains: mineOnly ? myChains : [] });
       const state = await enableNotifications();
       onClose();
-      showToast({ message: state === 'on' ? 'Αποθηκεύτηκε.' : FOLLOWED[state], durationMs: 5000 });
+      // Say what was saved, not the heart's «Μπήκε στα Αγαπημένα» again
+      // (Ελένη, Κώστας, round 7).
+      const where = mineOnly ? `μόνο στα καταστήματά σου (${myNames})` : 'σε όλα τα καταστήματα';
+      showToast({
+        message: state === 'denied'
+          ? `Αποθηκεύτηκε: ${where}. Οι ειδοποιήσεις είναι κλειστές στις ρυθμίσεις του κινητού.`
+          : `Αποθηκεύτηκε: θα σε ειδοποιήσουμε ${where}.`,
+        durationMs: 4000,
+      });
     } catch {
       setError('Δεν αποθηκεύτηκε. Έλεγξε τη σύνδεση και δοκίμασε ξανά.');
     } finally {

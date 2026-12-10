@@ -11,7 +11,7 @@ import { atChain } from '@shared/list-basket';
 import { api, type DealCard } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
-import { getSettings } from '@/lib/settings';
+import { getSettings, useSettings } from '@/lib/settings';
 import { replaceNoteWithOffer } from '@/lib/shopping-list';
 import { noteQuery, pickChoices } from './pick-choices';
 import { showToast } from '@/components/ui/toast';
@@ -27,7 +27,8 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
   const nameOf = (id: string | null) => chains.find((c) => c.id === id)?.name ?? id ?? '';
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [onlyMine, setOnlyMine] = useState(false);
+  const settings = useSettings();
+  const onlyMine = settings.onlyMine && settings.myChains.length > 0;
   // «γάλα x3»: search «γάλα», keep the 3.
   const { query, quantity } = useMemo(() => noteQuery(text), [text]);
 
@@ -35,7 +36,6 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
     const c = new AbortController();
     const st = getSettings();
     const only = st.onlyMine && st.myChains.length > 0;
-    setOnlyMine(only);
     api
       .search(query, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains)
       .then((res) => setState({ status: 'done', ...pickChoices(res.deals, res.strong) }))

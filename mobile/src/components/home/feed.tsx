@@ -150,7 +150,7 @@ function RecentCard({ item }: { item: ViewedOffer }) {
         {item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={{ width: '100%', height: '100%' }} contentFit="contain" /> : null}
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[T.text.secondary, { color: C.ink }]} numberOfLines={2}>
+        <Text style={[T.text.secondary, { color: C.ink }]} numberOfLines={3}>
           {item.name}
         </Text>
         <View style={s.priceRow}>

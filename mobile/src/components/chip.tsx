@@ -35,7 +35,7 @@ export function Chip({
       ]}>
       <Text
         style={[T.text.chip, styles.label, selected && styles.labelSelected]}
-        numberOfLines={1}>
+        numberOfLines={2}>
         {label}
       </Text>
     </Pressable>
@@ -43,7 +43,10 @@ export function Chip({
 }
 
 const makeStyles = (C: Palette) => StyleSheet.create({
+  // A long label («Φθηνότερο ανά κιλό, λίτρο ή τεμάχιο») wraps in large text
+  // instead of running off the screen (Κώστας, round 7).
   chip: {
+    maxWidth: '100%',
     minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: Space[4],

@@ -106,6 +106,12 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   // null = nothing to say; 'copied' = the share sheet failed and the text was
   // copied instead; 'failed' = neither worked.
   const [shareNote, setShareNote] = useState<null | 'copied' | 'failed'>(null);
+  // «Η λίστα αντιγράφηκε» stayed on screen for good (Σοφία, round 7).
+  useEffect(() => {
+    if (!shareNote) return;
+    const t = setTimeout(() => setShareNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [shareNote]);
   // Written lines («ψωμί») have no store and no price: never priced, compared or totalled.
   const offers = useMemo(() => items.filter((i) => !isNote(i)), [items]);
   const notes = useMemo(() => items.filter(isNote), [items]);
@@ -295,7 +301,7 @@ function NoteInput() {
         value={text}
         onChangeText={setText}
         onSubmitEditing={add}
-        placeholder="Γράψε κάτι, π.χ. ψωμί"
+        placeholder={T.body > 16 ? 'π.χ. ψωμί' : 'Γράψε κάτι, π.χ. ψωμί'}
         placeholderTextColor={C.ink3Text}
         returnKeyType="done"
         blurOnSubmit={false}

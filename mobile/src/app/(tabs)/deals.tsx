@@ -119,7 +119,12 @@ export default function DealsScreen() {
   if (seenParams !== paramKey) {
     setSeenParams(paramKey);
     if (pChain || pCategory || pSort) {
-      setFilters(initialFilters(pChain, pCategory, pSort));
+      // An aisle or sort link keeps the stores already picked here: they were
+      // lost on an aisle from Αναζήτηση (Κατερίνα, round 7). A store link wins.
+      setFilters((f) => {
+        const next = initialFilters(pChain, pCategory, pSort);
+        return pChain ? next : { ...next, chains: f.chains, mine: next.mine || f.mine };
+      });
       setStatus('loading');
       setRaw([]);
       setNextOffset(null);
@@ -259,7 +264,8 @@ export default function DealsScreen() {
             <Path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
             <Path d="M16 4.5v5M8 14.5v5" />
           </Svg>
-          <Text style={[T.text.chip, { color: nActive ? '#fff' : C.ink }]}>Καταστήματα</Text>
+          {/* The count is stores + aisles: «Καταστήματα 3» with two stores read wrong (Κώστας, Κατερίνα, round 7). */}
+          <Text style={[T.text.chip, { color: nActive ? '#fff' : C.ink }]}>Φίλτρα</Text>
           {nActive > 0 ? (
             <View style={styles.count}>
               <Text style={[T.text.caption, { color: C.brand, fontFamily: Fonts.sans900 }]}>{nActive}</Text>

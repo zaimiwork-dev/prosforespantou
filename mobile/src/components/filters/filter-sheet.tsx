@@ -165,7 +165,7 @@ function SheetBody({
           <SafeAreaView edges={['bottom']} style={{ flex: 1 }}>
             <View style={styles.handle} />
             <View style={styles.head}>
-              <Text style={[T.text.h2, { color: C.ink, flex: 1 }]}>{focus === 'sort' ? 'Σειρά' : 'Καταστήματα & είδη'}</Text>
+              <Text style={[T.text.h2, { color: C.ink, flex: 1 }]}>{/* One sheet holds stores, aisles and order: «Σειρά» on top of all of it read wrong (Κώστας, round 7). */}Φίλτρα</Text>
               <Pressable onPress={() => close()} accessibilityRole="button" accessibilityLabel="Κλείσιμο" hitSlop={8} style={styles.closeBtn}>
                 <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2.4} strokeLinecap="round">
                   <Path d="M6 6l12 12M18 6L6 18" />

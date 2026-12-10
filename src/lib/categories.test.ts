@@ -65,6 +65,9 @@ describe('keyword fallback — Φρούτα runs LAST (scent words must not win)
 
   it('λεμονάδα is a soft drink, not a lemon', () => {
     expect(categorize('ΛΟΥΞ Λεμονάδα 6x330ml')).toBe('Κάβα');
+    expect(categorize('Ζαγόρι Ανθρακούχο Νερό Λεμόνι 4x500ml.')).toBe('Κάβα');
+    expect(categorize('ON Ηλεκτρολύτες Λεμόνι 264gr')).toBe('Κάβα');
+    expect(categorize('Λεμόνια χύμα')).toBe('Φρούτα & Λαχανικά');
   });
 
   it('frozen-only brands are frozen even without a frozen word in the name', () => {

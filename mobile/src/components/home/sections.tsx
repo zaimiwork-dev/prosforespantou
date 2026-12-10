@@ -88,7 +88,8 @@ export function SearchPill() {
         Τι ψάχνεις;
       </Text>
       <View style={s.searchBtn}>
-        <Text style={[T.text.button, { color: '#fff' }]}>Αναζήτηση</Text>
+        {/* Large text: «Τι ψάχνεις;» was cut to «Τι ψάχνε…» beside the long button (Ρούλα, round 7). */}
+        <Text style={[T.text.button, { color: '#fff' }]}>{T.body > 16 ? 'Ψάξε' : 'Αναζήτηση'}</Text>
       </View>
     </Pressable>
   );

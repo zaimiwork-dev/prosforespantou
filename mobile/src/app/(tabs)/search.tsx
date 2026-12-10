@@ -275,7 +275,7 @@ export default function SearchScreen() {
           value={text}
           onChangeText={onChangeText}
           onSubmitEditing={() => run(text)}
-          placeholder="Τι ψάχνεις; π.χ. γάλα, καφές"
+          placeholder={T.body > 16 ? 'Τι ψάχνεις;' : 'Τι ψάχνεις; π.χ. γάλα, καφές'}
           placeholderTextColor={C.ink3Text}
           returnKeyType="search"
           autoCorrect={false}

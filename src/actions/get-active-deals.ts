@@ -70,7 +70,10 @@ function dealsWhere(now: Date, supermarketId: string, category: string | string[
 // whole filtered set is ordered once (lib/unit-sort, the card's own €/κιλό)
 // and cached per filter; each page then loads its rows by id. Runs purge
 // 'deals:default' after writing, so the order follows the data.
-const MAX_UNIT_SORT_ROWS = 8000;
+// Above every active offer (15.428 on 2026-12-10): at 8000 the count read
+// «8.000 προσφορές» against 15.428 on Αρχική (Νίκος, Ελένη, round 7). Only the
+// ids are cached (~30 B each), well under the 2 MB cache entry limit.
+const MAX_UNIT_SORT_ROWS = 30000;
 const getUnitOrder = unstable_cache(
   async (supermarketId: string, category: string | string[], preferredSMs: string[]): Promise<string[]> => {
     const rows = await prisma.discount.findMany({
@@ -81,7 +84,7 @@ const getUnitOrder = unstable_cache(
     });
     return orderByUnit(rows.map((r) => ({ id: r.id, unit: cardUnitPrice(r), category: r.category })));
   },
-  ['deals:unit-order:v1'],
+  ['deals:unit-order:v2'],
   { tags: ['deals:default'], revalidate: 300 }
 );
 
