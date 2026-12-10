@@ -98,7 +98,7 @@ const RULES: { dept: string; terms: string[] }[] = [
   { dept: 'Προσωπική Φροντίδα', terms: ['ακρατειας', 'tena'] },
   { dept: 'Βρεφικά Είδη', terms: [
     'βρεφικ', 'πανες', 'πανα ', 'pampers', 'babylino', 'μωρομαντηλ', 'μωρου',
-    'βρεφικη', 'baby', 'βρεφικο γαλα', 'κρεμα αλλαγης', 'πιπιλ', 'μπιμπερο', 'babycare',
+    'βρεφικη', 'baby', 'βρεφικο γαλα', 'κρεμα αλλαγης', 'πιπιλ', 'μπιμπερο', 'babycare', 'gerber', 'μπουκιτσες',
   ] },
   { dept: 'Είδη Κατοικιδίων', terms: [
     // 'pet' removed — matched "PETit"/"risPET" and the "PET" bottle plastic.
@@ -116,6 +116,8 @@ const RULES: { dept: string; terms: string[] }[] = [
     // 'κτψ' = kritikos' frozen abbreviation, on ~every frozen item it sells.
     'κατεψυγ', 'παγωτο', 'καταψυξ', 'frozen', 'κατεψ.', 'κτψ', 'φιλετο μπακαλιαρου κατεψ',
     'λαχανικα κατεψ', 'πατατες κατεψ', 'ζυμη σφολιατας', 'ζυμη κουρου',
+    // Frozen chips and veg that never say «κατεψυγμένα» (owner 12-10).
+    'προτηγανισμεν', 'μινι ρολα', 'πατατες τηγανητ', 'ογκρατεν', 'nuggets', 'ecofrost', 'μπαξες',
     // frozen-only brands/lines whose names rarely say "κατεψυγμένο" — without
     // these, masoutis' name-only rows let frozen spinach/fries read as fresh
     // produce ('σπανακ'/'πατατ').
@@ -152,10 +154,11 @@ const RULES: { dept: string; terms: string[] }[] = [
   ] },
   { dept: 'Σαλάτες & Αλοιφές', terms: [
     'σαλατα', 'τζατζικ', 'μελιτζανοσαλατ', 'ταραμοσαλατ', 'ταραμα', 'τυροσαλατ',
-    'χουμους', 'hummus', 'αλοιφ', 'ντιπ', 'dip', 'πατζαροσαλατ',
+    'χουμους', 'hummus', 'αλοιφ', 'ντιπ', 'dip', 'πατζαροσαλατ', 'σκορδαλια', 'χτυπητη',
   ] },
   { dept: 'Κονσέρβες', terms: [
     'κονσερβ', 'τονος', 'σαρδελ', 'σκουμπρι κονσ', 'πελτε', 'πασσατα', 'passata',
+    'σε αλμη', 'σ.β', 'ιμαμ',
     // tomato juice is a cooking ingredient, not a beverage — must beat the
     // juice rule ('χυμο') which used to drop it in Κάβα.
     'χυμος ντοματας', 'χυμο ντοματας', 'τοματοχυμ', 'ντοματοχυμ', 'χυμος τοματας',
@@ -199,7 +202,7 @@ const RULES: { dept: string; terms: string[] }[] = [
   ] },
   { dept: 'Σνακ & Γλυκά', terms: [
     'σοκολατ', 'chocolate', 'μπισκοτ', 'γκοφρετ', 'σοκοφρετ', 'wafer', 'τσιπς', 'chips', 'πατατακ',
-    'snack', 'σνακ', 'καραμελ', 'τσιχλ', 'γαριδακ', 'κρουτον', 'ποπ κορν', 'popcorn',
+    'snack', 'σνακ', 'καραμελ', 'τσιχλ', 'γαριδακ', 'κρουτον', 'ποπ κορν', 'popcorn', 'cookies', 'κερασματα', 'μπαρα',
     // 'καρυδι' (walnut) not bare 'καρυδ' — that ate κα­ρύδα (coconut) flavours.
     'ξηρους καρπους', 'ξηροι καρποι', 'φιστικ', 'αμυγδαλ', 'καρυδι', 'καρυδοψιχ', 'σταφιδ', 'κρακερ',
     'cracker', 'γλυκο κουταλιου', 'κρουασαν', 'croissant', 'κεικ', 'cake', 'ζελε',
@@ -215,11 +218,11 @@ const RULES: { dept: string; terms: string[] }[] = [
     'γαλα', 'γιαουρτ', 'yogurt', 'βουτυρο', 'μαργαριν', 'αυγα', 'κρεμα γαλακτος',
     'επιδορπ', 'ρυζογαλο', 'κρεμ καραμελ', 'ζυμη πιτσας', 'φυλλο κρουστας', 'σφολιατ',
     'ανθος αραβοσιτου', 'κρεμα φρεσκια', 'ροφημα βρωμης', 'ροφημα σογιας',
-    'πουτιγκ', 'danette', 'στραγγιστ', 'lurpak',
+    'πουτιγκ', 'danette', 'στραγγιστ', 'lurpak', 'κεφιρ',
   ] },
   { dept: 'Αρτοποιία', terms: [
     'ψωμι', 'αρτος', 'τοστ', 'φρυγανι', 'κριτσιν', 'παξιμαδ', 'τσουρεκ', 'σταρενι',
-    'πιτα ', 'πιτες', 'λαγανα', 'ντακος', 'ζυμαρι πιτας', 'αρτιδια', 'ψωμακ',
+    'πιτα ', 'πιτες', 'λαγανα', 'ντακος', 'ζυμαρι πιτας', 'αρτιδια', 'ψωμακ', 'σκορδοψωμ', 'τορτιγ',
   ] },
   // Κάβα + Πρωινό run BEFORE Φρούτα so fruit-flavoured drinks land as drinks —
   // "Χυμός Πορτοκάλι" used to hit 'πορτοκαλ' (Φρούτα) before 'χυμο' got a shot.
@@ -242,7 +245,7 @@ const RULES: { dept: string; terms: string[] }[] = [
     'ρετσινα', 'μηλιτης', 'somersby', 'schweppes', 'xixo', 'powerade', 'λεμοναδα', 'πορτοκαλαδα', 'γκαζοζα',
     // «Ανθρακούχο Νερό Λεμόνι» and «Ηλεκτρολύτες Λεμόνι» sat in Φρούτα via
     // 'λεμον' (Νίκος, round 7).
-    'ανθρακουχο νερο', 'ανθρακουχο', 'ηλεκτρολυτ',
+    'ανθρακουχο νερο', 'ανθρακουχο', 'ηλεκτρολυτ', 'σουρωτη',
   ] },
   { dept: 'Πρωινό & Ροφήματα', terms: [
     'καφε', 'nescafe', 'espresso', 'nespresso', 'καπουτσιν', 'φραπε', 'δημητριακα', 'cornflakes',
@@ -252,12 +255,15 @@ const RULES: { dept: string; terms: string[] }[] = [
     // catches ice tea). Tomato juice is intercepted by Κονσέρβες first.
     // '=νεκταρ' boundary-matched: the substring ate ΝΕΚΤΑΡίνια (nectarines).
     'χυμο', '=νεκταρ', 'φρουτοποτο',
+    // Owner 12-10: these sat in Φρούτα & Λαχανικά via a flavour word.
+    'αφεψημα', 'χαμομηλ', 'φασκομηλο', 'μουσλι', 'muesli', 'granola', 'nutri val', 'frutop',
   ] },
   { dept: 'Είδη Καθαρισμού & Σπιτιού', terms: [
     'απορρυπαντικ', 'πλυντηριου', 'υγρο πιατων', 'σκονη πλυσιματος', 'μαλακτικο ρουχ',
     'χλωριν', 'καθαριστικ', 'καθαρισμου', 'καθαρισμος', 'σφουγγαρι', 'χαρτι κουζινας',
     'χαρτι υγειας', 'χαρτικα', 'αλουμινοχαρτ', 'μεμβραν', 'σακουλες απορ', 'σακουλα σκουπιδ',
     'γαντια', 'εντομοκτον', 'απολυμαντικ', 'γυαλιστικ', 'καθαριστης τζαμιων',
+    'λιποκαθαριστ', 'χλωριο', 'topine',
     'υγρα δαπεδου', 'σκουπα', 'αρωματικο χωρου', 'κεριά ', 'λαμπες',
     // brands + abbreviations seen in the data
     'bref', 'sani ', 'zewa', 'χ.υγειας', 'χ. υγειας', 'χ/υγειας', 'ariel', 'skip ',
@@ -275,6 +281,7 @@ const RULES: { dept: string; terms: string[] }[] = [
     'πληγουρι', 'κορν φλαουρ', 'μαγειρικ', 'ζωμος', 'κυβος', 'σος', 'μπεικιν', 'γλυκαντικ',
     // pasta + pantry brands/nouns the name-only chains expose
     'misko', 'knorr', 'penne', 'ταλιατελ', 'φιδες', 'κριθαρακ', 'πουρες', 'μπεσαμελ', 'ξιδι',
+    'λαζανακ', 'τριβελακ', 'βιδακ', 'κοχυλι', 'chutney', 'risotto', 'ριζοτο', 'κομποστα', 'τριμμενο', 'αλεσμεν',
   ] },
   // Φρούτα & Λαχανικά runs LAST on purpose: fruit/vegetable words are the most
   // common scent & flavour words in Greek product names ("Klinex Λεμόνι",
@@ -282,7 +289,7 @@ const RULES: { dept: string; terms: string[] }[] = [
   // other department reads as actual produce. Chains with native taxonomies
   // never reach this rule for produce — their labels map directly.
   { dept: 'Φρούτα & Λαχανικά', terms: [
-    'φρουτ', 'λαχανικ', 'μηλο', 'μηλα', 'μπανανα', 'πορτοκαλ', 'λεμον', 'μανταριν',
+    'φρουτ', 'λαχανικ', 'μηλο', 'μηλα', 'μπαναν', 'πορτοκαλ', 'λεμον', 'μανταριν',
     'ντοματ', 'πατατ', 'κρεμμυδ', 'σκορδ', 'μαρουλ', 'αγγουρ', 'καροτ', 'μπροκολ',
     'κουνουπιδ', 'πιπερι', 'μελιτζαν', 'κολοκυθ', 'σπανακ', 'μαϊνταν', 'ανηθ', 'σελιν',
     'φραουλ', 'σταφυλ', 'αχλαδ', 'ροδακιν', 'νεκταριν', 'βερικοκ', 'πεπον', 'καρπουζ', 'ακτινιδ',
@@ -478,9 +485,28 @@ for (const [label, dept] of Object.entries(NATIVE_ALIASES_RAW)) {
   NATIVE_ALIASES.set(normalize(label), dept);
 }
 
-function matchRules(text: string): string | null {
+// A fruit or vegetable word in a name with one of these is a flavour or an
+// ingredient, never produce: «Ανθρακούχο Νερό Λεμόνι», «Αφέψημα Μήλο-Κανέλα»,
+// «Λιποκαθαριστής Σπρέι Λεμόνι» filled the aisle (owner 2026-12-10).
+const NOT_PRODUCE = [
+  'νερο', 'ποτο', 'χυμο', 'αφεψημ', 'τσαι', 'κεφιρ', 'γιαουρτ', 'γαλα', 'παγωτ', 'ζελε',
+  'σπρει', 'spray', 'gel', 'σαπουν', 'σαμπουαν', 'αφρολουτρ', 'κρεμα', 'αρωμα', 'γευση',
+  'μπισκοτ', 'cookie', 'σοκολατ', 'καραμελ', 'τσιπς', 'chips', 'μουσλι', 'δημητριακ',
+  'σαλτσα', 'chutney', 'μαρμελαδ', 'κομποστα', 'ζυμαρικ', 'risotto', 'ριζοτο', 'σουπα',
+  'μπουκιτσ', 'κερασμ', 'λικερ', 'βοτκα', 'μπυρα', 'ταμπλετ', 'καθαριστ', 'μπαρα', 'nuggets',
+  'τορτιγ', 'σε αλμη', 'αλεσμεν', 'τριμμεν', 'τηγανητ', 'κατεψ', 'ρολα',
+  // Fruit and vegetables are never sold by the millilitre or litre.
+  '\\d\\s*(ml|lt|l|λιτ)\\b',
+].map((t) => new RegExp(t));
+const PRODUCE = 'Φρούτα & Λαχανικά';
+
+// `name`: when a chain's own label decides («Πιπέρι», «Εξωτικά Φρούτα»), the
+// product name still has to pass the produce check.
+function matchRules(text: string, name = ''): string | null {
   for (const rule of COMPILED) {
-    if (rule.terms.some((tt) => tt.test(text))) return rule.dept;
+    if (!rule.terms.some((tt) => tt.test(text))) continue;
+    if (rule.dept === PRODUCE && NOT_PRODUCE.some((re) => re.test(text) || re.test(name))) return null;
+    return rule.dept;
   }
   return null;
 }
@@ -566,7 +592,7 @@ export function categorize(name: string | null | undefined, nativeHint?: string 
   //    a cleaner signal than the product name, where scent/flavour words mislead
   //    ("ΜΕΛΙ ΓΑΛΑ" soap is not dairy). Match it first when present.
   if (nativeHint && nativeHint !== 'Άλλο') {
-    const byNative = matchRules(normalize(nativeHint));
+    const byNative = matchRules(normalize(nativeHint), normalize(name));
     if (byNative) return byNative;
   }
 

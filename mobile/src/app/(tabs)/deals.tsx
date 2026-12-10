@@ -144,6 +144,9 @@ export default function DealsScreen() {
         ctrl.signal,
       )
       .then((res) => {
+        // A new aisle, store or sort starts at the top. An aisle opened from
+        // Αρχική or Αναζήτηση kept the old scroll position (owner 2026-12-10).
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
         setRaw(res.deals);
         setTotal(res.total);
         setNextOffset(res.nextOffset);

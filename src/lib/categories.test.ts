@@ -70,6 +70,18 @@ describe('keyword fallback — Φρούτα runs LAST (scent words must not win)
     expect(categorize('Λεμόνια χύμα')).toBe('Φρούτα & Λαχανικά');
   });
 
+  it('keeps flavours and ingredients out of Φρούτα & Λαχανικά (owner 2026-12-10)', () => {
+    const produce = 'Φρούτα & Λαχανικά';
+    for (const n of ['Lipton Αφέψημα Μήλο-Κανέλα 20 Πυραμίδες', 'Overlay Λιποκαθαριστής Κουζίνας Σπρέι Λεμόνι 650ml.',
+      'Φάρμα Κουκάκη Κεφίρ Με Κόκκινα Φρούτα 4x200ml.', 'ΜΑΚΒΕΛ Λαζανάκι με Χαμηλό Γλυκαιμικό Δείκτη 400γρ',
+      'ROSHEN Lovita Jelly Cookies Πορτοκάλι 135γρ', 'HARVEST BASKET Πατάτες τηγανητές', 'Turci Σκόρδο Σε Spray 40ml',
+      'NUTRI VALΜΙΝΙΟΝΣ EXOTIC 9 ΦΡΟΥΤΑ 250ML.', 'Οι Γουμένισσες Chutney Ντομάτα 220gr'])
+      expect(categorize(n), n).not.toBe(produce);
+    expect(categorizeForChain('mymarket', 'Sonnentor Πιπέρι Μαύρο Αλεσμένο Βio 50g', 'Πιπέρι').dept).not.toBe(produce);
+    for (const n of ['Μήλα Στάρκιν Ζαγοράς Πηλίου ΠΟΠ', 'Πιπεριές Καυτερές Εγχώριες', 'ΑΒ ΒΙΟ Ντομάτες Βιολογικής Γεωργίας Ελληνικές ~1,2 κιλ', 'Κουνουπίδι', 'Μπανάνες CHIQUITA Εισαγωγής'])
+      expect(categorize(n), n).toBe(produce);
+  });
+
   it('frozen-only brands are frozen even without a frozen word in the name', () => {
     expect(categorize('Μπάρμπα Στάθης Σπανάκι Σε Φύλλα 1kg.')).toBe('Κατεψυγμένα');
     expect(categorize('Μπάρμπα Στάθης Ας Μαγειρέψουμε Ρεβίθια Με Μελιτζάνες 1kg.')).toBe('Κατεψυγμένα');

@@ -156,7 +156,15 @@ export function DealCardView({
           {/* The chain gets its own line under the photo: on the photo it
               covered the product, and a pill beside the badge had to be cut. */}
           <View style={styles.chainRow}>
-            <View style={[styles.chainDot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+            {/* Logo + bold name: «which supermarket is it?» was not clear
+                enough from a dot and small text (owner 2026-12-10). */}
+            {chain?.logoUrl ? (
+              <View style={styles.chainLogoBox}>
+                <Image source={{ uri: chain.logoUrl }} style={styles.chainLogo} contentFit="contain" accessible={false} />
+              </View>
+            ) : (
+              <View style={[styles.chainDot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+            )}
             {/* Two lines: large text cut it to «ΑΒ Βασιλόπο…» (round 4). */}
             <Text style={[styles.chainText, { color: readableOn(chain?.color, C.surface, C.ink2) }]} numberOfLines={2}>
               {chainName}
@@ -266,9 +274,12 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     // Shrinks and wraps: «−0,90€ ΜΕ 30 ΠΟΝΤΟΥΣ» ran past the card's edge (2026-12-02).
     badge: { flexShrink: 1, maxWidth: '100%', backgroundColor: C.accent, borderRadius: Radius.sm, paddingHorizontal: 6, paddingVertical: 3 },
     badgeText: { ...T.text.badge, color: '#fff' },
-    chainRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    chainDot: { width: 10, height: 10, borderRadius: 5 },
-    chainText: { ...T.text.caption, fontFamily: Fonts.sans700, flexShrink: 1 },
+    chainRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    chainDot: { width: 12, height: 12, borderRadius: 6 },
+    // White tile so dark logos stay visible in dark mode.
+    chainLogoBox: { width: 30, height: 30, borderRadius: 6, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, padding: 2, alignItems: 'center', justifyContent: 'center' },
+    chainLogo: { width: '100%', height: '100%' },
+    chainText: { ...T.text.bodyStrong, flexShrink: 1 },
     text: { paddingHorizontal: Space[3], paddingTop: Space[2], gap: 2 },
     eyebrow: { ...T.text.caption, color: C.brandText },
     eyebrowUrgent: { color: C.accentText },
