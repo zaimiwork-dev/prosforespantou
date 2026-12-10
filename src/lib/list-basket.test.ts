@@ -35,6 +35,11 @@ describe('compareBasket', () => {
     expect(t.lead).toBe('Όλη η λίστα κοστίζει λιγότερο στον Σκλαβενίτη: 6,50 € αντί 8,00 €.');
     expect(t.rows[0]).toMatchObject({ label: 'Έχει όλη τη λίστα σου', detail: 'Εκεί κάνουν 6,50 € αντί 8,00 €: 1,50 € λιγότερα', tone: 'cheaper' });
     expect(t.rows[1]).toMatchObject({ label: 'Έχει το 1 από τα 2 προϊόντα σου', tone: 'cheaper' });
+
+    // Typed lines («ψωμί») are not priced, so it is not «όλη η λίστα» (round 7).
+    const typed = basketText(c, fmt, nameOf, 3);
+    expect(typed.lead).toBe('Χωρίς όσα έγραψες εσύ, η λίστα κοστίζει λιγότερο στον Σκλαβενίτη: 6,50 € αντί 8,00 €.');
+    expect(typed.rows[0].label).toBe('Έχει όλα τα προϊόντα σου με τιμή');
   });
 
   it('says the list is already at the cheapest chain when another chain has everything for more', () => {

@@ -15,7 +15,7 @@ import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/c
 // button: three rows under the list read as clutter and confused the owner
 // («why does it say the list costs less at Σκλαβενίτης?», 2026-12-09).
 
-export function ListBasketCard({ items, prices }: { items: ListItem[]; prices: Record<string, ItemPrices> }) {
+export function ListBasketCard({ items, prices, unpriced = 0 }: { items: ListItem[]; prices: Record<string, ItemPrices>; unpriced?: number }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -27,6 +27,7 @@ export function ListBasketCard({ items, prices }: { items: ListItem[]; prices: R
     compareBasket(items.map((i) => ({ id: i.id, chain: i.chain, price: i.price, quantity: i.quantity })), prices),
     formatPrice,
     nameOf,
+    unpriced,
   );
   if (!text.lead) return null;
 

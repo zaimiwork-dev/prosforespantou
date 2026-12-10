@@ -20,6 +20,11 @@ describe('parseQuery', () => {
   it('finds the other number of a Greek word', () => {
     expect(parseQuery('ντομάτες').words[0].variants).toContain('ντοματ');
     expect(parseQuery('πάνες').words[0].variants).not.toContain('παν'); // too short to stem
+    // Persona round 7: «μπύρες» found cereal bars («μπάρες») via the typo fix.
+    expect(parseQuery('μπύρες').words[0].variants).toEqual(expect.arrayContaining(['μπυρα', 'μπυρη']));
+    expect(parseQuery('μπιρες').words[0].variants).toContain('μπιρα');
+    expect(parseQuery('πάνες').words[0].variants).not.toContain('πανα');
+    expect(parseQuery('φέτες').words[0].variants).not.toContain('φετα');
   });
 });
 
@@ -75,6 +80,15 @@ describe('round 2 (2026-12-03)', () => {
   it('«ντομάτες» ranks the «ντομάτα» products (plural ↔ singular)', () => {
     const t = { productName: 'Ντομάτα Ελληνική Α΄ το κιλό', category: 'Φρούτα & Λαχανικά', hotScore: 0 };
     expect(rankSearchResults('ντομάτες', [t])).toHaveLength(1);
+  });
+  it('«μπύρες» finds beer, never cereal bars (persona round 7)', () => {
+    const beer = { productName: 'Βεργίνα Μπίρα Κουτί 330ml', category: 'Κάβα', hotScore: 0 };
+    const beer2 = { productName: 'Carlsberg Μπύρα Φιάλη 500ml', category: 'Κάβα', hotScore: 0 };
+    const bars = { productName: 'FITNESS Μπάρες Δημητριακών Σοκολάτα', category: 'Πρωινό & Ροφήματα', hotScore: 60 };
+    const names = rankSearchResults('μπύρες', [bars, beer, beer2]).map((d) => d.productName);
+    expect(names).toContain(beer.productName);
+    expect(names).toContain(beer2.productName);
+    expect(names).not.toContain(bars.productName);
   });
   it('pet food sits below people food unless the search is about pets', () => {
     const cat = { productName: 'Sheba Fresh & Fine Κοτόπουλο σε σάλτσα 6x50g', category: 'Είδη Κατοικιδίων', hotScore: 50 };

@@ -187,18 +187,23 @@ export function basketText(
   c: BasketComparison,
   fmt: (n: number) => string,
   nameOf: (chain: string) => string,
+  // Lines the shopper typed («ψωμί»): never priced, so «όλη η λίστα» would
+  // be untrue (Γιώργος, persona round 7: «Έχει όλη τη λίστα σου» with 4
+  // typed items left out).
+  unpriced = 0,
 ): BasketText {
+  const without = unpriced > 0 ? 'Χωρίς όσα έγραψες εσύ, η' : 'Όλη η';
   const note = 'Συγκρίνουμε μόνο τα προϊόντα που βρήκαμε σε κάθε κατάστημα, με τις ίδιες ποσότητες.';
   if (c.compared === 0 || c.chains.length === 0) return { lead: null, rows: [], note };
 
   let lead: string;
   const w = c.whole;
   if (w && w.moved > 0 && w.cost <= c.listTotal - MIN_LIST_SAVING + CENT) {
-    lead = `Όλη η λίστα κοστίζει λιγότερο ${atChain(w.chain, nameOf(w.chain))}: ${fmt(w.cost)} αντί ${fmt(c.listTotal)}.`;
+    lead = `${without} λίστα κοστίζει λιγότερο ${atChain(w.chain, nameOf(w.chain))}: ${fmt(w.cost)} αντί ${fmt(c.listTotal)}.`;
   } else if (w && w.moved === 0 && c.chains.filter((b) => b.found === c.items).every((b) => b.cost > w.cost + CENT)) {
     // Strictly cheaper than every other chain with the whole list — a tie is
     // not «the cheapest».
-    lead = 'Όλη η λίστα σου είναι ήδη στο φθηνότερο κατάστημα.';
+    lead = `${without} λίστα σου είναι ήδη στο φθηνότερο κατάστημα.`;
   } else if (c.compared === c.items) {
     lead = c.items === 1
       ? 'Βρήκαμε το προϊόν σου και σε άλλα καταστήματα.'
@@ -215,7 +220,7 @@ export function basketText(
     // compared with what). Label = what the store has; detail = those items
     // there vs on the list as it is now.
     const what = b.found === c.items
-      ? (c.items === 1 ? 'Έχει το προϊόν σου' : 'Έχει όλη τη λίστα σου')
+      ? (c.items === 1 ? 'Έχει το προϊόν σου' : unpriced > 0 ? 'Έχει όλα τα προϊόντα σου με τιμή' : 'Έχει όλη τη λίστα σου')
       : `Έχει ${b.found === 1 ? 'το' : 'τα'} ${b.found} από τα ${c.items} προϊόντα σου`;
     const those = b.found === c.items ? '' : ' αυτά';
     const detail = tone === 'cheaper'

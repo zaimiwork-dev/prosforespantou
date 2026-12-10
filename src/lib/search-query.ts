@@ -50,6 +50,16 @@ function stemOf(word: string): string | null {
   return null;
 }
 
+// A plural in -ες also gets its singular spellings: «μπύρες» → «μπυρα»,
+// «μπυρη» (its stem «μπυρε» matched nothing). Without them nothing matched, the typo fix turned
+// «μπυρες» into «μπαρες» and cereal bars came up as beer (persona round 7).
+// A stem under four letters stays whole («πάνες», «φέτες»).
+function singularOf(word: string): string[] {
+  if (!/^[α-ω]+εσ$/.test(word)) return [];
+  const stem = word.slice(0, -2);
+  return stem.length >= 4 ? [stem + 'α', stem + 'η'] : [];
+}
+
 export function parseQuery(query: string): ParsedQuery {
   const raw = normalizeSearchText(query.trim()).replace(/\s+/g, ' ');
   // A comma between digits is a decimal («1,5 lt»), anywhere else a separator.
@@ -73,6 +83,7 @@ export function parseQuery(query: string): ParsedQuery {
     const variants = new Set<string>(expandSearch(t));
     const stem = stemOf(t);
     if (stem) variants.add(stem);
+    for (const v of [...variants]) for (const one of singularOf(v)) variants.add(one);
     words.push({ text: t, variants: [...variants] });
   }
   return { raw, words, numbers };

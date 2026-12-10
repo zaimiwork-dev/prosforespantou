@@ -243,7 +243,7 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
         ) : null}
         {/* Under the list, not above it: the store card pushed a 76-year-old
             tester's own lines (ψωμί, αυγά) off the screen (round 5). */}
-        {offers.length > 0 ? <ListBasketCard items={offers} prices={prices} /> : null}
+        {offers.length > 0 ? <ListBasketCard items={offers} prices={prices} unpriced={notes.length} /> : null}
         {large ? <View style={{ gap: 4 }}>{footNotes}</View> : null}
       </ScrollView>
 

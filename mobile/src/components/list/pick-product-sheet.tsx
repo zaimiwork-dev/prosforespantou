@@ -13,7 +13,7 @@ import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { getSettings } from '@/lib/settings';
 import { replaceNoteWithOffer } from '@/lib/shopping-list';
-import { pickChoices } from './pick-choices';
+import { noteQuery, pickChoices } from './pick-choices';
 import { showToast } from '@/components/ui/toast';
 import { tap } from '@/lib/haptics';
 import { Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
@@ -27,23 +27,25 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
   const nameOf = (id: string | null) => chains.find((c) => c.id === id)?.name ?? id ?? '';
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // «γάλα x3»: search «γάλα», keep the 3.
+  const { query, quantity } = useMemo(() => noteQuery(text), [text]);
 
   useEffect(() => {
     const c = new AbortController();
     const st = getSettings();
     const only = st.onlyMine && st.myChains.length > 0;
     api
-      .search(text, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains)
+      .search(query, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains)
       .then((res) => setState({ status: 'done', ...pickChoices(res.deals, res.strong) }))
       .catch(() => {
         if (!c.signal.aborted) setState({ status: 'error' });
       });
     return () => c.abort();
-  }, [text, attempt]);
+  }, [query, attempt]);
 
   const pick = (d: DealCard) => {
     tap();
-    void replaceNoteWithOffer(noteId, d);
+    void replaceNoteWithOffer(noteId, d, quantity);
     onClose();
     showToast({ message: `Στη λίστα: ${d.title || d.name}, ${formatPrice(d.price)} ${atChain(d.chain ?? '', nameOf(d.chain))}.` });
   };
@@ -57,8 +59,8 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
           {state.status === 'done' && state.deals.length > 0 ? (
             <Text style={styles.lead}>
               {state.exact
-                ? 'Προσφορές σήμερα, φθηνότερο ανά κιλό ή λίτρο πρώτα.'
-                : `Δεν βρήκαμε ακριβώς «${text}» σε προσφορά σήμερα. Αυτά μοιάζουν πιο πολύ:`}
+                ? 'Οι προσφορές σήμερα. Πάτα αυτό που θέλεις.'
+                : `Δεν βρήκαμε ακριβώς «${query}» σε προσφορά σήμερα. Αυτά μοιάζουν πιο πολύ:`}
             </Text>
           ) : null}
 
@@ -73,7 +75,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
             </View>
           ) : state.deals.length === 0 ? (
             <View style={styles.empty}>
-              <Text style={styles.emptyText}>Δεν βρήκαμε προσφορές για «{text}». Μένει στη λίστα όπως το έγραψες.</Text>
+              <Text style={styles.emptyText}>Δεν βρήκαμε προσφορές για «{query}». Μένει στη λίστα όπως το έγραψες.</Text>
             </View>
           ) : (
             <FlatList

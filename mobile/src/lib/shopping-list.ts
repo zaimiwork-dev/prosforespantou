@@ -171,12 +171,13 @@ export function addToList(offer: ListableOffer, quantity = 1) {
 /** A line the shopper typed («γάλα») becomes the offer they picked for it: a
  *  price, counted in the total and compared (owner 2026-12-09). Keeps the
  *  line's quantity and tick; an offer already listed just gains the quantity. */
-export function replaceNoteWithOffer(noteId: string, offer: ListableOffer) {
+export function replaceNoteWithOffer(noteId: string, offer: ListableOffer, count?: number | null) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
   return store.update((items) => {
     const note = items.find((i) => i.id === noteId);
     const rest = items.filter((i) => i.id !== noteId);
-    const quantity = note?.quantity ?? 1;
+    // «γάλα x3» (lib noteQuery): the count written in the line wins.
+    const quantity = count && count > 0 ? count : (note?.quantity ?? 1);
     if (rest.some((i) => i.id === offer.id)) {
       return rest.map((i) => (i.id === offer.id ? { ...i, quantity: i.quantity + quantity } : i));
     }

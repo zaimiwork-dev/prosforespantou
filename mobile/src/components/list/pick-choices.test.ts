@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DealCard } from '@/lib/api';
-import { MAX_CHOICES, pickChoices } from './pick-choices';
+import { MAX_CHOICES, noteQuery, pickChoices } from './pick-choices';
 
 const deal = (id: string, over: Partial<DealCard> = {}): DealCard =>
   ({ id, productId: id, name: id, title: id, chain: 'ab', category: 'Γαλακτοκομικά & Είδη Ψυγείου', price: 1, unit: null, ...over }) as DealCard;
@@ -8,25 +8,19 @@ const deal = (id: string, over: Partial<DealCard> = {}): DealCard =>
 const ids = (r: { deals: DealCard[] }) => r.deals.map((d) => d.id);
 
 describe('pickChoices', () => {
-  it('puts the full matches first, cheapest per litre, then the rest as the server ranked them', () => {
+  it('keeps the search order, never re-sorted by €/κιλό (round 7: «κιμά» put ready meals first)', () => {
     const deals = [
-      deal('milk-a', { unit: { per: 'λίτρο', value: 1.4 } }),
-      deal('milk-b', { unit: { per: 'λίτρο', value: 1.1 } }),
-      deal('trahanas', { unit: { per: 'κιλό', value: 0.5 } }),
-      deal('soap', { unit: { per: 'λίτρο', value: 0.2 } }),
+      deal('kima', { unit: { per: 'κιλό', value: 9 } }),
+      deal('mousakas', { unit: { per: 'κιλό', value: 6 } }),
     ];
-    const r = pickChoices(deals, 2);
-    expect(ids(r)).toEqual(['milk-b', 'milk-a', 'trahanas', 'soap']);
+    const r = pickChoices(deals, 1);
+    expect(ids(r)).toEqual(['kima', 'mousakas']);
     expect(r.exact).toBe(true);
   });
 
-  it('keeps the server order when nothing matched fully, and says so', () => {
-    const deals = [deal('lactose-free', { unit: { per: 'λίτρο', value: 2 } }), deal('trahanas', { unit: { per: 'κιλό', value: 1 } })];
-    for (const strong of [0, undefined]) {
-      const r = pickChoices(deals, strong);
-      expect(ids(r)).toEqual(['lactose-free', 'trahanas']);
-      expect(r.exact).toBe(false);
-    }
+  it('says when nothing matched fully', () => {
+    expect(pickChoices([deal('a')], 0).exact).toBe(false);
+    expect(pickChoices([deal('a')], undefined).exact).toBe(false);
   });
 
   it('lists one card per offer and stops at a readable number', () => {
@@ -34,5 +28,24 @@ describe('pickChoices', () => {
     expect(pickChoices(twice, undefined).deals).toHaveLength(1);
     const many = Array.from({ length: 40 }, (_, i) => deal(`d${i}`, { name: `item ${i}`, title: `item ${i}`, productId: `p${i}` }));
     expect(pickChoices(many, 5).deals).toHaveLength(MAX_CHOICES);
+  });
+});
+
+describe('noteQuery («γάλα x3», Γιώργος round 7)', () => {
+  it('takes the count out of the words', () => {
+    expect(noteQuery('γάλα x3')).toEqual({ query: 'γάλα', quantity: 3 });
+    expect(noteQuery('γάλα 1,5lt x3')).toEqual({ query: 'γάλα 1,5lt', quantity: 3 });
+    expect(noteQuery('3x γάλα')).toEqual({ query: 'γάλα', quantity: 3 });
+    expect(noteQuery('γάλα ×2')).toEqual({ query: 'γάλα', quantity: 2 });
+    expect(noteQuery('αυγά 2 τεμ')).toEqual({ query: 'αυγά', quantity: 2 });
+    expect(noteQuery('3 γάλατα')).toEqual({ query: 'γάλατα', quantity: 3 });
+    expect(noteQuery('3 κουλούρια')).toEqual({ query: 'κουλούρια', quantity: 3 });
+  });
+  it('leaves sizes and plain words alone', () => {
+    expect(noteQuery('2 λίτρα γάλα')).toEqual({ query: '2 λίτρα γάλα', quantity: null });
+    expect(noteQuery('2 κιλά πατάτες')).toEqual({ query: '2 κιλά πατάτες', quantity: null });
+    expect(noteQuery('γάλα 1,5lt')).toEqual({ query: 'γάλα 1,5lt', quantity: null });
+    expect(noteQuery('ψωμί')).toEqual({ query: 'ψωμί', quantity: null });
+    expect(noteQuery('pampers 5')).toEqual({ query: 'pampers 5', quantity: null });
   });
 });
