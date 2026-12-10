@@ -62,6 +62,7 @@ function singularOf(word: string): string[] {
 
 export function parseQuery(query: string): ParsedQuery {
   const raw = normalizeSearchText(query.trim()).replace(/\s+/g, ' ');
+  const foreign = /[äöüßéèàçñ]/i.test(query);
   // A comma between digits is a decimal («1,5 lt»), anywhere else a separator.
   const tokens = raw.replace(/(?<!\d),|,(?!\d)/g, ' ').split(/[\s;:/()+]+/).filter(Boolean);
   const words: QueryWord[] = [];
@@ -80,7 +81,8 @@ export function parseQuery(query: string): ParsedQuery {
       continue;
     }
     if (t.length < 2 || STOP.has(t) || UNITS[t]) continue;
-    const variants = new Set<string>(expandSearch(t));
+    // «Schär»: a foreign brand, not Greeklish (lib/search-rank expandSearch).
+    const variants = new Set<string>(foreign && /^[a-z]+$/.test(t) ? [t] : expandSearch(t));
     const stem = stemOf(t);
     if (stem) variants.add(stem);
     for (const v of [...variants]) for (const one of singularOf(v)) variants.add(one);

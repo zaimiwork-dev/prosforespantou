@@ -90,6 +90,16 @@ describe('round 2 (2026-12-03)', () => {
     expect(names).toContain(beer2.productName);
     expect(names).not.toContain(bars.productName);
   });
+  it('round 7: «pampers 4» → Νο4 first; «Schär» is not «Σχάρα»; «σάλτσα για ζυμαρικά» is not pasta', () => {
+    const no2 = { productName: 'PAMPERS Premium Care Πάνες Νο2 4-8kg 46τεμ', category: 'Βρεφικά Είδη', hotScore: 60 };
+    const no4 = { productName: 'PAMPERS Premium Care Πάνες Νο4 9-14kg 52τεμ', category: 'Βρεφικά Είδη', hotScore: 0 };
+    expect(rankSearchResults('pampers 4', [no2, no4])[0].productName).toBe(no4.productName);
+    const cheese = { productName: 'Ταλαγάνι Χειροποίητο ΑΠΟΣΤΟΛΟΥ Σχάρας 250g', category: 'Τυριά & Αλλαντικά', hotScore: 0 };
+    expect(rankSearchResults('Schär', [cheese])).toHaveLength(0);
+    const sauce = { productName: 'Zanae Σάλτσα Ντομάτας Για Ζυμαρικά Χωρίς Γλουτένη', category: 'Είδη Παντοπωλείου', hotScore: 60 };
+    const pasta = { productName: 'MISKO Ζυμαρικά Σπαγγέτι Χωρίς Γλουτένη 400g', category: 'Είδη Παντοπωλείου', hotScore: 0 };
+    expect(rankSearchResults('ζυμαρικά χωρίς γλουτένη', [sauce, pasta])[0].productName).toBe(pasta.productName);
+  });
   it('pet food sits below people food unless the search is about pets', () => {
     const cat = { productName: 'Sheba Fresh & Fine Κοτόπουλο σε σάλτσα 6x50g', category: 'Είδη Κατοικιδίων', hotScore: 50 };
     const meat = { productName: 'Κοτόπουλο Στήθος Φιλέτο 650g', category: 'Κρέας & Ψάρι', hotScore: 0 };

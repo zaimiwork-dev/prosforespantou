@@ -62,6 +62,7 @@ const SYNONYMS = [
   // «Barilla gluten free» found nothing: names say «Χωρίς Γλουτένη» (round 4).
   ['γλουτενη', 'gluten'],
   ['λακτοζη', 'lactose'],
+  ['βρωμ', 'oat'], // «alpro oat» found nothing: names say «Βρώμης» (round 7)
   ['χωρισ', 'free'],
 ];
 
@@ -75,6 +76,9 @@ const ONE_WAY: Record<string, string[]> = {
   // «Παπαγάλος» is Λουμίδης' classic coffee; store names often say only
   // «Λουμίδης» (round 5: «ΚΑΦΕΣ ΠΑΠΑΓΑΛΟΣ» missed ΑΒ's Λουμίδης at 7,34 €).
   παπαγαλοσ: ['λουμιδη'],
+  // Pasta is sold by its shape: «ΜΕΛΙΣΣΑ GLUTEN FREE ΣΠΑΓΓΕΤΙ» never says
+  // «ζυμαρικά», so «ζυμαρικά χωρίς γλουτένη» showed sauces (round 7, Ελένη).
+  ζυμαρικα: ['σπαγγετι', 'σπαγετι', 'πεννεσ', 'πενεσ', 'κριθαρακι', 'χυλοπιτ', 'ταλιατελ', 'φουσιλι', 'μακαρονια', 'spaghetti', 'penne', 'fusilli', 'pasta'],
 };
 
 export function normalizeSearchText(s: string | null | undefined): string {
@@ -109,7 +113,10 @@ export function expandSearch(query: string): string[] {
   const terms = new Set<string>([raw]);
 
   const isLatin = /^[a-zA-Z\s]+$/.test(raw);
-  if (isLatin) {
+  // «Schär», «Müller»: a German/French letter means a foreign brand, not
+  // Greeklish — «schar» read as «σχαρ» found «Σχάρας» cheese (persona round 7).
+  const foreign = /[äöüßéèàçñ]/i.test(query);
+  if (isLatin && !foreign) {
     const greek = normalizeSearchText(greeklishToGreek(raw));
     terms.add(greek);
     if (raw.includes('x')) terms.add(greek.replace(/ξ/g, 'χ'));
@@ -181,7 +188,9 @@ const SHORT_SUBSTRING_MIN = 5;
 // this much — below the product itself even with the department boost and an
 // offer's popularity tiebreak on top. (Text is normalized: «χωρίς» → «χωρισ».)
 export const INGREDIENT_PENALTY = 45;
-const INGREDIENT_BEFORE = /(^|[^a-z0-9α-ωϊϋΐΰς])(με|και|&|with|χωρισ|without)[^a-z0-9α-ωϊϋΐΰς]*$/;
+// «για»/«for»: what it is FOR, not what it is — «Σάλτσα για ζυμαρικά» is not
+// pasta (persona round 7, «ζυμαρικά χωρίς γλουτένη» → sauces first).
+const INGREDIENT_BEFORE = /(^|[^a-z0-9α-ωϊϋΐΰς])(με|και|&|with|χωρισ|without|για|for)[^a-z0-9α-ωϊϋΐΰς]*$/;
 
 // Every place `re` (global) matches in `name` is right after an ingredient word.
 function onlyAsIngredient(re: RegExp, name: string): boolean {
@@ -327,6 +336,8 @@ function numberScore(n: QueryNumber, name: string): number {
   const v = escapeRe(n.value).replace('\\.', '[.,]');
   const bare = new RegExp(`(^|[^0-9.,])${v}(?![0-9])`);
   if (!bare.test(name)) return 0;
+  // «pampers 4» = size Νο4, not the «4» of «4-8kg» on a Νο2 pack (round 7).
+  if (!n.unit && new RegExp(`(^|[^a-z0-9α-ω])(?:νο|no|n|ν|νουμερο)[.°ºο]?\\s*${v}(?![0-9])`).test(name)) return NUMBER_WITH_UNIT_HIT;
   if (n.unit && new RegExp(`(^|[^0-9.,])${v}\\s*${UNIT_PATTERNS[n.unit]}(?![a-zα-ω])`).test(name)) return NUMBER_WITH_UNIT_HIT;
   return NUMBER_HIT;
 }

@@ -14,7 +14,13 @@ export const MAX_CHOICES = 10;
  * matches (`strong`), so the sheet can say honestly when it did not.
  */
 export function pickChoices(deals: DealCard[], strong: number | undefined): { deals: DealCard[]; exact: boolean } {
-  return { deals: dedupeCards(deals).slice(0, MAX_CHOICES), exact: typeof strong === 'number' && strong > 0 };
+  // Only the full matches when there are any: the also-found after them put dog
+  // snacks under «μοσχάρι» and laundry powder under «απορρυπαντικό πιάτων»
+  // (round 7, Κώστας, Ελένη, Νίκος). With none, only the closest one's aisle.
+  const exact = typeof strong === 'number' && strong > 0;
+  const aisle = deals[0]?.category;
+  const pool = exact ? deals.slice(0, strong) : deals.filter((d) => d.category === aisle);
+  return { deals: dedupeCards(pool).slice(0, MAX_CHOICES), exact };
 }
 
 // «γάλα x3», «3x γάλα», «γάλα ×3», «3 γάλατα», «αυγά 2 τεμ»: the count goes to

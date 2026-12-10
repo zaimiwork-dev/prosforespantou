@@ -27,6 +27,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
   const nameOf = (id: string | null) => chains.find((c) => c.id === id)?.name ?? id ?? '';
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [onlyMine, setOnlyMine] = useState(false);
   // «γάλα x3»: search «γάλα», keep the 3.
   const { query, quantity } = useMemo(() => noteQuery(text), [text]);
 
@@ -34,6 +35,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
     const c = new AbortController();
     const st = getSettings();
     const only = st.onlyMine && st.myChains.length > 0;
+    setOnlyMine(only);
     api
       .search(query, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains)
       .then((res) => setState({ status: 'done', ...pickChoices(res.deals, res.strong) }))
@@ -60,7 +62,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
             <Text style={styles.lead}>
               {state.exact
                 ? 'Οι προσφορές σήμερα. Πάτα αυτό που θέλεις.'
-                : `Δεν βρήκαμε ακριβώς «${query}» σε προσφορά σήμερα. Αυτά μοιάζουν πιο πολύ:`}
+                : `Δεν βρήκαμε ακριβώς «${query}» σε προσφορά σήμερα${onlyMine ? ' στα καταστήματά σου' : ''}. Αυτά μοιάζουν πιο πολύ:`}
             </Text>
           ) : null}
 
@@ -75,7 +77,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
             </View>
           ) : state.deals.length === 0 ? (
             <View style={styles.empty}>
-              <Text style={styles.emptyText}>Δεν βρήκαμε προσφορές για «{query}». Μένει στη λίστα όπως το έγραψες.</Text>
+              <Text style={styles.emptyText}>Δεν βρήκαμε προσφορές για «{query}»{onlyMine ? ' στα καταστήματά σου' : ''}. Μένει στη λίστα όπως το έγραψες.</Text>
             </View>
           ) : (
             <FlatList

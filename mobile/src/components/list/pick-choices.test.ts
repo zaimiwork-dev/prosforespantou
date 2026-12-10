@@ -13,21 +13,30 @@ describe('pickChoices', () => {
       deal('kima', { unit: { per: 'κιλό', value: 9 } }),
       deal('mousakas', { unit: { per: 'κιλό', value: 6 } }),
     ];
-    const r = pickChoices(deals, 1);
+    const r = pickChoices(deals, 2);
     expect(ids(r)).toEqual(['kima', 'mousakas']);
     expect(r.exact).toBe(true);
   });
 
-  it('says when nothing matched fully', () => {
-    expect(pickChoices([deal('a')], 0).exact).toBe(false);
-    expect(pickChoices([deal('a')], undefined).exact).toBe(false);
+  it('shows only the full matches when there are any', () => {
+    const deals = [deal('beef'), deal('dog-snack', { category: 'Είδη Κατοικιδίων' })];
+    expect(ids(pickChoices(deals, 1))).toEqual(['beef']);
+  });
+
+  it('with no full match, says so and keeps to the closest one\'s aisle', () => {
+    const deals = [deal('a'), deal('soap', { category: 'Προσωπική Φροντίδα' }), deal('b')];
+    for (const strong of [0, undefined]) {
+      const r = pickChoices(deals, strong);
+      expect(r.exact).toBe(false);
+      expect(ids(r)).toEqual(['a', 'b']);
+    }
   });
 
   it('lists one card per offer and stops at a readable number', () => {
     const twice = [deal('x', { productId: 'p1', name: 'Γάλα ΔΕΛΤΑ 1lt' }), deal('y', { productId: 'p1', name: 'Γάλα ΔΕΛΤΑ 1lt' })];
     expect(pickChoices(twice, undefined).deals).toHaveLength(1);
     const many = Array.from({ length: 40 }, (_, i) => deal(`d${i}`, { name: `item ${i}`, title: `item ${i}`, productId: `p${i}` }));
-    expect(pickChoices(many, 5).deals).toHaveLength(MAX_CHOICES);
+    expect(pickChoices(many, 40).deals).toHaveLength(MAX_CHOICES);
   });
 });
 
