@@ -130,9 +130,13 @@ const RULES: { dept: string; terms: string[] }[] = [
     // Nirvana = ice-cream-only brand; mymarket name-only rows ("Nestlé
     // Nirvana Cookies & Cream 0.75 l") carry no Greek word at all.
     'nirvana',
+    // Pies and pastries name their filling («πίτα με τυρί», «Μπουγάτσα με
+    // μυζήθρα») and sat in Τυριά & Αλλαντικά (owner 2026-12-10).
+    'τυροπιτ', 'σπανακοπιτ', 'λουκανικοπιτ', 'κοτοπιτ', 'μπουγατσ', 'πιτακια', 'πιτακι ',
+    'rollitos', 'τριγωναρ', 'κιχι', 'στριφτη', 'χειροποιητη πιτα', 'παραδοσιακη πιτα', 'κουρου',
   ] },
   // Must outrank Τυριά/Κρέας: flavour names carry 'μπέικον'/'τυρί'/'σκόρδο'.
-  { dept: 'Σνακ & Γλυκά', terms: ['bake rolls'] },
+  { dept: 'Σνακ & Γλυκά', terms: ['bake rolls', 'pringles', 'τσιπς', 'γαριδαρ', 'γαριδακ', 'πατατακ', 'doritos', 'cheetos', 'lays', 'ruffles', 'κρακερ', 'μελομακαρον', 'κουραμπιε'] },
   { dept: 'Τυριά & Αλλαντικά', terms: [
     // '=φετα' whole word: the substring ate Smarties «ΚουΦΕΤΑκια» and κουφέτα.
     'τυρι', '=φετα', '=φετας', 'γραβιερα', 'γκουντα', 'gouda', 'εμενταλ', 'emmental', 'κασερι',
@@ -215,7 +219,7 @@ const RULES: { dept: string; terms: string[] }[] = [
   ] },
   { dept: 'Γαλακτοκομικά & Είδη Ψυγείου', terms: [
     // bare 'milk' removed — it ate "Body Milk" lotions; 'γαλα' covers Greek.
-    'γαλα', 'γιαουρτ', 'yogurt', 'βουτυρο', 'μαργαριν', 'αυγα', 'κρεμα γαλακτος',
+    'γαλα', 'γιαουρτ', 'yogurt', '=βουτυρο', 'μαργαριν', 'αυγα', 'κρεμα γαλακτος',
     'επιδορπ', 'ρυζογαλο', 'κρεμ καραμελ', 'ζυμη πιτσας', 'φυλλο κρουστας', 'σφολιατ',
     'ανθος αραβοσιτου', 'κρεμα φρεσκια', 'ροφημα βρωμης', 'ροφημα σογιας',
     'πουτιγκ', 'danette', 'στραγγιστ', 'lurpak', 'κεφιρ',
@@ -256,7 +260,7 @@ const RULES: { dept: string; terms: string[] }[] = [
     // '=νεκταρ' boundary-matched: the substring ate ΝΕΚΤΑΡίνια (nectarines).
     'χυμο', '=νεκταρ', 'φρουτοποτο',
     // Owner 12-10: these sat in Φρούτα & Λαχανικά via a flavour word.
-    'αφεψημα', 'χαμομηλ', 'φασκομηλο', 'μουσλι', 'muesli', 'granola', 'nutri val', 'frutop',
+    'αφεψημα', 'φασκομηλο', 'φυστικοβουτυρ', 'μουσλι', 'muesli', 'granola', 'nutri val', 'frutop',
   ] },
   { dept: 'Είδη Καθαρισμού & Σπιτιού', terms: [
     'απορρυπαντικ', 'πλυντηριου', 'υγρο πιατων', 'σκονη πλυσιματος', 'μαλακτικο ρουχ',
@@ -499,6 +503,7 @@ const NOT_PRODUCE = [
   '\\d\\s*(ml|lt|l|λιτ)\\b',
 ].map((t) => new RegExp(t));
 const PRODUCE = 'Φρούτα & Λαχανικά';
+const INGREDIENT_SPLIT = /\s+(?:με|γεμιστ\S*)\s+/;
 
 // `name`: when a chain's own label decides («Πιπέρι», «Εξωτικά Φρούτα»), the
 // product name still has to pass the produce check.
@@ -596,6 +601,15 @@ export function categorize(name: string | null | undefined, nativeHint?: string 
     if (byNative) return byNative;
   }
 
-  // 4. Fall back to the product name.
-  return matchRules(normalize(name)) ?? 'Άλλο';
+  // 4. Fall back to the product name. Words after «με» / «γεμιστά» are an
+  //    ingredient: «Μπιφτέκι με γραβιέρα» is meat, «Ραβιόλι γεμιστά με τυρί»
+  //    pasta (owner 2026-12-10: the cheese aisle was full of «με τυρί»). The
+  //    words before decide when they name a known product; else the whole name.
+  const n = normalize(name);
+  const head = n.split(INGREDIENT_SPLIT)[0];
+  if (head !== n) {
+    const byHead = matchRules(`${head} `, n);
+    if (byHead) return byHead;
+  }
+  return matchRules(n) ?? 'Άλλο';
 }

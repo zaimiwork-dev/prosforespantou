@@ -1,4 +1,4 @@
-'use server';
+﻿'use server';
 
 // The app's home feed (GET /api/v1/feed): rails of offers, each defined by a
 // fact about the offer. Rules and the reasoning are in lib/feed-sections.
@@ -17,9 +17,13 @@ import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { DEPARTMENTS } from '@/lib/categories';
 import { CATEGORIES } from '@/lib/constants';
 import { getPersonalPool, getWeeklyEssentials } from '@/actions/get-active-deals';
+import { isStaple } from '@/lib/hotness';
 import {
+  aisleOrder,
   balanceByChain,
+  capPerCategory,
   displayedSaving,
+  interleave,
   orderDepartments,
   pickRail,
   popularIsMeaningful,
@@ -76,7 +80,9 @@ const getFeedPools = unstable_cache(
     const now = new Date();
     const find = (extra: Record<string, any>, orderBy: any = HOT, take = 80) => findCards(now, extra, orderBy, take);
 
-    const [published, implied, cheapest, fresh, ending, total] = await Promise.all([
+    const [hot, published, implied, cheapest, fresh, ending, total] = await Promise.all([
+      // «Τα πιο δημοφιλή σε προσφορά»: the hottest offers; staples kept at assembly.
+      find({}, HOT, 1200),
       // Savings the card can actually print: a chain-published was-price …
       find({ originalPrice: { not: null }, discountPercent: { gte: MIN_SAVING_PERCENT, lte: 75 } },
         [{ discountPercent: 'desc' }, { id: 'asc' }], 150),
@@ -114,13 +120,18 @@ const getFeedPools = unstable_cache(
 
     return {
       published, implied, ending, popular, total,
+      hot: balanceByChain((hot as Row[]).filter(staple), 20),
       cheapest: balanceByChain(cheapest as Row[], 12),
       fresh: balanceByChain(fresh as Row[], 15),
     };
   },
-  ['feed:pools:v2'],
+  ['feed:pools:v3'],
   { tags: ['deals:default'], revalidate: 300 },
 );
+
+// A weekly-shop staple for the first two rails. Personal care is left out:
+// «καφέ» (the colour) made a hair-colour spray a «coffee» (2026-12-10).
+const staple = (r: Row) => isStaple(r.productName) && r.category !== 'Προσωπική Φροντίδα';
 
 const deptTitle = (id: string) => {
   const c = CATEGORIES.find((x) => x.id === id) as { id: string; label: string; full?: string } | undefined;
@@ -159,40 +170,11 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         if (rows.length > 0) sections.push({ ...s, rows });
       };
 
-      const depts = orderDepartments(input.interests);
-      const deptRail = (id: string, personal: boolean) =>
+      const deptRail = (id: string) =>
         add(
-          { id: `dept:${id}`, title: deptTitle(id), subtitle: personal ? 'Από όσα σε ενδιαφέρουν' : null, seeAll: { category: id } },
+          { id: `dept:${id}`, title: deptTitle(id), subtitle: null, seeAll: { category: id } },
           pickRail(byDept[id] ?? [], { limit: 10, seen }),
         );
-
-      // 1. Departments this shopper keeps coming back to (at most three), FIRST.
-      // Under the 14 staples the 22-year-old tester still never reached them —
-      // «app for grandmas, all detergents and olive oil» (persona tests r2, r3).
-      // Without any interests the home starts with the staples as before.
-      const personal = depts.filter((d) => d.personal).slice(0, 3);
-      for (const d of personal) deptRail(d.id, true);
-
-      // 2. Staples at their cheapest per kilo/litre — already one per staple.
-      const ess = keep(essentials as Row[]).filter((d) => !seen.has(d.id)).slice(0, 14);
-      for (const d of ess) { seen.add(d.id); if (d.productId) seen.add(`p:${d.productId}`); }
-      add({ id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Η φθηνότερη προσφορά, ανά κιλό ή λίτρο', seeAll: null }, ess);
-
-      // 2. The shopper's own stores, shared evenly between them.
-      if (chains.length > 0 && !allow) {
-        add(
-          { id: 'mine', title: 'Από τα καταστήματά σου', subtitle: null, seeAll: { chain: chains.join(',') } },
-          pickRail(mine.deals as Row[], { limit: RAIL, seen, perChain: Math.max(2, Math.ceil(RAIL / chains.length)) }),
-        );
-      }
-
-      // 3. Only with real traffic (lib/feed-sections) — absent otherwise.
-      add(
-        { id: 'popular', title: 'Δημοφιλή τώρα', subtitle: 'Τα κοιτούν περισσότερο αυτές τις μέρες', seeAll: null },
-        pickRail(keep(pools.popular as Row[]), { limit: RAIL, seen }),
-      );
-
-      // 4. Biggest savings the card itself prints.
       const bySaving = (rows: Row[], minPercent: number, minEuros: number) => rows
         .map((row) => ({ row, saving: displayedSaving(row as never) }))
         .filter((x) => x.saving && x.saving.percent >= minPercent && x.saving.euros >= minEuros)
@@ -201,15 +183,51 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
           || a.row.id.localeCompare(b.row.id))
         .map((x) => x.row);
       const savings = [...(pools.published as Row[]), ...(pools.implied as Row[])];
+
+      // Order (owner 2026-12-10: «πρώτα τα πιο χοτ προϊόντα που αγοράζονται
+      // παραπάνω, μετά τις μεγαλύτερες εκπτώσεις πάλι σε χοτ προϊόντα, μετά
+      // προτεινόμενα»). Reasoning and sources: CONTEXT.md «Home order».
+      // 1. The products most households buy, on offer: what several different
+      //    shoppers actually clicked first (only with real traffic), then the
+      //    staples with the highest hot score (lib/hotness: KVI, brand, mechanic).
       add(
-        { id: 'drops', title: 'Μεγάλες εκπτώσεις', subtitle: 'Με τη μεγαλύτερη μείωση τιμής', seeAll: { sort: 'discount' } },
-        pickRail(bySaving(keep(savings), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), { limit: RAIL, seen }),
+        { id: 'popular', title: 'Τα πιο δημοφιλή σε προσφορά', subtitle: 'Όσα αγοράζονται πιο συχνά', seeAll: null },
+        pickRail([...keep(pools.popular as Row[]), ...capPerCategory<Row>(keep(pools.hot as Row[]), 2)], { limit: RAIL, seen }),
       );
 
-      // 4b. «Αξίζει και αλλού» (owner 2026-12-03: «some people might have only
-      // chosen 3 supermarkets but also want to see some really good option from
-      // others»): with only their stores on, ONE row of exceptional deals at the
-      // other stores — a big real saving, at most two per store.
+      // 2. The biggest real savings — on those same everyday products.
+      add(
+        { id: 'drops-staples', title: 'Μεγάλες εκπτώσεις σε δημοφιλή', subtitle: 'Η μεγαλύτερη μείωση τιμής σε όσα αγοράζεις συχνά', seeAll: { sort: 'discount' } },
+        pickRail(capPerCategory<Row>(bySaving(keep(savings).filter(staple), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), 3), { limit: RAIL, seen }),
+      );
+
+      // 3. Staples at their cheapest per kilo/litre.
+      const ess = keep(essentials as Row[]).filter((d) => !seen.has(d.id) && !(d.productId && seen.has(`p:${d.productId}`))).slice(0, 14);
+      if (ess.length >= 4) {
+        for (const d of ess) { seen.add(d.id); if (d.productId) seen.add(`p:${d.productId}`); }
+        add({ id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Η φθηνότερη προσφορά, ανά κιλό ή λίτρο', seeAll: null }, ess);
+      }
+
+      // 4. Recommended: ONE rail mixed from the aisles this phone looks at most
+      //    (it used to be up to three whole aisle rails at the very top).
+      const personal = orderDepartments(input.interests).filter((d) => d.personal).slice(0, 3).map((d) => d.id);
+      if (personal.length > 0) {
+        add(
+          { id: 'for-you', title: 'Για σένα', subtitle: 'Από όσα κοιτάς συχνά', seeAll: null },
+          pickRail(interleave(personal.map((d) => byDept[d] ?? [])), { limit: RAIL, seen, perChain: 4 }),
+        );
+      }
+
+      // 5. The shopper's own stores, shared evenly between them.
+      if (chains.length > 0 && !allow) {
+        add(
+          { id: 'mine', title: 'Από τα καταστήματά σου', subtitle: null, seeAll: { chain: chains.join(',') } },
+          pickRail(mine.deals as Row[], { limit: RAIL, seen, perChain: Math.max(2, Math.ceil(RAIL / chains.length)) }),
+        );
+      }
+
+      // «Αξίζει και αλλού» (owner 2026-12-03): with only their stores on, ONE
+      // row of exceptional deals at the other stores, at most two per store.
       if (allow) {
         const others = savings.filter((r) => r.supermarket != null && !allow.has(r.supermarket));
         add(
@@ -222,6 +240,11 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         { id: 'cheapest', title: 'Φθηνότερα από αλλού', subtitle: 'Το ίδιο προϊόν κοστίζει περισσότερο στα άλλα καταστήματα', seeAll: null },
         pickRail(keep(pools.cheapest as Row[]), { limit: RAIL, seen }),
       );
+      // Every big saving, not only on staples.
+      add(
+        { id: 'drops', title: 'Όλες οι μεγάλες εκπτώσεις', subtitle: 'Με τη μεγαλύτερη μείωση τιμής', seeAll: { sort: 'discount' } },
+        pickRail(bySaving(keep(savings), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), { limit: RAIL, seen }),
+      );
       add(
         { id: 'new', title: 'Νέες προσφορές', subtitle: `Μπήκαν τις τελευταίες ${NEW_DAYS} μέρες`, seeAll: { sort: 'newest' } },
         pickRail(keep(pools.fresh as Row[]), { limit: RAIL, seen }),
@@ -231,8 +254,8 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         pickRail(keep(pools.ending as Row[]), { limit: RAIL, seen, perFamily: 2 }),
       );
 
-      // 6. Every other department, in the weekly shop's order: the aisle walk.
-      for (const d of depts) if (!personal.includes(d)) deptRail(d.id, false);
+      // 6. Every aisle, in the order households spend on them (ΕΛΣΤΑΤ 2025).
+      for (const d of aisleOrder()) deptRail(d);
 
       // The headline count: only their stores' offers when that is all they see.
       const total = allow

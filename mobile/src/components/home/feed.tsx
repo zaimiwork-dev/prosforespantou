@@ -107,14 +107,18 @@ export function CategoryChips({ categories }: { categories: MetaResponse['catego
   );
 }
 
+const RECENT_MAX = 8;
+
 export function RecentRail() {
   const s = useS();
   const T = useType();
-  const { items } = useRecentlyViewed();
+  const { items: all } = useRecentlyViewed();
+  // A short row, not a second home (owner 2026-12-10).
+  const items = all.slice(0, RECENT_MAX);
   if (items.length === 0) return null;
   return (
     <View style={s.rail} testID="rail-recent">
-      <Text style={[T.text.h2, s.title, { paddingHorizontal: Space[4], marginBottom: Space[3] }]} accessibilityRole="header">
+      <Text style={[T.text.title, s.title, { paddingHorizontal: Space[4], marginBottom: Space[2], fontFamily: T.text.bodyStrong.fontFamily }]} accessibilityRole="header">
         Είδες πρόσφατα
       </Text>
       <FlatList

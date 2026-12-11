@@ -141,6 +141,44 @@ export function orderDepartments(interests: string[] = []): { id: string; person
   return [...mine.map((id) => ({ id, personal: true })), ...rest.map((id) => ({ id, personal: false }))];
 }
 
+// The aisle rails at the bottom of the home, the same for everyone (owner
+// 2026-12-10: the shopper's own aisles jumped to the top and pushed the rest
+// away). Order = what Greek households spend most on at the supermarket
+// (ΕΛΣΤΑΤ Έρευνα Οικογενειακών Προϋπολογισμών 2025: κρέας 83,66 €/μήνα,
+// γαλακτοκομικά & αυγά 59,37, λαχανικά 50,16, ψωμί & δημητριακά 49,60,
+// φρούτα 29,83, ψάρια 27,00, έλαια 18,32), then household goods, then the rest.
+export const AISLE_ORDER: string[] = [
+  'Κρέας & Ψάρι', 'Γαλακτοκομικά & Είδη Ψυγείου', 'Φρούτα & Λαχανικά', 'Αρτοποιία',
+  'Τυριά & Αλλαντικά', 'Είδη Παντοπωλείου', 'Πρωινό & Ροφήματα', 'Είδη Καθαρισμού & Σπιτιού',
+  'Βρεφικά Είδη', 'Κατεψυγμένα', 'Κονσέρβες', 'Σαλάτες & Αλοιφές', 'Κάβα', 'Σνακ & Γλυκά',
+  'Προσωπική Φροντίδα', 'Είδη Κατοικιδίων',
+];
+export function aisleOrder(): string[] {
+  const known = AISLE_ORDER.filter((d) => KNOWN.has(d));
+  return [...known, ...DEPARTMENTS.filter((d) => d !== 'Άλλο' && !known.includes(d))];
+}
+
+/** At most `per` rows per aisle, order kept: the first rails show the week's
+ *  shop (milk, meat, cheese, coffee, detergent …), not five detergents. */
+export function capPerCategory<T>(rows: T[], per: number): T[] {
+  const used = new Map<string, number>();
+  return rows.filter((r) => {
+    const k = (r as { category?: string | null }).category ?? '';
+    const n = used.get(k) ?? 0;
+    if (n >= per) return false;
+    used.set(k, n + 1);
+    return true;
+  });
+}
+
+/** Round-robin over several ranked pools («Για σένα» from 2–3 aisles). */
+export function interleave<T>(pools: T[][]): T[] {
+  const out: T[] = [];
+  const longest = Math.max(0, ...pools.map((p) => p.length));
+  for (let i = 0; i < longest; i++) for (const p of pools) if (i < p.length) out.push(p[i]);
+  return out;
+}
+
 // «Δημοφιλή τώρα» appears only when enough different shoppers clicked in the
 // window for "popular" to mean something. Below that it is noise — often our
 // own testing — and the rail is left out entirely.

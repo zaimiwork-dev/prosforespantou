@@ -31,7 +31,8 @@ type Row =
   | { key: string; type: 'footer' }
   | { key: string; type: 'skeleton' };
 
-const BANNER_AFTER = 4;
+const BANNER_AFTER = 5;
+const RECENT_AFTER = 2;
 
 export default function HomeScreen() {
   const styles = useStyles();
@@ -60,16 +61,19 @@ export default function HomeScreen() {
     if (meta) {
       out.push({ key: 'chips', type: 'chips' }, { key: 'chains', type: 'chains' });
     }
-    out.push({ key: 'recent', type: 'recent' });
     if (!data) {
-      out.push({ key: 'skeleton', type: 'skeleton' });
+      out.push({ key: 'recent', type: 'recent' }, { key: 'skeleton', type: 'skeleton' });
       return out;
     }
     const sections = data.sections.filter((x) => x.deals.length > 0);
     sections.forEach((section, i) => {
       out.push({ key: 'section:' + section.id, type: 'section', section });
+      // One small «Είδες πρόσφατα» row after the two headline rails (owner
+      // 2026-12-10: the hottest products first, recently seen kept small).
+      if (i === RECENT_AFTER - 1) out.push({ key: 'recent', type: 'recent' });
       if (i === BANNER_AFTER - 1) out.push({ key: 'banner', type: 'banner' });
     });
+    if (sections.length < RECENT_AFTER) out.push({ key: 'recent', type: 'recent' });
     if (sections.length < BANNER_AFTER) out.push({ key: 'banner', type: 'banner' });
     out.push({ key: 'footer', type: 'footer' });
     return out;

@@ -70,6 +70,19 @@ describe('keyword fallback — Φρούτα runs LAST (scent words must not win)
     expect(categorize('Λεμόνια χύμα')).toBe('Φρούτα & Λαχανικά');
   });
 
+  it('files «… με τυρί» by what it is, not by the filling (owner 2026-12-10)', () => {
+    expect(categorize('Παραδοσιακή στριφτή πίτα με τυρί 850γρ')).toBe('Κατεψυγμένα');
+    expect(categorize('JUMBO Γαριδάρες με Τυρί Χωρίς Γλουτένη 85g')).toBe('Σνακ & Γλυκά');
+    expect(categorize('PRINGLES Τσιπς Τυρί Κρέμα Μυρωδικά 165g')).toBe('Σνακ & Γλυκά');
+    expect(categorize('ΜΗΤΣΟΠΟΥΛΟΣ Μπιφτέκι ανάμεικτο με γραβιέρα προψημένο')).toBe('Κρέας & Ψάρι');
+    expect(categorize('MISKO Τορτελίνια με Τυριά 250gr')).toBe('Είδη Παντοπωλείου');
+    expect(categorize('Όλυμπος Super Spread Φυστικοβούτυρο Απαλό 350γρ.')).toBe('Πρωινό & Ροφήματα');
+    expect(categorize('ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Μελομακάρονα με Επικάλυψη Σοκολάτα 300γρ')).toBe('Σνακ & Γλυκά');
+    // Still cheese and cold cuts:
+    for (const n of ['ΕΛΑΡΤΙ φέτα Π.Ο.Π. 400γρ', 'Νουνού Gouda Σε Φέτες 400γρ.', 'Bliss Point Γραβιέρα Παλαιωμένη Με 4 Πιπέρια 125γρ.', 'Σαλάμι μπύρας 310γρ'])
+      expect(categorize(n), n).toBe('Τυριά & Αλλαντικά');
+  });
+
   it('keeps flavours and ingredients out of Φρούτα & Λαχανικά (owner 2026-12-10)', () => {
     const produce = 'Φρούτα & Λαχανικά';
     for (const n of ['Lipton Αφέψημα Μήλο-Κανέλα 20 Πυραμίδες', 'Overlay Λιποκαθαριστής Κουζίνας Σπρέι Λεμόνι 650ml.',

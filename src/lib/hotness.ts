@@ -147,6 +147,21 @@ function kviBoost(name: string): number {
   return 0;
 }
 
+/** A product most households buy week after week (KVI tier 1 or 2): milk,
+ *  coffee, oil, detergent, meat, cheese, yogurt … The home's first rails keep
+ *  to these (owner 2026-12-10: «τα πιο χοτ προϊόντα που αγοράζονται παραπάνω»). */
+// Snacks made WITH a staple are not the staple: «Μπάρες Δημητριακών»,
+// «Ρολάκια Τυρί Μπέικον», «Μπουκιές Σοκολάτα» topped the first rail.
+const NOT_STAPLE = ['μπαρ', 'μπουκι', 'ρολακ', 'cookie', 'crisp', 'σοκολατ', 'γκοφρετ', 'μπισκοτ',
+  'κρουασαν', 'πιτσα', 'snack', 'σνακ', 'κρακερ', 'τσιπς', 'πατατακ', 'παγωτ'];
+export function isStaple(name: string | null | undefined): boolean {
+  const n = normalize(name);
+  if (NOT_STAPLE.some((t) => n.includes(t))) return false;
+  // «… με τυρί», «… με γάλα»: an ingredient, judged on the words before it.
+  const head = n.split(/\s+με\s+/)[0];
+  return kviBoost(head) >= 6;
+}
+
 function brandBoost(name: string): number {
   return BRAND_TERMS.some((t) => name.includes(t)) ? BRAND_WEIGHT : 0;
 }
