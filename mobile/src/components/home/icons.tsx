@@ -174,3 +174,99 @@ export function ArrowRightIcon(p: IconProps) {
     </Line>
   );
 }
+
+// Price tag (first-run «what you get» lines).
+export function TagIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z" />
+      <Circle cx={7.5} cy={7.5} r={1.5} />
+    </Line>
+  );
+}
+
+// Two bars of different height: «where it is cheaper».
+export function CompareIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M4 20h16" />
+      <Rect x={6} y={10} width={4} height={10} rx={1} />
+      <Rect x={14} y={5} width={4} height={15} rx={1} />
+    </Line>
+  );
+}
+
+export function BellIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z" />
+      <Path d="M10 21h4" />
+    </Line>
+  );
+}
+
+// Shop front with an awning.
+export function StoreIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M4 9.5V20h16V9.5" />
+      <Path d="M3 9.5 4.5 4h15L21 9.5c0 1.4-1.1 2.5-2.5 2.5S16 10.9 16 9.5c0 1.4-1.1 2.5-2.5 2.5h-3C9.1 12 8 10.9 8 9.5 8 10.9 6.9 12 5.5 12S3 10.9 3 9.5Z" />
+      <Path d="M10 20v-4h4v4" />
+    </Line>
+  );
+}
+
+// Shield: privacy and anonymous statistics.
+export function ShieldIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" />
+    </Line>
+  );
+}
+
+// Clock with a back arrow: viewing history.
+export function HistoryIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" />
+      <Path d="M3 3.5V8h4.5" />
+      <Path d="M12 7.5V12l3 2" />
+    </Line>
+  );
+}
+
+export function ChevronRightIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={2.2}>
+      <Path d="m9 5 7 7-7 7" />
+    </Line>
+  );
+}
+
+export function CheckIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={3}>
+      <Path d="M5 12.5l4.5 4.5L19 7.5" />
+    </Line>
+  );
+}
+
+// Funnel: «only my stores».
+export function FilterIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M4 5h16l-6 7.5V19l-4-2v-4.5L4 5Z" />
+    </Line>
+  );
+}
+
+// Page with lines: terms of use.
+export function DocIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={1.8}>
+      <Path d="M7 3h7l4 4v14H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
+      <Path d="M14 3v4h4M9.5 12h5M9.5 16h5" />
+    </Line>
+  );
+}

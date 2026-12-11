@@ -1,196 +1,137 @@
 // Ρυθμίσεις — everything here lives on the device (no login): text size,
-// the shopper's stores and the usage-statistics choice.
-import { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+// theme, the shopper's stores and the usage-statistics choice. A grouped list
+// like iOS / Material settings (owner 12-11).
+import { useEffect, useMemo, useState } from 'react';
+import { AppState, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
 import * as WebBrowser from 'expo-web-browser';
 import { API_BASE } from '@/lib/api';
 import { setConsentChoice } from '@/lib/analytics';
 import { clearRecentlyViewed } from '@/lib/recently-viewed';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { showToast } from '@/components/ui/toast';
-import { ChainTile, TileGrid } from '@/components/chain-tile';
 import { useChainList } from '@/components/filters/use-chain-list';
-import { Fonts, Radius, Space, useType, type TypeScale, type Palette, useColors } from '@/constants/theme';
+import { BellIcon, CompareIcon, DocIcon, FilterIcon, HistoryIcon, ShieldIcon, StoreIcon } from '@/components/home/icons';
+import { RadioRow, SettingsRow, SettingsSection, SwitchRow } from '@/components/settings-rows';
+import { Space, useType, type TypeScale } from '@/constants/theme';
 
-// Two equal pill buttons, one selected. 52 high for thumbs and older eyes.
-function Choice({ options, value, onChange, T, column = false }: { column?: boolean; options: { id: string; label: string }[]; value: string | null; onChange: (id: string) => void; T: TypeScale }) {
-  const choiceStyles = useChoiceStyles();
-  const C = useColors();
-  return (
-    <View style={{ flexDirection: column ? 'column' : 'row', gap: Space[2] }}>
-      {options.map((o) => {
-        const on = value === o.id;
-        return (
-          <Pressable
-            key={o.id}
-            onPress={() => onChange(o.id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-            style={[choiceStyles.btn, on && choiceStyles.on]}>
-            <Text style={[T.text.button, { color: on ? '#fff' : C.ink }]}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+// «Όλα» / «Lidl, ΑΒ» / «Lidl, ΑΒ +3».
+function storesSummary(names: string[]): string {
+  if (names.length === 0) return 'Όλα';
+  if (names.length <= 2) return names.join(', ');
+  return `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
 }
-const makeChoiceStyles = (C: Palette) => StyleSheet.create({
-  btn: { flex: 1, minHeight: 52, paddingHorizontal: Space[3], borderRadius: Radius.pill, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
-  on: { backgroundColor: C.brand, borderColor: C.brand },
-});
 
 export default function SettingsScreen() {
   const T = useType();
-  const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
+  const router = useRouter();
   const { textSize, myChains, onlyMine, consent, appearance } = useSettings();
-  const { chains, failed, retry } = useChainList();
+  const { chains } = useChainList();
+  const [notifOn, setNotifOn] = useState<boolean | null>(null);
 
-  const toggleChain = (id: string) =>
-    updateSettings({ myChains: myChains.includes(id) ? myChains.filter((c) => c !== id) : [...myChains, id] });
+  // Permission is read on mount and when the shopper returns from the phone's
+  // settings; state is set in the async callback only.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const read = () =>
+      Notifications.getPermissionsAsync().then((p) => setNotifOn(p.granted), () => setNotifOn(false));
+    read();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') read();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const names = myChains.map((id) => chains.find((c) => c.id === id)?.name).filter((n): n is string => !!n);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.card}>
-        <Text style={styles.h2}>Μέγεθος γραμμάτων</Text>
-        <Choice
-          T={T}
-          column
-          value={textSize}
-          onChange={(id) => updateSettings({ textSize: id === 'large' ? 'large' : 'normal' })}
-          options={[
-            { id: 'normal', label: 'Κανονικά' },
-            { id: 'large', label: 'Μεγάλα γράμματα' },
-          ]}
+      {/* Choice rows carry no icons: one glyph repeated on every row reads as a
+          template (review 12-11). */}
+      <SettingsSection title="Μέγεθος γραμμάτων" icons={false}>
+        <RadioRow title="Κανονικά" selected={textSize === 'normal'} onPress={() => updateSettings({ textSize: 'normal' })} />
+        <RadioRow title="Μεγάλα γράμματα" selected={textSize === 'large'} onPress={() => updateSettings({ textSize: 'large' })} />
+      </SettingsSection>
+      <View style={styles.preview}>
+        <Text style={styles.previewLabel}>Έτσι θα βλέπεις τα προϊόντα:</Text>
+        <Text style={styles.previewText}>Γάλα πλήρες 1L · 1,29 €</Text>
+      </View>
+
+      <SettingsSection title="Εμφάνιση" icons={false} footer="Η σκοτεινή εμφάνιση κουράζει λιγότερο τα μάτια το βράδυ.">
+        <RadioRow title="Όπως το κινητό" selected={appearance === 'system'} onPress={() => updateSettings({ appearance: 'system' })} />
+        <RadioRow title="Φωτεινή" selected={appearance === 'light'} onPress={() => updateSettings({ appearance: 'light' })} />
+        <RadioRow title="Σκοτεινή" selected={appearance === 'dark'} onPress={() => updateSettings({ appearance: 'dark' })} />
+      </SettingsSection>
+
+      <SettingsSection
+        title="Καταστήματα"
+        footer={
+          (myChains.length > 0 && onlyMine
+            ? 'Στην αρχική υπάρχει και μία σειρά «Αξίζει και αλλού», με τις πολύ μεγάλες προσφορές των άλλων. '
+            : '') + 'Στη σελίδα ενός προϊόντος βλέπεις πάντα τις τιμές όλων των καταστημάτων.'
+        }>
+        <SettingsRow icon={StoreIcon} title="Τα καταστήματά μου" value={storesSummary(names)} chevron onPress={() => router.push('/my-stores')} />
+        {myChains.length > 0 ? <SwitchRow icon={FilterIcon} title="Μόνο τα καταστήματά μου" value={onlyMine} onValueChange={(v) => updateSettings({ onlyMine: v })} /> : null}
+      </SettingsSection>
+
+      {/* Watches only reach the phone if the system lets them: show the state
+          and send the shopper to the phone's settings to change it. */}
+      {Platform.OS !== 'web' ? (
+        <SettingsSection footer="Για να μαθαίνεις όταν μπαίνει σε προσφορά κάτι που παρακολουθείς.">
+          <SettingsRow
+            icon={BellIcon}
+            title="Ειδοποιήσεις"
+            value={notifOn === null ? undefined : notifOn ? 'Ενεργές' : 'Κλειστές'}
+            chevron
+            onPress={() => void Linking.openSettings()}
+          />
+        </SettingsSection>
+      ) : null}
+
+      <SettingsSection title="Απόρρητο" footer="Μετράμε ανώνυμα ποιες προσφορές πατιούνται, για να βελτιώνουμε τη σειρά τους. Χωρίς όνομα, email ή τοποθεσία.">
+        <SwitchRow
+          icon={CompareIcon}
+          title="Ανώνυμα στατιστικά"
+          value={consent === 'accepted'}
+          onValueChange={(v) => setConsentChoice(v ? 'accepted' : 'rejected', 'settings')}
         />
-        <View style={styles.preview}>
-          <Text style={styles.previewText}>Γάλα πλήρες 1L</Text>
-        </View>
-      </View>
+      </SettingsSection>
 
-      <View style={styles.card}>
-        <Text style={styles.h2}>Εμφάνιση</Text>
-        <Text style={styles.text}>Η σκοτεινή εμφάνιση κουράζει λιγότερο τα μάτια το βράδυ.</Text>
-        <Choice
-          T={T}
-          column
-          value={appearance}
-          onChange={(id) => updateSettings({ appearance: id === 'light' || id === 'dark' ? id : 'system' })}
-          options={[
-            { id: 'system', label: 'Όπως το κινητό' },
-            { id: 'light', label: 'Φωτεινή' },
-            { id: 'dark', label: 'Σκοτεινή' },
-          ]}
-        />
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.h2}>Τα καταστήματά μου</Text>
-        <Text style={styles.text}>Διάλεξε πού ψωνίζεις.</Text>
-        {chains.length > 0 ? (
-          <TileGrid>
-            {chains.map((c) => (
-              <ChainTile key={c.id} chain={c} selected={myChains.includes(c.id)} onPress={() => toggleChain(c.id)} />
-            ))}
-          </TileGrid>
-        ) : failed ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.text}>Δεν φορτώθηκαν τα καταστήματα.</Text>
-            {retry ? (
-              <Pressable onPress={retry} accessibilityRole="button" style={styles.retry}>
-                <Text style={[T.text.button, { color: '#fff' }]}>Δοκίμασε ξανά</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : (
-          <Text style={styles.muted}>Φόρτωση καταστημάτων…</Text>
-        )}
-        {myChains.length > 0 ? (
-          <View style={{ marginTop: Space[4] }}>
-            <Text style={styles.text}>Τι να βλέπω στην αρχική, στην αναζήτηση και στις προσφορές;</Text>
-            <Choice
-              T={T}
-              column
-              value={onlyMine ? 'only' : 'all'}
-              onChange={(id) => updateSettings({ onlyMine: id === 'only' })}
-              options={[
-                { id: 'only', label: 'Μόνο τα καταστήματά μου' },
-                { id: 'all', label: 'Όλα τα καταστήματα' },
-              ]}
-            />
-            <Text style={styles.muted}>
-              {onlyMine ? 'Στην αρχική υπάρχει και μία σειρά «Αξίζει και αλλού», με τις πολύ μεγάλες προσφορές των άλλων. ' : ''}
-              Στη σελίδα ενός προϊόντος βλέπεις πάντα τις τιμές όλων των καταστημάτων, για σύγκριση.
-            </Text>
-          </View>
-        ) : null}
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.h2}>Στατιστικά χρήσης</Text>
-        <Text style={styles.text}>
-          Μετράμε ανώνυμα ποιες προσφορές πατιούνται, για να βελτιώνουμε την εφαρμογή. Δεν ζητάμε όνομα, email ή τοποθεσία.
-        </Text>
-        <Choice
-          T={T}
-          value={consent === 'accepted' ? 'accepted' : consent === 'rejected' ? 'rejected' : null}
-          onChange={(id) => setConsentChoice(id === 'accepted' ? 'accepted' : 'rejected', 'settings')}
-          options={[
-            { id: 'accepted', label: 'Αποδοχή' },
-            { id: 'rejected', label: 'Απόρριψη' },
-          ]}
-        />
-        <Text style={styles.muted}>
-          {consent === 'accepted' ? 'Τώρα: αποδεκτά' : consent === 'rejected' ? 'Τώρα: απορρίφθηκαν' : 'Δεν έχεις επιλέξει ακόμη — δεν στέλνουμε τίποτα.'}
-        </Text>
-        <Pressable
-          onPress={() => WebBrowser.openBrowserAsync(`${API_BASE}/aporrito`)}
-          accessibilityRole="link"
-          accessibilityLabel="Πολιτική απορρήτου"
-          style={styles.link}>
-          <Text style={styles.linkText}>Πολιτική απορρήτου</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.h2}>Ιστορικό</Text>
-        <Pressable
+      <SettingsSection>
+        <SettingsRow icon={ShieldIcon} title="Πολιτική απορρήτου" chevron role="link" onPress={() => WebBrowser.openBrowserAsync(`${API_BASE}/aporrito`)} />
+        <SettingsRow icon={DocIcon} title="Όροι χρήσης" chevron role="link" onPress={() => WebBrowser.openBrowserAsync(`${API_BASE}/oroi-chrisis`)} />
+        <SettingsRow
+          icon={HistoryIcon}
+          title="Καθαρισμός ιστορικού προβολών"
+          tone="brand"
           onPress={() => {
             void clearRecentlyViewed();
             showToast({ message: 'Το ιστορικό προβολών καθαρίστηκε' });
           }}
-          accessibilityRole="button"
-          style={styles.clear}>
-          <Text style={[T.text.button, { color: C.ink }]}>Καθαρισμός ιστορικού προβολών</Text>
-        </Pressable>
-      </View>
+        />
+      </SettingsSection>
 
-      <Text style={styles.version}>Έκδοση εφαρμογής {Constants.expoConfig?.version ?? ''}</Text>
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>Προσφορές Παντού</Text>
+        <Text style={styles.footerText}>Έκδοση {Constants.expoConfig?.version ?? ''}</Text>
+      </View>
     </ScrollView>
   );
 }
 
-const makeStyles = (T: TypeScale, C: Palette = T.c) =>
-  StyleSheet.create({
+const makeStyles = (T: TypeScale) => {
+  const C = T.c;
+  return StyleSheet.create({
     screen: { flex: 1, backgroundColor: C.bg },
-    content: { padding: Space[4], gap: Space[4], paddingBottom: Space[7] },
-    card: { backgroundColor: C.surface, borderRadius: Radius.lg, borderWidth: 1, borderColor: C.line, padding: Space[4], gap: Space[3] },
-    h2: { ...T.text.h2, color: C.ink },
-    text: { ...T.text.body, color: C.ink2 },
-    muted: { ...T.text.caption, color: C.ink3Text },
-    preview: { backgroundColor: C.bgSoft, borderRadius: Radius.md, padding: Space[3] },
+    content: { padding: Space[4], gap: Space[5], paddingBottom: Space[7] },
+    // Sits right under the text-size group: pulled up against the section gap.
+    preview: { marginTop: -Space[3], paddingHorizontal: Space[2], gap: Space[1] },
+    previewLabel: { ...T.text.caption, color: C.ink3Text },
     previewText: { ...T.text.title, color: C.ink },
-    errorBox: { gap: Space[3], alignItems: 'flex-start' },
-    retry: { minHeight: 52, paddingHorizontal: Space[6], borderRadius: Radius.pill, backgroundColor: C.brand, justifyContent: 'center' },
-    clear: { minHeight: 52, paddingHorizontal: Space[3], borderRadius: Radius.pill, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
-    link: { minHeight: 48, justifyContent: 'center' },
-    linkText: { ...T.text.bodyStrong, color: C.brandText, textDecorationLine: 'underline' },
-    version: { ...T.text.caption, color: C.ink3Text, textAlign: 'center', fontFamily: Fonts.sans500 },
+    footer: { alignItems: 'center', gap: Space[1] },
+    footerText: { ...T.text.caption, color: C.ink3Text },
   });
-
-// Rebuilt when the palette changes (light/dark).
-function useChoiceStyles() {
-  const C = useColors();
-  return useMemo(() => makeChoiceStyles(C), [C]);
-}
+};

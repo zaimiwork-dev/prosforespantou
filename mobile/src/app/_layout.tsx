@@ -62,6 +62,7 @@ export default function RootLayout() {
           <Stack.Screen name="products" options={{ title: 'Όλα τα προϊόντα' }} />
           <Stack.Screen name="browse" options={{ title: 'Όλα τα προϊόντα' }} />
           <Stack.Screen name="settings" options={{ title: 'Ρυθμίσεις' }} />
+          <Stack.Screen name="my-stores" options={{ title: 'Τα καταστήματά μου' }} />
         </Stack.Protected>
       </Stack>
       {/* Tapping a «Ειδοποίησέ με» notification opens its offer. */}

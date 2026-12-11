@@ -8,6 +8,7 @@ import { Image } from 'expo-image';
 import Svg, { Path } from 'react-native-svg';
 import type { Chain } from '@/lib/api';
 import { FitText } from '@/components/fit-text';
+import { StoreIcon } from '@/components/home/icons';
 import { Fonts, Radius, Space, useType, useColors, type Palette, readableOn } from '@/constants/theme';
 
 export function ChainTile({
@@ -65,6 +66,38 @@ export function ChainTile({
   );
 }
 
+// «Όλα τα καταστήματα»: one tap for «I shop anywhere» (owner 12-11). Picked
+// when no single store is: an empty myChains already means every store, so a
+// chain added later is included too. Sits above the grid, full width.
+export function AllChainsTile({ selected, onPress, hint = 'Ψωνίζω παντού' }: { selected: boolean; onPress: () => void; hint?: string }) {
+  const styles = useStyles();
+  const T = useType();
+  const C = T.c;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={`Όλα τα καταστήματα. ${hint}`}
+      accessibilityState={{ selected }}
+      style={({ pressed }) => [styles.allRow, selected && styles.tileOn, pressed && { opacity: 0.85 }]}>
+      <View style={styles.allIcon}>
+        <StoreIcon size={26} color={C.brandText} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[T.text.bodyStrong, { color: C.ink }]}>Όλα τα καταστήματα</Text>
+        <Text style={[T.text.caption, { color: C.ink3Text }]}>{hint}</Text>
+      </View>
+      <View style={[styles.radio, selected && styles.radioOn]}>
+        {selected ? (
+          <Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
+            <Path d="M5 12.5l4.5 4.5L19 7.5" />
+          </Svg>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
 const makeStyles = (C: Palette) => StyleSheet.create({
   tile: {
     flex: 1,
@@ -85,6 +118,21 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   logoBox: { height: 52, width: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: C.imageBg, borderRadius: Radius.sm },
   logo: { height: 44, width: '80%' },
   name: { color: C.ink, textAlign: 'center' },
+  allRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Space[3],
+    minHeight: 72,
+    paddingHorizontal: Space[3],
+    paddingVertical: Space[2],
+    borderRadius: Radius.md,
+    borderWidth: 1.5,
+    borderColor: C.line,
+    backgroundColor: C.surface,
+  },
+  allIcon: { width: 48, height: 48, borderRadius: Radius.sm, backgroundColor: C.bgSoft, alignItems: 'center', justifyContent: 'center' },
+  radio: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: C.line2, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { backgroundColor: C.brand, borderColor: C.brand },
   check: {
     position: 'absolute',
     top: Space[2],
