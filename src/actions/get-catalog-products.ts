@@ -30,6 +30,13 @@ const InputSchema = z.object({
   // The app's «Μόνο τα καταστήματά μου» (round 2, 2026-12-03): only products
   // these stores sell, with their offers / regular prices / items.
   chains: z.array(z.string().regex(/^[a-z]{2,20}$/)).max(10).optional(),
+  // «Όλα τα προϊόντα» (lib/browse-tree, 2026-12-11): one group / subgroup /
+  // third level of the tree, without a search.
+  browse: z.object({
+    cat: z.string().regex(/^[a-z]{2,20}$/),
+    sub: z.string().regex(/^[a-z]{2,20}$/).optional(),
+    leaf: z.string().regex(/^[a-z]{2,20}$/).optional(),
+  }).optional(),
 });
 
 export type CatalogProduct = {
@@ -204,7 +211,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
   return await Sentry.withServerActionInstrumentation('getCatalogProducts', { recordResponse: true }, async () => {
     const parsed = InputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) return { products: [], total: 0 };
-    const { search, limit, offset, mode, scope, category, supermarket, chains } = parsed.data;
+    const { search, limit, offset, mode, scope, category, supermarket, chains, browse } = parsed.data;
     const now = new Date();
 
     const q = search.trim();
@@ -374,6 +381,50 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
 
         const page = scored.slice(offset, offset + limit).map((x) => x.p);
         return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(page), chains), chains), chains), total: scored.length };
+      }
+
+      if (browse) {
+        // Offers first (hottest first), then the rest with a photo A→Z, then
+        // without one. Products are placed only while a store sells them
+        // (scripts/backfill-browse), so every row has a price to show.
+        const placed: any = { mergedIntoId: null, browseCat: browse.cat };
+        if (browse.sub) placed.browseSub = browse.sub;
+        if (browse.leaf) placed.browseLeaf = browse.leaf;
+        if (chains?.length) placed.chainMappings = { some: { supermarket: { in: chains } } };
+        const offerRows = await prisma.discount.findMany({
+          where: { ...currentOfferWhere, product: placed },
+          orderBy: [{ hotScore: 'desc' }, { discountedPrice: 'asc' }],
+          select: { productId: true },
+        });
+        const offerIds = [...new Set(offerRows.map((r) => r.productId).filter((x): x is string => !!x))];
+        const rest: any = { ...placed, discounts: { none: currentOfferWhere } };
+        const withPhoto = { ...rest, imageUrl: { not: null } };
+        const noPhoto = { ...rest, imageUrl: null };
+        const [photoTotal, plainTotal] = await Promise.all([
+          prisma.product.count({ where: withPhoto }),
+          prisma.product.count({ where: noPhoto }),
+        ]);
+        const total = offerIds.length + photoTotal + plainTotal;
+        const rows: any[] = [];
+        let skip = offset;
+        let take = limit;
+        const pageIds = offerIds.slice(skip, skip + take);
+        if (pageIds.length > 0) {
+          const got = await prisma.product.findMany({ where: { id: { in: pageIds } }, select });
+          const byId = new Map(got.map((p: any) => [p.id, p]));
+          for (const id of pageIds) { const p = byId.get(id); if (p) rows.push(p); }
+          take -= pageIds.length;
+        }
+        skip = Math.max(0, skip - offerIds.length);
+        for (const [where, count] of [[withPhoto, photoTotal], [noPhoto, plainTotal]] as const) {
+          if (take <= 0) break;
+          if (skip >= count) { skip -= count; continue; }
+          const got = await prisma.product.findMany({ where, select, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip, take });
+          rows.push(...got);
+          take -= got.length;
+          skip = 0;
+        }
+        return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), chains), total };
       }
 
       const baseWhere = compactWhere(baseParts);

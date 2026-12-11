@@ -38,6 +38,12 @@ model Product {
   // kept (soft, reversible) but hidden from the catalog. Created by
   // scripts/ensure-product-merged-into.mjs, not db push.
   mergedIntoId String?   @db.Uuid @map("merged_into")
+  // Place in the «Όλα τα προϊόντα» tree (lib/browse-tree.ts, 2026-12-11):
+  // group / subgroup / optional third level ids. NULL = not placed (hidden
+  // from browsing, still searchable). Added by scripts/ensure-product-browse.mjs.
+  browseCat   String?    @map("browse_cat")
+  browseSub   String?    @map("browse_sub")
+  browseLeaf  String?    @map("browse_leaf")
   createdAt   DateTime   @default(now()) @map("created_at")
   updatedAt   DateTime   @updatedAt @map("updated_at")
   storeId     String     @db.Uuid @map("store_id")
@@ -53,6 +59,7 @@ model Product {
   @@index([supermarket])
   @@index([updatedAt])
   @@index([brand])
+  @@index([browseCat, browseSub])
   @@map("products")
 }
 

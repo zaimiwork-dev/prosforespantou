@@ -20,10 +20,12 @@ import { Radius, Space, useType, useColors, type Palette } from '@/constants/the
 import { CategoryChips, FeedRail, RecentRail } from '@/components/home/feed';
 import { ArrowRightIcon } from '@/components/home/icons';
 import { ChainStrip, HomeError, HomeHeader, HomeHero, PromoBanner, SearchPill, railCardWidth } from '@/components/home/sections';
+import { BrowseEntry } from '@/components/browse-entry';
 
 type Row =
   | { key: string; type: 'search' }
   | { key: string; type: 'chips' }
+  | { key: string; type: 'browse' }
   | { key: string; type: 'chains' }
   | { key: string; type: 'recent' }
   | { key: string; type: 'section'; section: FeedSection }
@@ -61,6 +63,8 @@ export default function HomeScreen() {
     if (meta) {
       out.push({ key: 'chips', type: 'chips' }, { key: 'chains', type: 'chains' });
     }
+    // The whole catalogue by category (owner 2026-12-11), right under the stores.
+    out.push({ key: 'browse', type: 'browse' });
     if (!data) {
       out.push({ key: 'recent', type: 'recent' }, { key: 'skeleton', type: 'skeleton' });
       return out;
@@ -105,6 +109,12 @@ export default function HomeScreen() {
               <ChainStrip chains={only ? meta.chains.filter((c) => myChains.includes(c.id)) : meta.chains} />
             </View>
           ) : null;
+        case 'browse':
+          return (
+            <View style={{ marginTop: Space[4], paddingHorizontal: Space[4] }}>
+              <BrowseEntry />
+            </View>
+          );
         case 'recent':
           return <RecentRail />;
         case 'section':

@@ -118,6 +118,12 @@ export type SearchResponse = { query: string; deals: DealCard[]; strong?: number
 // GET /api/v1/products — the whole catalogue, on offer or not (added 2026-12-02).
 export type ProductsResponse = { query: string; products: ProductRow[]; total: number; nextOffset: number | null };
 
+// GET /api/v1/browse — the «Όλα τα προϊόντα» tree (added 2026-12-11): groups →
+// subgroups → (some) a third level, with products and today's offers in each.
+export type BrowseNode = { id: string; label: string; products: number; offers: number; subs?: BrowseNode[] };
+export type BrowseResponse = { groups: BrowseNode[] };
+export type BrowseBranch = { cat: string; sub?: string; leaf?: string };
+
 // GET /api/v1/items/:chain/:code — one store item, on offer or not: every
 // price we can prove today (cheapest first; 'offer' rows carry the offer id)
 // and its price history at its own store.
@@ -211,6 +217,11 @@ export const api = {
   // chains: «Μόνο τα καταστήματά μου» — only products those stores sell.
   products: (text: string, offset = 0, signal?: AbortSignal, chains?: string[]) =>
     get<ProductsResponse>(`/products${query({ q: text, offset: offset || undefined, chains: chains && chains.length > 0 ? chains.join(',') : undefined })}`, signal),
+  browse: (chains?: string[], signal?: AbortSignal) =>
+    get<BrowseResponse>(`/browse${query({ chains: chains && chains.length > 0 ? chains.join(',') : undefined })}`, signal),
+  // One branch of the tree: offers first, then the rest A→Z.
+  productsIn: (b: BrowseBranch, offset = 0, signal?: AbortSignal, chains?: string[]) =>
+    get<ProductsResponse>(`/products${query({ cat: b.cat, sub: b.sub, leaf: b.leaf, offset: offset || undefined, chains: chains && chains.length > 0 ? chains.join(',') : undefined })}`, signal),
   // «Λάθος τιμή ή στοιχείο; Πες μας» (POST /api/v1/reports, added 2026-12-02).
   report: (body: { offerId?: string; chain?: string; code?: string; reason: 'price' | 'ended' | 'details' | 'other'; note?: string; name?: string; price?: number }) =>
     send<{ ok: true }>('POST', '/reports', body),

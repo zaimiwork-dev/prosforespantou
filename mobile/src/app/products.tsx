@@ -3,6 +3,8 @@
 // they want even if they are not on a sale, and they can get notifications …
 // and of course for price comparison»). Opened from the search screen with
 // ?q=. GET /api/v1/products, 24 a page; each row opens the store item.
+// Or one branch of «Όλα τα προϊόντα» (app/browse.tsx, 2026-12-11):
+// ?cat=drinks&sub=coffee&leaf=greek&title=Ελληνικός — offers first.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
@@ -14,7 +16,7 @@ import { Fonts, Space, useType, type Palette, type TypeScale } from '@/constants
 type Status = 'loading' | 'done' | 'error';
 
 export default function ProductsScreen() {
-  const { q = '' } = useLocalSearchParams<{ q?: string }>();
+  const { q = '', cat, sub, leaf, title } = useLocalSearchParams<{ q?: string; cat?: string; sub?: string; leaf?: string; title?: string }>();
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -26,12 +28,15 @@ export default function ProductsScreen() {
   const busy = useRef(false);
 
   const load = useCallback(async (offset: number) => {
-    if (busy.current || q.trim().length < 2) return;
+    if (busy.current || (!cat && q.trim().length < 2)) return;
     busy.current = true;
     if (offset === 0) setStatus('loading');
     try {
       const st = getSettings();
-      const res = await api.products(q.trim(), offset, undefined, st.onlyMine && st.myChains.length > 0 ? st.myChains : undefined);
+      const mine = st.onlyMine && st.myChains.length > 0 ? st.myChains : undefined;
+      const res = cat
+        ? await api.productsIn({ cat, sub: sub || undefined, leaf: leaf || undefined }, offset, undefined, mine)
+        : await api.products(q.trim(), offset, undefined, mine);
       setRows((prev) => {
         const merged = offset === 0 ? res.products : [...prev, ...res.products];
         const seen = new Set<string>();
@@ -46,7 +51,7 @@ export default function ProductsScreen() {
     } finally {
       busy.current = false;
     }
-  }, [q]);
+  }, [q, cat, sub, leaf]);
 
   useEffect(() => {
     setRows([]);
@@ -58,18 +63,18 @@ export default function ProductsScreen() {
     <View style={styles.head}>
       {status === 'done' && rows.length > 0 ? (
         <Text style={styles.count} accessibilityLiveRegion="polite">
-          {total.toLocaleString('el-GR')} {total === 1 ? 'προϊόν' : 'προϊόντα'} για «{q}»
+          {total.toLocaleString('el-GR')} {total === 1 ? 'προϊόν' : 'προϊόντα'}{cat ? '' : ` για «${q}»`}
         </Text>
       ) : null}
       <Text style={styles.lead}>
-        Και όσα δεν είναι σε προσφορά. Πάτησε ένα για τις τιμές σε κάθε κατάστημα. Με την καρδιά σε ειδοποιούμε όταν μπει σε προσφορά.
+        {cat ? 'Πρώτα όσα είναι σε προσφορά.' : 'Και όσα δεν είναι σε προσφορά.'} Πάτησε ένα για τις τιμές σε κάθε κατάστημα. Με την καρδιά σε ειδοποιούμε όταν μπει σε προσφορά.
       </Text>
     </View>
   );
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ title: 'Όλα τα προϊόντα', headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink } }} />
+      <Stack.Screen options={{ title: title || 'Όλα τα προϊόντα', headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink } }} />
       <FlatList
         data={status === 'done' ? rows : []}
         keyExtractor={(r) => r.productId}
@@ -96,7 +101,9 @@ export default function ProductsScreen() {
             </View>
           ) : (
             <View style={styles.state}>
-              <Text style={styles.stateText}>Δεν βρήκαμε προϊόν για «{q}». Δοκίμασε μια πιο γενική λέξη.</Text>
+              <Text style={styles.stateText}>
+                {cat ? 'Δεν υπάρχουν προϊόντα εδώ σήμερα στα καταστήματα που διάλεξες.' : `Δεν βρήκαμε προϊόν για «${q}». Δοκίμασε μια πιο γενική λέξη.`}
+              </Text>
             </View>
           )
         }

@@ -2,6 +2,7 @@
 // (DealsClient) over GET /api/v1/deals. One filter row («Φίλτρα» + sort) opens
 // a bottom sheet; pages of 24 load as the list nears its end. Several chains
 // are ONE request (chain=ab,lidl), so ranking and paging stay correct.
+import { BrowseEntry } from '@/components/browse-entry';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -256,6 +257,10 @@ export default function DealsScreen() {
             ) : null}
           </View>
         ) : null}
+      </View>
+      {/* The whole catalogue by category, on offer or not (owner 2026-12-11). */}
+      <View style={{ marginBottom: Space[3] }}>
+        <BrowseEntry />
       </View>
       <View style={styles.pillRow}>
         <Pressable
