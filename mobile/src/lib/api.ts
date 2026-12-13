@@ -37,6 +37,8 @@ export type MetaResponse = {
   // byChain: offers per store (older servers leave it out).
   categories: { id: string; label: string; full: string; offers: number; byChain?: Record<string, number> }[];
   total: number;
+  // Server switch for anonymous statistics (older servers leave it out = off).
+  analytics?: { anonymous: boolean };
 };
 
 export class ApiError extends Error {

@@ -5,13 +5,12 @@
 // website's /item page (lib/item-view): every price we can prove today,
 // cheapest first, «Ειδοποίησέ με», and the price history at its own store.
 // Opened from «Όλα τα προϊόντα», a watch in Λίστα › Ειδοποιήσεις, or a push.
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { atChain } from '@shared/list-basket';
 import { api, ApiError, type ItemResponse, type PricePoint } from '@/lib/api';
-import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
@@ -46,12 +45,6 @@ export default function ItemScreen() {
     title: 'Προϊόν',
     headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink },
   };
-
-  useFocusEffect(
-    useCallback(() => {
-      track('page_view', { page: 'item', supermarket: chain });
-    }, [chain]),
-  );
 
   if (!data && !error) {
     return (

@@ -2,9 +2,9 @@
 // exist, their titles and order; this screen draws them in the order received.
 // One vertical, virtualised list whose rows are rails, so rails far below the
 // fold are not mounted until the shopper scrolls near them.
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, View, FlatList, useWindowDimensions } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, type FeedSection } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
@@ -12,7 +12,8 @@ import { useMeta } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
 import { useInterests } from '@/lib/interest';
 import { useShoppingList } from '@/lib/shopping-list';
-import { track } from '@/lib/analytics';
+import { shouldShowAskCard } from '@/lib/ask-card';
+import { AskCard } from '@/components/ask-card';
 import { formatCount } from '@/components/home/count';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { RailSkeleton } from '@/components/ui/skeleton';
@@ -29,6 +30,7 @@ type Row =
   | { key: string; type: 'chains' }
   | { key: string; type: 'recent' }
   | { key: string; type: 'section'; section: FeedSection }
+  | { key: string; type: 'ask' }
   | { key: string; type: 'banner' }
   | { key: string; type: 'footer' }
   | { key: string; type: 'skeleton' };
@@ -39,11 +41,13 @@ const RECENT_AFTER = 2;
 export default function HomeScreen() {
   const styles = useStyles();
   const C = useColors();
-  useFocusEffect(useCallback(() => track('page_view', { page: 'home' }), []));
   const { width } = useWindowDimensions();
   const { meta, error: metaError, retry: retryMeta } = useMeta();
   const { items } = useShoppingList();
-  const { myChains, onlyMine } = useSettings();
+  const { myChains, onlyMine, consent, firstSeenAt, askedAt, declinedAt } = useSettings();
+  // «Help us» card: fixed at mount so the rows do not reshuffle mid-scroll.
+  const [now] = useState(Date.now);
+  const showAsk = shouldShowAskCard({ consent, firstSeenAt, askedAt, declinedAt }, now);
   const { categories: cats } = useInterests(3);
   // «Μόνο τα καταστήματά μου»: every rail keeps only their stores (server).
   const only = onlyMine && myChains.length > 0;
@@ -72,6 +76,8 @@ export default function HomeScreen() {
     const sections = data.sections.filter((x) => x.deals.length > 0);
     sections.forEach((section, i) => {
       out.push({ key: 'section:' + section.id, type: 'section', section });
+      // One-time ask, after the first rail.
+      if (i === 0 && showAsk) out.push({ key: 'ask', type: 'ask' });
       // One small «Είδες πρόσφατα» row after the two headline rails (owner
       // 2026-12-10: the hottest products first, recently seen kept small).
       if (i === RECENT_AFTER - 1) out.push({ key: 'recent', type: 'recent' });
@@ -81,7 +87,7 @@ export default function HomeScreen() {
     if (sections.length < BANNER_AFTER) out.push({ key: 'banner', type: 'banner' });
     out.push({ key: 'footer', type: 'footer' });
     return out;
-  }, [data, meta]);
+  }, [data, meta, showAsk]);
 
   const cardWidth = railCardWidth(width);
   // Lines in the list, as the Λίστα tab badge counts them (a tester saw 4 here
@@ -119,6 +125,12 @@ export default function HomeScreen() {
           return <RecentRail />;
         case 'section':
           return <FeedRail section={item.section} width={cardWidth} />;
+        case 'ask':
+          return (
+            <View style={{ marginTop: Space[6], paddingHorizontal: Space[4] }}>
+              <AskCard />
+            </View>
+          );
         case 'banner':
           return (
             <View style={{ marginTop: Space[6], paddingHorizontal: Space[4] }}>

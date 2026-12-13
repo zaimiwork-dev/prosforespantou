@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { setConsentChoice } from '@/lib/analytics';
+import { STATS_BENEFIT, STATS_TITLE } from '@/lib/ask-card';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { AllChainsTile, ChainTile, TileGrid } from '@/components/chain-tile';
 import { useChainList } from '@/components/filters/use-chain-list';
@@ -145,10 +146,10 @@ export default function Onboarding() {
               onPress={() => setStats(!stats)}
               accessibilityRole="switch"
               accessibilityState={{ checked: stats }}
-              accessibilityLabel="Ανώνυμα στατιστικά. Μετράμε ανώνυμα ποιες προσφορές πατιούνται, χωρίς όνομα, email ή τοποθεσία.">
+              accessibilityLabel={`${STATS_TITLE}. ${STATS_BENEFIT}`}>
               <View style={{ flex: 1, gap: Space[1] }}>
-                <Text style={styles.optionText}>Βοήθησέ μας να βελτιωθούμε</Text>
-                <Text style={styles.small}>Μετράμε ανώνυμα ποιες προσφορές πατιούνται. Χωρίς όνομα, email ή τοποθεσία. Το αλλάζεις στις Ρυθμίσεις.</Text>
+                <Text style={styles.optionText}>{STATS_TITLE}</Text>
+                <Text style={styles.small}>{STATS_BENEFIT} Το αλλάζεις όποτε θέλεις στις Ρυθμίσεις.</Text>
               </View>
               <Switch
                 value={stats}

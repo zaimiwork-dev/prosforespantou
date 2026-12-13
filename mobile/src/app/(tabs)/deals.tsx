@@ -14,7 +14,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { api, type DealCard, type DealSort } from '@/lib/api';
@@ -226,7 +226,6 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
       });
   };
 
-  useFocusEffect(useCallback(() => track('page_view', { page: 'deals' }), []));
 
   const arranged = useMemo(() => arrangeDeals(raw, sort), [raw, sort]);
   const cardWidth = (width - Space[4] * 2 - Space[3]) / 2;

@@ -2,10 +2,10 @@
 // PriceHistory) from GET /api/v1/offers/:id, laid out per DESIGN.md «Product
 // page». The server answers for ended offers too (shared links, saved lists)
 // with active:false, so an old price is never shown as if it were current.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import Svg, { Path } from 'react-native-svg';
 import { expiryInfo, formatFullDate } from '@shared/expiry-label';
@@ -139,14 +139,6 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
     ? `−${offer.percent}%`
     : !offer.originalPrice ? (offer.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
   const updated = formatFullDate(offer.updatedAt);
-
-  // Once per visit to the page (not per re-render): focus fires again when the
-  // shopper comes back from the comparison row or the browser.
-  useFocusEffect(
-    useCallback(() => {
-      track('page_view', { page: 'offer', discountId: offer.id, supermarket: offer.chain ?? undefined });
-    }, [offer.id, offer.chain]),
-  );
 
   // Once per loaded offer (not per focus): on-device signals only; the consent
   // gate is inside the libs.

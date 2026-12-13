@@ -2,12 +2,12 @@
 // screen for a full second. Cards are queued and sent in batches so scrolling
 // costs one small request per few seconds, not one per card.
 //
-// Same consent gate as analytics.ts: nothing is queued or sent unless the
-// shopper accepted. The endpoint may not exist yet (404) — failures are silent.
+// Same gate as analytics.ts: identified after consent, anonymous (no id) while
+// the server's switch allows it, otherwise nothing is queued or sent. Failures
+// are silent.
 import { useState } from 'react';
 import { API_BASE, type DealCard } from './api';
-import { sessionId } from './analytics';
-import { getSettings } from './settings';
+import { currentMode, sessionId } from './analytics';
 
 // FlatList's ViewToken, reduced to what we read (react-native does not export it).
 type Viewable = { item?: DealCard; index?: number | null; isViewable: boolean };
@@ -51,8 +51,9 @@ async function post(items: ImpressionItem[]) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 4000);
   try {
-    const id = await sessionId();
-    if (getSettings().consent !== 'accepted') return;
+    const mode = currentMode();
+    const id = mode === 'identified' ? await sessionId() : null;
+    if (mode === 'off' || currentMode() !== mode) return;
     await fetch(`${API_BASE}/api/v1/impressions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -66,7 +67,7 @@ async function post(items: ImpressionItem[]) {
   }
 }
 
-const queue = createImpressionQueue((items) => void post(items), () => getSettings().consent === 'accepted');
+const queue = createImpressionQueue((items) => void post(items), () => currentMode() !== 'off');
 
 // FlatList throws if these change between renders, so they are created once.
 // minimumViewTime does the one-second dwell for us.

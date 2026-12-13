@@ -2,14 +2,13 @@
 // The list is grouped by chain with a subtotal each (as on the website);
 // an offer that has ended stays visible, greyed and marked «Έληξε», because a
 // list silently losing items is worse than one that says so.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { track } from '@/lib/analytics';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
 import { removeFavourite, useFavourites } from '@/lib/favourites';
@@ -50,7 +49,6 @@ export default function ListScreen() {
   const { favourites } = useFavourites();
   const { watches } = useWatches();
   const favCount = watches.length + favourites.length;
-  useFocusEffect(useCallback(() => track('page_view', { page: 'list' }), []));
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>

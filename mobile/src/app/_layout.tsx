@@ -12,6 +12,7 @@ import { NotoSerifDisplay_400Regular, NotoSerifDisplay_400Regular_Italic } from 
 import { useType } from '@/constants/theme';
 import { ToastHost } from '@/components/ui/toast';
 import { NotificationRouter } from '@/components/notification-router';
+import { AnalyticsRoot } from '@/components/analytics-root';
 import { useSettings, useSettingsLoaded } from '@/lib/settings';
 
 SplashScreen.preventAutoHideAsync();
@@ -68,6 +69,8 @@ export default function RootLayout() {
       </Stack>
       {/* Tapping a «Ειδοποίησέ με» notification opens its offer. */}
       {onboarded ? <NotificationRouter /> : null}
+      {/* Screen views, the anonymous-statistics switch, the install profile. */}
+      <AnalyticsRoot />
       {/* Last child: draws above every screen and the tab bar. */}
       <ToastHost />
     </ThemeProvider>

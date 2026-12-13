@@ -3,9 +3,10 @@
 // Cached on the device (useApi), so it is there offline; cards render the chain
 // id until it arrives. A failed fetch with nothing cached is surfaced (error +
 // retry), so screens can stop showing «Φόρτωση…» forever.
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { api, type Chain, type MetaResponse } from './api';
 import { useApi } from './use-api';
+import { setAnonymousAllowed } from './analytics-mode';
 
 export type MetaState = {
   meta: MetaResponse | null;
@@ -22,6 +23,9 @@ const fetchMeta = (signal: AbortSignal) => api.meta(signal);
 
 export function useMeta(): MetaState {
   const { data, error, refresh } = useApi('meta', fetchMeta, { ttlMs: META_TTL_MS });
+  // The server's switch for anonymous statistics rides on /meta.
+  const anonymous = data?.analytics?.anonymous === true;
+  useEffect(() => setAnonymousAllowed(anonymous), [anonymous]);
   return { meta: data ?? null, error: error && !data, retry: refresh };
 }
 

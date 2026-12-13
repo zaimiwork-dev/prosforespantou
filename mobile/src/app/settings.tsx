@@ -9,6 +9,7 @@ import * as Notifications from 'expo-notifications';
 import * as WebBrowser from 'expo-web-browser';
 import { API_BASE } from '@/lib/api';
 import { setConsentChoice } from '@/lib/analytics';
+import { STATS_BENEFIT } from '@/lib/ask-card';
 import { clearRecentlyViewed } from '@/lib/recently-viewed';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { showToast } from '@/components/ui/toast';
@@ -91,10 +92,10 @@ export default function SettingsScreen() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title="Απόρρητο" footer="Μετράμε ανώνυμα ποιες προσφορές πατιούνται, για να βελτιώνουμε τη σειρά τους. Χωρίς όνομα, email ή τοποθεσία.">
+      <SettingsSection title="Απόρρητο" footer={STATS_BENEFIT}>
         <SwitchRow
           icon={CompareIcon}
-          title="Ανώνυμα στατιστικά"
+          title="Στατιστικά χρήσης"
           value={consent === 'accepted'}
           onValueChange={(v) => setConsentChoice(v ? 'accepted' : 'rejected', 'settings')}
         />

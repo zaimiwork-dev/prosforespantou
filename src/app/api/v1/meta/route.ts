@@ -31,6 +31,10 @@ export async function GET() {
         byChain: counts.byCategoryChain?.[c.id] ?? {},
       })),
       total: counts.total,
+      // Kill switch for the app's anonymous statistics (same Vercel variable as
+      // the website, lib/analytics-mode.js). The app sends id-less events
+      // without consent only while this is true; mobile/src/lib/analytics.ts.
+      analytics: { anonymous: process.env.NEXT_PUBLIC_ANON_ANALYTICS === '1' },
     });
   } catch (error) {
     Sentry.captureException(error);

@@ -84,12 +84,6 @@ export default function SearchScreen() {
   // The text the latest request was made for; a response for anything else is dropped.
   const current = useRef('');
 
-  useFocusEffect(
-    useCallback(() => {
-      track('page_view', { page: 'search' });
-    }, []),
-  );
-
   // The home screen opens this tab with ?focus=1: put the cursor in the field
   // (keyboard up). The param is cleared so coming back to the tab later by its
   // icon does not pop the keyboard again.

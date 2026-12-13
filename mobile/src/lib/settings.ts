@@ -24,6 +24,12 @@ export type Settings = {
   onboarded: boolean;
   consent: Consent;
   appearance: Appearance;
+  // When the app was first opened here (ms epoch); the «help us» card on
+  // Αρχική waits 3 days from it. Set once, see lib/ask-card.
+  firstSeenAt: number | null;
+  // When that card was answered / declined (ms epoch).
+  askedAt: number | null;
+  declinedAt: number | null;
 };
 
 // Chains absorbed by another: a shopper who picked the old one now shops at the
@@ -35,7 +41,7 @@ export function migrateChains(ids: string[]): string[] {
 }
 
 const KEY = 'settings.v1';
-const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: true, onlyMineSet: false, onboarded: false, consent: null, appearance: 'system' };
+const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: true, onlyMineSet: false, onboarded: false, consent: null, appearance: 'system', firstSeenAt: null, askedAt: null, declinedAt: null };
 
 let state: Settings = DEFAULTS;
 let loaded = false;
@@ -57,12 +63,21 @@ async function load() {
         onboarded: p.onboarded === true,
         consent: p.consent === 'accepted' || p.consent === 'rejected' ? p.consent : null,
         appearance: p.appearance === 'light' || p.appearance === 'dark' ? p.appearance : 'system',
+        firstSeenAt: typeof p.firstSeenAt === 'number' ? p.firstSeenAt : null,
+        askedAt: typeof p.askedAt === 'number' ? p.askedAt : null,
+        declinedAt: typeof p.declinedAt === 'number' ? p.declinedAt : null,
       };
     }
   } catch {
     /* keep defaults */
   }
   loaded = true;
+  // First time this install is seen (or the first launch since this field
+  // existed): remember it, so the ask card can count its 3 days.
+  if (state.firstSeenAt === null) {
+    state = { ...state, firstSeenAt: Date.now() };
+    AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
+  }
   emit();
 }
 load();
