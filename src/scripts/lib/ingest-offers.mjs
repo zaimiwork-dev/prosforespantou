@@ -12,6 +12,7 @@ import { computeHotScore } from '../../lib/hotness.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
 import { isUniversalGtin } from '../../lib/gtin.ts';
+import { sizeConflict, sizeLinkAction } from '../../lib/pack-info.ts';
 import { productIdByBarcode, productIdsByBarcode } from '../../lib/barcode-products.ts';
 import { snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, offerReappeared } from './snapshot-seen.mjs';
 import { revalidateSite } from './revalidate-site.mjs';
@@ -77,10 +78,57 @@ export async function withDbRetry(label, fn) {
   }
 }
 
+// ── Wrong-size link guard (audit 2026-12-13) ─────────────────────────────────
+// An offer must not be linked to a canonical Product of a DIFFERENT pack size
+// («Parodontax 500ml» → «… 560ml»): the product would carry the wrong price.
+// Name-derived links (chain SKU mapping that is not GTIN-proven, MatchCache) are
+// REFUSED on a size conflict; a GTIN-proven link is only logged (the GTIN wins,
+// the owner reviews). Product {name, unitInfo} are cached per process and
+// preloaded per run (preloadProductInfo) so this costs ~no extra queries.
+const productInfo = new Map();
+async function productInfoOf(prisma, productId) {
+  if (!productInfo.has(productId)) {
+    productInfo.set(productId, await prisma.product.findUnique({ where: { id: productId }, select: { name: true, unitInfo: true } }));
+  }
+  return productInfo.get(productId);
+}
+async function preloadProductInfo(prisma, chain, items) {
+  const codes = items.map((i) => (i.chainItemcode != null ? String(i.chainItemcode) : null)).filter(Boolean);
+  const names = [...new Set(items.map((i) => i.name))];
+  const ids = new Set();
+  for (let i = 0; i < codes.length; i += 500) {
+    const rows = await withDbRetry('size preload mappings', () => prisma.chainProductMapping.findMany({
+      where: { supermarket: chain, chainItemcode: { in: codes.slice(i, i + 500) } }, select: { productId: true } }));
+    for (const r of rows) ids.add(r.productId);
+  }
+  for (let i = 0; i < names.length; i += 500) {
+    const rows = await withDbRetry('size preload cache', () => prisma.matchCache.findMany({
+      where: { supermarket: chain, rawName: { in: names.slice(i, i + 500) } }, select: { productId: true } }));
+    for (const r of rows) ids.add(r.productId);
+  }
+  const need = [...ids].filter((id) => !productInfo.has(id));
+  for (let i = 0; i < need.length; i += 500) {
+    const rows = await withDbRetry('size preload products', () => prisma.product.findMany({
+      where: { id: { in: need.slice(i, i + 500) } }, select: { id: true, name: true, unitInfo: true } }));
+    for (const r of rows) productInfo.set(r.id, { name: r.name, unitInfo: r.unitInfo });
+  }
+}
+// 'allow' | 'log' | 'refuse' — see sizeLinkAction in lib/pack-info.
+async function sizeAction(prisma, item, productId, provenByBarcode) {
+  const p = await productInfoOf(prisma, productId);
+  if (!p) return 'allow';
+  const r = sizeConflict(item.name, p);
+  const action = sizeLinkAction(provenByBarcode, r.conflict);
+  if (action === 'refuse') console.log(`   [size-conflict] refused: "${item.name}" ↛ "${p.name}" (${r.reason})`);
+  else if (action === 'log') console.log(`   [size-conflict:barcode] kept (GTIN-proven): "${item.name}" ~ "${p.name}" (${r.reason})`);
+  return action;
+}
+
 // ── Per-item match: barcode-first waterfall, never invents a Product ─────────
 // Returns { productId } or { productId: null } (→ caller routes to Review Queue).
 // When dryRun is true, performs only reads — never writes mappings/cache.
 async function matchItem(prisma, item, chain, dryRun) {
+  let sizeRefused = false; // a name-based link was refused for its pack size
   // Bind a chain SKU → Product mapping so future runs hit step 1 directly.
   async function bind(productId, via) {
     if (dryRun || !item.chainItemcode) return;
@@ -133,7 +181,11 @@ async function matchItem(prisma, item, chain, dryRun) {
         }
         // Barcode unknown to the catalog → nothing proven, leave the mapping.
       }
-      return { productId: mapping.productId, via: 'mapping' };
+      const act = await sizeAction(prisma, item, mapping.productId, mapping.matchedVia === 'barcode');
+      if (act !== 'refuse') return { productId: mapping.productId, via: 'mapping', sizeLogged: act === 'log' };
+      // Refused: the stored mapping is a name-based guess of another size. Keep
+      // going — a cache hit that passes the guard may legitimately replace it.
+      sizeRefused = true;
     }
   }
 
@@ -142,8 +194,10 @@ async function matchItem(prisma, item, chain, dryRun) {
   if (barcode) {
     const productId = await productIdByBarcode(prisma, barcode);
     if (productId) {
+      // GTIN-proven: never refused, only reported.
+      const act = await sizeAction(prisma, item, productId, true);
       await bind(productId, 'barcode');
-      return { productId, via: 'barcode' };
+      return { productId, via: 'barcode', sizeLogged: act === 'log' };
     }
   }
 
@@ -152,15 +206,19 @@ async function matchItem(prisma, item, chain, dryRun) {
     where: { rawName_supermarket: { rawName: item.name, supermarket: chain } },
   });
   if (cached) {
-    if (!dryRun) {
-      await prisma.matchCache.update({ where: { id: cached.id }, data: { lastUsedAt: new Date() } });
+    if ((await sizeAction(prisma, item, cached.productId, false)) === 'refuse') {
+      sizeRefused = true; // no bind, no lastUsedAt bump: the cache row is stale
+    } else {
+      if (!dryRun) {
+        await prisma.matchCache.update({ where: { id: cached.id }, data: { lastUsedAt: new Date() } });
+      }
+      await bind(cached.productId, 'cache');
+      return { productId: cached.productId, via: 'cache' };
     }
-    await bind(cached.productId, 'cache');
-    return { productId: cached.productId, via: 'cache' };
   }
 
   // 4. No deterministic match — the LLM matcher (separate pass) handles these.
-  return { productId: null, via: 'none' };
+  return { productId: null, via: 'none', sizeRefused };
 }
 
 function normalizeOfferType(raw, originalPrice) {
@@ -589,6 +647,8 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     //   restamped — same product, matchedVia NULL/weaker → stamped 'barcode'
     //   rebound   — the item's GTIN proved a DIFFERENT product; mapping moved
     restamped: 0, rebound: 0,
+    // name-based links refused for a pack-size conflict (sizeConflicts) / GTIN-proven ones kept but logged
+    sizeConflicts: 0, sizeConflictsBarcode: 0,
     reviewQueued: 0, unmatchedShown: 0, priceChanges: 0, errors: 0, deactivated: 0,
     healthOk: true, warnings: [...extraWarnings],
   };
@@ -654,12 +714,16 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
       );
     }
 
+    await preloadProductInfo(prisma, chain, items);
+
     if (dryRun) {
       report.warnings.push('DRY_RUN — no DB writes.');
       // still run matching so the report is meaningful
       for (const item of items) {
         try {
-          const { via, restamped, rebound } = await matchItem(prisma, item, chain, true);
+          const { via, restamped, rebound, sizeRefused, sizeLogged } = await matchItem(prisma, item, chain, true);
+          if (sizeRefused) report.sizeConflicts++;
+          if (sizeLogged) report.sizeConflictsBarcode++;
           if (restamped) report.restamped++;
           if (rebound) report.rebound++;
           if (via === 'none') report.reviewQueued++;
@@ -677,9 +741,11 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     for (const item of items) {
       idx++;
       try {
-        const { productId, via, restamped, rebound } = await withDbRetry(`match ${item.name}`, () =>
+        const { productId, via, restamped, rebound, sizeRefused, sizeLogged } = await withDbRetry(`match ${item.name}`, () =>
           matchItem(prisma, item, chain, false)
         );
+        if (sizeRefused) report.sizeConflicts++;
+        if (sizeLogged) report.sizeConflictsBarcode++;
         if (restamped) report.restamped++;
         if (rebound) report.rebound++;
         if (!productId) {
@@ -705,6 +771,13 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
               writeOffer(prisma, item, null, store.id, chain, source, runStart, unmappedLabels)
             );
             if (!skipped) report.unmatchedShown++;
+          } else if (sizeRefused && item.chainItemcode != null) {
+            // Not publishing unmatched rows for this feed, but an EXISTING row
+            // for this SKU must still lose its wrong link. Same source filter.
+            await withDbRetry(`unlink ${item.name}`, () => prisma.discount.updateMany({
+              where: { supermarket: chain, source, chainItemcode: String(item.chainItemcode), productId: { not: null } },
+              data: { productId: null },
+            }));
           }
         } else {
           const { snapshotWritten, mappingCollision, alert, seen } = await withDbRetry(`write ${item.name}`, () =>
@@ -742,6 +815,12 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     }
     if (items.length >= 100) console.log('');
 
+    if (report.sizeConflicts > 0) {
+      report.warnings.push(
+        `${report.sizeConflicts} item(s) were NOT linked to their product because the pack size differs ` +
+        `(shown productless, queued for review). ${report.sizeConflictsBarcode} GTIN-proven link(s) with a size conflict were kept.`
+      );
+    }
     if (mappingCollisions > 0) {
       report.warnings.push(
         `${mappingCollisions} item(s) share a productId with another chain SKU and were shown productless. ` +

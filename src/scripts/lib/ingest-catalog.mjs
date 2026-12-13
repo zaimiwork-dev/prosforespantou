@@ -41,6 +41,7 @@ import {
 } from '../../lib/pipeline-health.ts';
 import { representativeCatalogCount } from '../../lib/catalog-run-count.ts';
 import { productIdsByBarcode } from '../../lib/barcode-products.ts';
+import { sizeConflict } from '../../lib/pack-info.ts';
 
 async function recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabel) {
   if (dryRun) return;
@@ -101,6 +102,7 @@ export async function ingestCatalog({
     // Provenance repair on mappings we already had (see the stamping block).
     stamped: 0,
     rebound: 0,
+    sizeConflicts: 0,
     refreshed: 0,
     snapshots: 0,
     unchanged: 0,
@@ -183,6 +185,23 @@ export async function ingestCatalog({
     : [];
   const skuToPid = new Map(mappings.map((m) => [String(m.chainItemcode), m.productId]));
   const skuToVia = new Map(mappings.map((m) => [String(m.chainItemcode), m.matchedVia]));
+
+  // Wrong-size guard (audit 2026-12-13): a shelf price recorded under a product of
+  // ANOTHER pack size is a poisoned price. For SKU mappings that are not
+  // GTIN-proven (name-based or catalog-created), load the product's name/unitInfo
+  // once; a conflict skips this SKU's shelf snapshot (never rebinds, never creates).
+  const sizeInfo = new Map();
+  {
+    const need = [...new Set(valid
+      .map((it) => String(it.chainItemcode))
+      .filter((sku) => skuToPid.has(sku) && skuToVia.get(sku) !== 'barcode')
+      .map((sku) => skuToPid.get(sku)))];
+    for (let i = 0; i < need.length; i += 500) {
+      const rows = await withDbRetry('catalog size info', () => prisma.product.findMany({
+        where: { id: { in: need.slice(i, i + 500) } }, select: { id: true, name: true, unitInfo: true } }));
+      for (const r of rows) sizeInfo.set(r.id, r);
+    }
+  }
 
   // Only a universal GTIN finds, joins or seeds a Product (matchableBarcode): an
   // in-store code would merge two stores' different items that reuse a number.
@@ -303,7 +322,13 @@ export async function ingestCatalog({
         if (bc) barcodeToPid.set(bc, pid);
         out.created++;
       }
-      if (it.baseline !== false) {
+      // Name-based SKU mapping (not GTIN-proven) whose product has another pack
+      // size: record no shelf price for it.
+      const sInfo = skuToVia.get(sku) !== 'barcode' ? sizeInfo.get(pid) : null;
+      if (sInfo && skuToPid.get(sku) === pid && sizeConflict(it.name, sInfo).conflict) {
+        out.sizeConflicts++;
+        console.log(`   [size-conflict] catalog: no shelf price for "${it.name}" ↛ "${sInfo.name}"`);
+      } else if (it.baseline !== false) {
         const code = normItemcode(it.chainItemcode);
         const key = `${pid}|${code ?? ''}`;
         if (!wantPrice.has(key)) wantPrice.set(key, { productId: pid, chainItemcode: code, price: it.price });
@@ -412,6 +437,7 @@ export async function ingestCatalog({
   }
 
   console.log(`   🗂️ catalog [${chain}]: ${out.created} created, ${out.existing} existing (+${out.mapped} newly mapped), ${out.snapshots} snapshots, ${out.unchanged} unchanged, ${out.errors} err (of ${out.total})`);
+  if (out.sizeConflicts) console.log(`      ${out.sizeConflicts} shelf price(s) NOT recorded: SKU mapped to a product of another pack size`);
   console.log(`      provenance: ${out.stamped} stamped 'barcode', ${out.rebound} rebound by GTIN${refreshFields ? `, ${out.refreshed} products refreshed` : ''}`);
   await recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabel);
   // Regular prices changed: expire the site's cached pages now (app/api/revalidate).

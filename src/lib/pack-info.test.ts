@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { netQuantity, parsePack, perUnitPrice, piecePrice, prettySize, sameNetSize, splitNameAndSize, unitPrice } from './pack-info';
+import { netQuantity, parsePack, perUnitPrice, piecePrice, prettySize, sameNetSize, sizeConflict, sizeLinkAction, splitNameAndSize, unitPrice } from './pack-info';
 
 // €/κιλό-€/λίτρο — the shelf-label number. Names are real DB rows.
 describe('unitPrice', () => {
@@ -261,5 +261,82 @@ describe('prettySize (round 6: the same pack written three ways)', () => {
     expect(prettySize('1.480ml')).toBe('1.480ml');
     expect(prettySize('Νο4')).toBe('Νο4');
     expect(prettySize(null)).toBeNull();
+  });
+});
+
+// Wrong-size links (audit 2026-12-13): an offer linked to a Product of another
+// pack size. Names are real DB rows.
+describe('sizeConflict', () => {
+  const p = (name: string, unitInfo: string | null = null) => ({ name, unitInfo });
+
+  it('real wrong links conflict', () => {
+    expect(sizeConflict('Parodontax Καθημερινή Προστασία Οδοντόκρεμα 500ml', p('Parodontax Οδοντόκρεμα Καθημερινή Προστασία 560ml')).conflict).toBe(true);
+    expect(sizeConflict('TOTAL Γιαούρτι Στραγγιστό 2% 1kg', p('TOTAL Γιαούρτι Στραγγιστό 2% 3x200g')).conflict).toBe(true);
+    expect(sizeConflict('ΓΙΩΤΗΣ ΜΙΓΜΑ ΓΙΑ MUFFINS 500ΓΡ.', p('Γιώτης Μίγμα για Muffins 300g')).conflict).toBe(true);
+    expect(sizeConflict('NUTRI VALLEY ΑΦΡΑΤ.ΓΚΟΦΡ.ΦΑΚΗ 135ΓΡ.', p('Nutri Valley Αφράτες Γκοφρέτες Φακή Minions Cr. Pillows 375ΓΡ')).conflict).toBe(true);
+    expect(sizeConflict('Le Petit Marseillais Αφρόλουτρο 250ml', p('Le Petit Marseillais Αφρόλουτρο 300ml')).conflict).toBe(true);
+  });
+
+  it('leaflet case packs against a single unit conflict', () => {
+    expect(sizeConflict("HELLMANN'S ΑΠΑΛΗ ΜΟΥΣΤΑΡΔΑ 12X250 ΓΡ", p("Hellmann's Απαλή Μουστάρδα, 250 g")).conflict).toBe(true);
+    expect(sizeConflict('KNORR ΣΠΙΤΙΚΟΣ ΖΩΜΟΣ ΚΟΤΑΣ 8Χ112 ΓΡ', p('Knorr Σπιτικός Ζωμός Κότας 4 Μερίδες, 112 g')).conflict).toBe(true);
+    expect(sizeConflict('FRISKIES FUNTASTIX 6x175g', p('Friskies Funtastix 175gr')).conflict).toBe(true);
+  });
+
+  it('approximate / sold-by-weight is no conflict', () => {
+    expect(sizeConflict('ΑΒ ΒΙΟ Αχλάδια ~800 γρ', p('ΑΒ ΒΙΟ Αχλάδια', '1 kg')).conflict).toBe(false);
+    expect(sizeConflict('BIOGRECO Κοτόπουλο Φιλέτο περίπου 580 γρ', p('Biogreco Κοτόπουλο Φιλέτο', '350 g')).conflict).toBe(false);
+  });
+
+  it('canned: net vs drained weight of the same can is no conflict', () => {
+    expect(sizeConflict('RIO mare Τόνος σε Ελαιόλαδο 160g', p('Rio Mare Τόνος σε Ελαιόλαδο 104ΓΡ')).conflict).toBe(false);
+    expect(sizeConflict('TRATA ΤΟΝΟΣ ΝΕΡΟΥ 2Χ160ΓΡ.', p('Trata Τόνος Νερού 2X112 gr')).conflict).toBe(false);
+    expect(sizeConflict('RIO mare Τόνος al Naturale 2x160g', p('Rio Mare Τόνος σε Νερό 2 x 112 g')).conflict).toBe(false);
+    // …but a different number of cans is still a conflict
+    expect(sizeConflict('RIO mare Τόνος σε Ελαιόλαδο 2x160g', p('Rio Mare Τόνος σε Ελαιόλαδο 104ΓΡ')).conflict).toBe(true);
+  });
+
+  it('same pack written differently is no conflict', () => {
+    expect(sizeConflict('PEPSI TWIST 6ΑΔΑ SLEEK ΚΟΥΤΙ 330ML', p('Pepsi Twist 6x330ml')).conflict).toBe(false);
+    expect(sizeConflict('MISKO Σπαγγέτι Νο6 2x500g', p('Misko Σπαγγέτι Νο6 500gr x2τμχ', '2.13€/κιλ')).conflict).toBe(false);
+    expect(sizeConflict('Endless GoodMood Χαρτί Υγείας 62gr 2φυλλο 8 ρολά', p('Endless GoodMood Χαρτί Υγείας 2φυλλο 8x62gr')).conflict).toBe(false);
+    expect(sizeConflict('AROMATICS Αφρόλουτρο 2Χ650ml', p('Aromatics Αφρόλουτρο 650ml x2 Family Pack')).conflict).toBe(false);
+    expect(sizeConflict('SERENATA TWIN ΥΓΕΙΑΣ 30ΓΡ.3ΑΔΑ', p('Serenata Twin Υγείας 3x30gr')).conflict).toBe(false);
+  });
+
+  it('same piece count with a small weight difference is no conflict', () => {
+    expect(sizeConflict('Starbucks Veranda Blend 18 κάψουλες καφέ 101g', p('Starbucks Veranda Blend Κάψουλες 18τεμ 94gr')).conflict).toBe(false);
+  });
+
+  it('junk unitInfo (a unit price, or under 5 ml) is ignored', () => {
+    expect(sizeConflict('Parodontax Οδοντόκρεμα 500ml', p('Parodontax Οδοντόκρεμα', '1 ml')).conflict).toBe(false);
+    expect(sizeConflict('Misko Μακαρόνια 500g', p('Misko Μακαρόνια', '2.13€/κιλ')).conflict).toBe(false);
+    expect(sizeConflict('Ελαιόλαδο Κορωνέικη 1lt', p('Ελαιόλαδο Κορωνέικη', '1.97€/λιτ')).conflict).toBe(false);
+    // a sane unitInfo does count when the name states no size
+    expect(sizeConflict('Parodontax Οδοντόκρεμα 500ml', p('Parodontax Οδοντόκρεμα', '560 ml')).conflict).toBe(true);
+    // «2 Pack», «(6TEM)», typos in the unit and cut-off names are not sizes
+    expect(sizeConflict('Colgate Οδοντόκρεμα 2 Pack 100ml.', p('Colgate Οδοντόκρεμα 2x100ml.')).conflict).toBe(false);
+    expect(sizeConflict('HENNINGER Μπίρα 6x330ml', p('Henninger Μπιρα κουτι 330ml (6TEM)')).conflict).toBe(false);
+    expect(sizeConflict('Knorr Ζωμός Κότας 4x28kg', p('Knorr Ζωμός Κότας 4x28γρ.', '112 g')).conflict).toBe(false);
+    expect(sizeConflict('Persil Υγρό 14μεζ 700lt', p('Persil Υγρό 700ml')).conflict).toBe(false);
+  });
+
+  it('nappies: kg is the baby, not the pack', () => {
+    expect(sizeConflict('Pampers Active Baby Πάνες Νο4 72 τεμ', p('Pampers Active Baby (2kg-5kg) - 72 Πάνες', '1,319 kg')).conflict).toBe(false);
+  });
+
+  it('no size on either side, or different kinds, is no opinion', () => {
+    expect(sizeConflict('Φέτα ΠΟΠ', p('Φέτα ΠΟΠ 400g')).conflict).toBe(false);
+    expect(sizeConflict('Ζάχαρη 1kg', p('Ζάχαρη')).conflict).toBe(false);
+    expect(sizeConflict('Γάλα 1lt', p('Γάλα 1kg')).conflict).toBe(false);
+  });
+});
+
+describe('sizeLinkAction', () => {
+  it('allows without a conflict, refuses name-based links, only logs GTIN-proven ones', () => {
+    expect(sizeLinkAction(false, false)).toBe('allow');
+    expect(sizeLinkAction(true, false)).toBe('allow');
+    expect(sizeLinkAction(false, true)).toBe('refuse');
+    expect(sizeLinkAction(true, true)).toBe('log');
   });
 });

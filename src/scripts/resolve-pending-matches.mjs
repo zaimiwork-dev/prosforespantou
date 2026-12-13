@@ -31,6 +31,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { samePack } from '../lib/packaging.ts';
+import { sizeConflict } from '../lib/pack-info.ts';
 import { foldHomoglyphs } from '../lib/offer-similarity.ts';
 
 const CHAIN = process.env.CHAIN;
@@ -359,7 +360,7 @@ async function run() {
   // chain's slug.
   const candidates = await withDbRetry('load products', () =>
     // Not a record folded into its GTIN's Product (fold-onto-gtin): hidden, empty.
-    prisma.product.findMany({ where: { mergedIntoId: null }, select: { id: true, name: true } })
+    prisma.product.findMany({ where: { mergedIntoId: null }, select: { id: true, name: true, unitInfo: true } })
   );
   console.log(`   candidate pool: ${candidates.length} canonical Products`);
 
@@ -427,6 +428,11 @@ async function run() {
             // Pack-size guard: never match a multipack/multibuy to a single
             // unit (or vice versa) — it makes a 12-pack price read as a single.
             rejectReason = `pack mismatch ('${pm.rawName}' vs '${cand.name}')`;
+            packRejects++;
+          } else if (sizeConflict(pm.rawName, cand).conflict) {
+            // Net-size guard (audit 2026-12-13): samePack compares piece counts
+            // only, so «500ml» was matched to «560ml». Same guard as ingest-offers.
+            rejectReason = `[size-conflict] size mismatch ('${pm.rawName}' vs '${cand.name}' [${cand.unitInfo ?? ''}])`;
             packRejects++;
           } else {
             chosenProductId = cand.id;

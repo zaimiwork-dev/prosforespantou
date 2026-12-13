@@ -281,6 +281,81 @@ function sizeReadings(name: string, qty: number): number[] {
   return out;
 }
 
+// ===== Wrong-size link guard =====
+// An offer linked to a canonical Product of a DIFFERENT pack size (Parodontax
+// 500ml → 560ml, TOTAL 1kg → 3x200g) puts the wrong price on that product.
+// sizeConflict says so only when BOTH sides state a confident size of the same
+// kind and NO reasonable reading matches (sameNetSize: 10 %, «80g x 3»,
+// «4τεμ 23,5gr»). Everything doubtful is NOT a conflict: a false alarm unlinks
+// a good offer, a miss merely leaves today's behaviour.
+//
+// Exemptions (reason prefix «exempt:»):
+//  - approximate: «~800 γρ», «περίπου», «ανά κιλό», «/kg» — sold by weight, the
+//    pack size is nominal.
+//  - nappies: the kg on the label is the BABY's weight, not the pack.
+//  - drained: canned fish / pulses / mushrooms / olives… state net weight at
+//    one store and drained weight at another (same can: 160 g vs 104 g, 2x160
+//    vs 2x112). Drained/net is typically 0.55–0.9, so a smaller:larger ratio in
+//    that band is accepted — but only with the same piece multiplier, so
+//    2x160 against 160 stays a conflict.
+//  - a size is only believed when sane: 5 g/ml … 30 kg/l. «[1 ml]», «2g» (a
+//    cut-off name), «4x28kg» / «700lt» (typos for γρ / ml) are junk, not sizes.
+//    unitInfo also must not be a unit PRICE («2.13€/κιλ»).
+const APPROX_RE = /~|περιπου|\/\s*(?:kg|κιλο)/;
+const DRAINED_RE = /τονο|σαρδελ|σκουμπρ|αντζουγ|κονσερβ|καλαμποκ|μανιταρ|οσπρ|ρεβιθ|φασολ|αρακ|ντολμ|(?:^|[^α-ω])ελι(?:ες|ων)(?=[^α-ω]|$)/;
+// «6ΑΔΑ», «2 Pack», «(6TEM)»: the piece count some stores write after the size
+// of ONE piece.
+const ADA_RE = /(\d{1,2})\s*(?:αδ(?:α|ες|ας)|pack|tem)(?=[^α-ωa-z]|$)/;
+const SANE = (v: number) => v >= 5 && v <= 30000;
+const UNIT_PRICE_RE = /€|\d\s*\/\s*(?:κιλ|λιτ|kg|l)/i;
+
+type Reading = { per: 'κιλό' | 'λίτρο'; vals: number[]; mult: number };
+function readingsOf(text: string | null | undefined): Reading | null {
+  const q = netQuantity(text);
+  if (!q || !text) return null;
+  const vals = sizeReadings(text, q.qty);
+  const ada = fold(text).match(ADA_RE);
+  const k = ada ? parseInt(ada[1], 10) : 0;
+  if (k >= 2 && k <= 48) vals.push(q.qty * k);
+  return { per: q.per, vals, mult: parsePack(text)?.units ?? (k >= 2 ? k : 1) };
+}
+
+export function sizeConflict(
+  offerName: string | null | undefined,
+  product: { name: string; unitInfo?: string | null },
+): { conflict: boolean; reason: string } {
+  const ok = (reason: string) => ({ conflict: false, reason });
+  const o = readingsOf(offerName);
+  if (!o) return ok('ok: offer states no size');
+  if (!SANE(o.vals[0])) return ok('ok: offer size implausible');
+  const info = product.unitInfo && !UNIT_PRICE_RE.test(product.unitInfo) ? product.unitInfo : null;
+  const cands = [readingsOf(product.name), readingsOf(info)]
+    .filter((c): c is Reading => !!c && c.per === o.per && SANE(c.vals[0]));
+  if (!cands.length) return ok('ok: product states no comparable size');
+  if (cands.some((c) => o.vals.some((x) => c.vals.some((y) => Math.abs(x - y) <= 0.1 * Math.max(x, y))))) {
+    return ok('ok: same size');
+  }
+  const text = fold(`${offerName} ${product.name}`);
+  if (APPROX_RE.test(text) || PER_KILO_RE.test(text)) return ok('exempt: approximate weight');
+  if (NAPPY_RE.test(text)) return ok('exempt: nappies');
+  const drained = DRAINED_RE.test(text) && cands.some((c) => c.mult === o.mult && o.vals.some((x) => c.vals.some((y) => {
+    const r = Math.min(x, y) / Math.max(x, y);
+    return r >= 0.55 && r <= 0.9;
+  })));
+  if (drained) return ok('exempt: drained weight');
+  const unit = o.per === 'κιλό' ? 'g' : 'ml';
+  return { conflict: true, reason: `size ${Math.round(o.vals[0])}${unit} vs ${Math.round(cands[0].vals[0])}${unit}` };
+}
+
+// What a pipeline does with a size conflict on a candidate link. A GTIN is
+// proof (the owner reviews the odd one), so it is only logged; a link that rests
+// on a name match («cache», catalog SKU) is refused.
+export type LinkSizeAction = 'allow' | 'log' | 'refuse';
+export function sizeLinkAction(provenByBarcode: boolean, conflict: boolean): LinkSizeAction {
+  if (!conflict) return 'allow';
+  return provenByBarcode ? 'log' : 'refuse';
+}
+
 // «1kg + 250g» → 1250 g; null when the two parts are not the same kind.
 function sumPlus(m: RegExpMatchArray): { qty: number; per: 'κιλό' | 'λίτρο' } | null {
   const a = toBase(num(m[1], m[2]), m[2]);
