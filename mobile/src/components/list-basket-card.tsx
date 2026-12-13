@@ -2,20 +2,22 @@
 // chain. Numbers and sentences come from the shared src/lib/list-basket.ts
 // (the website's list says the same thing); the prices are the rows each
 // item's comparison sheet shows (GET /api/v1/list-prices, read once per list
-// by lib/list-prices useListPrices).
+// by lib/list-prices useListPrices; compared in the list screen).
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { basketText, compareBasket, type ItemPrices } from '@shared/list-basket';
+import { basketText, type BasketComparison } from '@shared/list-basket';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
-import type { ListItem } from '@/lib/shopping-list';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 // The card says the one thing (the lead) and the per-store rows wait behind a
 // button: three rows under the list read as clutter and confused the owner
 // («why does it say the list costs less at Σκλαβενίτης?», 2026-12-09).
 
-export function ListBasketCard({ items, prices, unpriced = 0 }: { items: ListItem[]; prices: Record<string, ItemPrices>; unpriced?: number }) {
+// `comparison`: the list's offers only (compared in the list screen). Typed
+// lines stay out of it, as in the total under it («Χωρίς …»); only the line at
+// the top of the list prices them by their closest offer (owner 12-13).
+export function ListBasketCard({ comparison, unpriced = 0 }: { comparison: BasketComparison; unpriced?: number }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -23,12 +25,7 @@ export function ListBasketCard({ items, prices, unpriced = 0 }: { items: ListIte
   const [all, setAll] = useState(false);
 
   const nameOf = (id: string) => chains.find((c) => c.id === id)?.name ?? id;
-  const text = basketText(
-    compareBasket(items.map((i) => ({ id: i.id, chain: i.chain, price: i.price, quantity: i.quantity })), prices),
-    formatPrice,
-    nameOf,
-    unpriced,
-  );
+  const text = basketText(comparison, formatPrice, nameOf, unpriced);
   if (!text.lead) return null;
 
   return (

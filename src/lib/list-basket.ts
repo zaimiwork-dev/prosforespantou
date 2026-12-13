@@ -63,6 +63,9 @@ export type BasketComparison = {
   // The cheapest chain with a price for EVERY item, if another chain than the
   // list's only one has them all (otherwise there is nothing to compare).
   whole: ChainBasket | null;
+  // Every chain with a price for EVERY item (the list's own included), cheapest
+  // first — what the one-line «Όλη η λίστα φθηνότερα» reads (owner 12-13).
+  complete: ChainBasket[];
 };
 
 const CENT = 0.005;
@@ -132,7 +135,7 @@ export function compareBasket(items: BasketItem[], prices: Record<string, ItemPr
   const complete = all.filter((b) => b.found === n).sort((a, b) => a.cost - b.cost);
   const whole = n > 0 && complete.some((b) => b.moved > 0) ? complete[0] : null;
 
-  return { items: n, compared, listTotal: round2(listTotal), chains, whole };
+  return { items: n, compared, listTotal: round2(listTotal), chains, whole, complete: n > 0 ? complete : [] };
 }
 
 export type CheaperElsewhere = {
@@ -232,4 +235,23 @@ export function basketText(
   });
 
   return { lead, rows, note };
+}
+
+// One line at the top of the list (owner 12-13): «Όλη η λίστα φθηνότερα:
+// Σκλαβενίτης 23,40 €». Only when at least two chains have a price for EVERY
+// item and the cheapest is clearly cheaper (two within a cent = no «φθηνότερα»),
+// and no line is left out (`unpriced`: a typed line we could not guess, an
+// ended offer) — otherwise «όλη η λίστα» would not be true. `approx` = some
+// typed lines were priced by their closest match: «περίπου».
+export function cheapestLine(
+  c: BasketComparison,
+  unpriced: number,
+  approx: boolean,
+  fmt: (n: number) => string,
+  nameOf: (chain: string) => string,
+): string | null {
+  if (unpriced > 0 || c.items === 0 || c.complete.length < 2) return null;
+  const [best, next] = c.complete;
+  if (next.cost - best.cost <= 0.01 + 1e-9) return null;
+  return `Όλη η λίστα φθηνότερα: ${nameOf(best.chain)}${approx ? ', περίπου' : ''} ${fmt(best.cost)}`;
 }

@@ -7,12 +7,18 @@ import { api } from './api';
 import type { ListItem } from './shopping-list';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function useListPrices(items: ListItem[]): Record<string, ItemPrices> {
+// `extraIds`: offers that are not on the list but priced with it in the same
+// request (the guesses for typed lines, lib/note-guesses).
+export function useListPrices(items: ListItem[], extraIds: string[] = []): Record<string, ItemPrices> {
   const [prices, setPrices] = useState<Record<string, ItemPrices>>({});
   // Sorted, so the same list asks the same (edge-cached) URL.
   // Offer ids only: a line added at its regular price («shelf:…», item page)
   // is no offer, and one non-uuid id made the server refuse the whole request.
-  const idsKey = useMemo(() => [...new Set(items.map((i) => i.id).filter((id) => UUID.test(id)))].sort().join(','), [items]);
+  const extraKey = extraIds.join(',');
+  const idsKey = useMemo(
+    () => [...new Set([...items.map((i) => i.id), ...(extraKey ? extraKey.split(',') : [])].filter((id) => UUID.test(id)))].sort().join(','),
+    [items, extraKey],
+  );
   useEffect(() => {
     if (!idsKey) return undefined;
     const ctrl = new AbortController();

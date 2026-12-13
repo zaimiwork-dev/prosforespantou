@@ -31,9 +31,10 @@ import { WatchesView } from '@/components/watches-view';
 import { GearIcon } from '@/components/home/icons';
 import { useWatches } from '@/lib/alerts';
 import { useListPrices } from '@/lib/list-prices';
+import { useNoteGuesses } from '@/lib/note-guesses';
 import { useSettings } from '@/lib/settings';
 import { PickProductSheet } from '@/components/list/pick-product-sheet';
-import { atChain, cheaperElsewhere, type CheaperElsewhere } from '@shared/list-basket';
+import { atChain, cheapestLine, cheaperElsewhere, compareBasket, type BasketItem, type CheaperElsewhere } from '@shared/list-basket';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
 
 // Two segments (owner 2026-12-03): «Αγαπημένα» = the followed products
@@ -120,7 +121,11 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   // still counted in the total and nothing said how much was left).
   const left = useMemo(() => groupByChain(offers.filter((i) => !i.checked)).total, [offers]);
   const anyChecked = offers.some((i) => i.checked);
-  const allPrices = useListPrices(offers);
+  // Typed lines priced with their closest offer, for the one line at the top
+  // (owner 12-13); priced in the same request as the offers.
+  const guesses = useNoteGuesses(notes);
+  const guessIds = useMemo(() => [...new Set(Object.values(guesses).flatMap((g) => (g ? [g.id] : [])))], [guesses]);
+  const allPrices = useListPrices(offers, guessIds);
   // «Μόνο τα καταστήματά μου»: hints and the store card compare only those
   // stores (round 2 — a tester saw «Πιο φθηνά στο …» for stores she never visits).
   const { myChains, onlyMine, textSize } = useSettings();
@@ -139,6 +144,25 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
     }
     return out;
   }, [offers, prices]);
+  // The store card compares the offers only (typed lines stay out, as in the
+  // total: «Χωρίς …»). The line at the top compares the WHOLE list: offers plus
+  // each typed line's guess; a typed line with no guess (or an ended offer)
+  // is left out, and then the line does not claim «όλη η λίστα».
+  const basket = useMemo(() => {
+    const own: BasketItem[] = offers.map((i) => ({ id: i.id, chain: i.chain, price: i.price, quantity: i.quantity }));
+    const guessed: BasketItem[] = notes.flatMap((n) => {
+      const g = guesses[n.id];
+      return g ? [{ id: g.id, chain: g.chain, price: g.price, quantity: g.quantity }] : [];
+    });
+    const whole = compareBasket([...own, ...guessed], prices);
+    return {
+      offersOnly: compareBasket(own, prices),
+      whole,
+      approx: guessed.some((g) => prices[g.id]?.live),
+      // Every line the whole comparison does not hold (typed, ended, not priced yet).
+      left: own.length + notes.length - whole.items,
+    };
+  }, [offers, notes, guesses, prices]);
   const checkedCount = items.filter((i) => i.checked).length;
   const chainOf = (id: string | null) => chains.find((c) => c.id === id);
 
@@ -214,6 +238,24 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   return (
     <View style={styles.flex}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {(() => {
+          const line = cheapestLine(basket.whole, basket.left, basket.approx, formatPrice, (id) => chainOf(id)?.name ?? id);
+          const best = basket.whole.complete[0];
+          if (!line || !best) return null;
+          const chain = chainOf(best.chain);
+          const name = chain?.name ?? best.chain;
+          const at = line.indexOf(name);
+          return (
+            <View style={styles.cheapest} accessibilityRole="summary">
+              <View style={[styles.groupDot, styles.cheapestDot, { backgroundColor: chain?.color ?? C.ink2 }]} />
+              <Text style={styles.cheapestText}>
+                {at < 0 ? line : line.slice(0, at)}
+                {at < 0 ? null : <Text style={styles.cheapestChain}>{name}</Text>}
+                {at < 0 ? null : line.slice(at + name.length)}
+              </Text>
+            </View>
+          );
+        })()}
         <NoteInput />
         {groups.map((g) => {
           const chain = chainOf(g.chain);
@@ -249,7 +291,7 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
         ) : null}
         {/* Under the list, not above it: the store card pushed a 76-year-old
             tester's own lines (ψωμί, αυγά) off the screen (round 5). */}
-        {offers.length > 0 ? <ListBasketCard items={offers} prices={prices} unpriced={notes.length} /> : null}
+        {offers.length > 0 ? <ListBasketCard comparison={basket.offersOnly} unpriced={notes.length} /> : null}
         {large ? <View style={{ gap: 4 }}>{footNotes}</View> : null}
       </ScrollView>
 
@@ -498,6 +540,11 @@ function LegacyFavourites() {
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
     emptyContent: { flexGrow: 1, justifyContent: 'center', padding: Space[6], gap: Space[3] },
+    cheapest: { flexDirection: 'row', alignItems: 'flex-start', gap: Space[2], marginBottom: Space[3] },
+    cheapestText: { ...T.text.body, color: C.ink, flex: 1 },
+    // Centred on the FIRST line of text (the line wraps at large text sizes).
+    cheapestDot: { marginTop: Math.max(0, ((T.text.body.lineHeight ?? 22) - 12) / 2) },
+    cheapestChain: { fontFamily: Fonts.sans900 },
     noteInputRow: { flexDirection: 'row', gap: Space[2], marginBottom: Space[4] },
     noteInput: {
       flex: 1, minWidth: 0, minHeight: 52, paddingHorizontal: Space[3], ...T.text.body, color: C.ink,

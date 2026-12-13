@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atChain, basketText, cheaperElsewhere, compareBasket, type ItemPrices } from './list-basket';
+import { atChain, basketText, cheapestLine, cheaperElsewhere, compareBasket, type ItemPrices } from './list-basket';
 
 const fmt = (n: number) => `${n.toFixed(2).replace('.', ',')} €`;
 const NAMES: Record<string, string> = { ab: 'AB Vassilopoulos', sklavenitis: 'Σκλαβενίτης', masoutis: 'Μασούτης', mymarket: 'My Market', lidl: 'Lidl' };
@@ -187,5 +187,54 @@ describe('atChain', () => {
     expect(atChain('masoutis', 'Μασούτης')).toBe('στον Μασούτη');
     expect(atChain('lidl', 'Lidl')).toBe('στα Lidl');
     expect(atChain('mymarket', 'My Market')).toBe('στο My Market');
+  });
+});
+
+describe('cheapestLine', () => {
+  const two = [
+    { id: 'a', chain: 'masoutis', price: 2, quantity: 1 },
+    { id: 'b', chain: 'masoutis', price: 3, quantity: 2 },
+  ];
+  const full = (skl: number, ab: number) => ({
+    a: at('masoutis', 2, [['sklavenitis', skl], ['ab', ab]]),
+    b: at('masoutis', 3, [['sklavenitis', skl], ['ab', ab]]),
+  });
+
+  it('names the cheapest chain that has every item', () => {
+    // Σκλαβενίτης 3 x 1,50 + ... = 1,5 + 2 x 1,5 = 4,5 ; ΑΒ 3 x 2 = 6; Μασούτης 8.
+    const c = compareBasket(two, full(1.5, 2));
+    expect(cheapestLine(c, 0, false, fmt, nameOf)).toBe('Όλη η λίστα φθηνότερα: Σκλαβενίτης 4,50 €');
+    expect(cheapestLine(c, 0, true, fmt, nameOf)).toBe('Όλη η λίστα φθηνότερα: Σκλαβενίτης, περίπου 4,50 €');
+  });
+
+  it('may name the chain the list already is at, when it is the cheapest', () => {
+    const items = [{ id: 'a', chain: 'ab', price: 2, quantity: 1 }, { id: 'b', chain: 'ab', price: 3, quantity: 1 }];
+    const c = compareBasket(items, { a: at('ab', 2, [['lidl', 2.2]]), b: at('ab', 3, [['lidl', 3]]) });
+    expect(cheapestLine(c, 0, false, fmt, nameOf)).toBe('Όλη η λίστα φθηνότερα: AB Vassilopoulos 5,00 €');
+  });
+
+  it('is silent when no other chain has every item', () => {
+    const c = compareBasket(two, { a: at('masoutis', 2, [['sklavenitis', 1.5]]), b: at('masoutis', 3) });
+    expect(cheapestLine(c, 0, false, fmt, nameOf)).toBeNull();
+    // Single chain, nothing to compare with.
+    const one = compareBasket([two[0]], { a: at('masoutis', 2) });
+    expect(cheapestLine(one, 0, false, fmt, nameOf)).toBeNull();
+  });
+
+  it('is silent when two complete chains are within a cent', () => {
+    const items = [{ id: 'a', chain: 'masoutis', price: 2, quantity: 1 }, { id: 'b', chain: 'masoutis', price: 3, quantity: 1 }];
+    const w = (ab: number) => compareBasket(items, {
+      a: at('masoutis', 2, [['sklavenitis', 1.5], ['ab', ab]]),
+      b: at('masoutis', 3, [['sklavenitis', 1.5], ['ab', ab]]),
+    });
+    // Σκλαβενίτης 3,00 €: ΑΒ 3,00 € and 3,01 € are ties, 3,02 € is not.
+    expect(cheapestLine(w(1.5), 0, false, fmt, nameOf)).toBeNull();
+    expect(cheapestLine(w(1.505), 0, false, fmt, nameOf)).toBeNull();
+    expect(cheapestLine(w(1.51), 0, false, fmt, nameOf)).toBe('Όλη η λίστα φθηνότερα: Σκλαβενίτης 3,00 €');
+  });
+
+  it('is silent when a line is left out, or the list is empty', () => {
+    expect(cheapestLine(compareBasket(two, full(1.5, 2)), 1, false, fmt, nameOf)).toBeNull();
+    expect(cheapestLine(compareBasket([], {}), 0, false, fmt, nameOf)).toBeNull();
   });
 });
