@@ -225,7 +225,8 @@ export default function SearchScreen() {
 
   const openAisle = (id: string) => {
     noteInterest('filter', { category: id });
-    router.navigate({ pathname: '/deals', params: { category: id } });
+    // A page on top of the search, so Back returns here (round 7).
+    router.push({ pathname: '/aisle', params: { category: id } });
   };
 
   const clear = () => {

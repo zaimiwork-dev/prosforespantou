@@ -58,7 +58,9 @@ function initialFilters(chain?: string, category?: string, sort?: DealSort): Fil
 // A stable empty list, so a missing /meta does not hand the filter sheet a new array every render.
 const NO_CATEGORIES: { id: string; label: string; full: string; offers: number }[] = [];
 
-export default function DealsScreen() {
+// `asPage`: opened as the «aisle» page (app/aisle.tsx), under a top bar that
+// already says where you are — no own title, no top inset.
+export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {}) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -245,7 +247,7 @@ export default function DealsScreen() {
   const header = (
     <View>
       <View style={styles.titleBlock}>
-        <Text style={styles.h2}>Προσφορές</Text>
+        {asPage ? null : <Text style={styles.h2}>Προσφορές</Text>}
         {total !== null ? <Text style={styles.sub}>{total.toLocaleString('el-GR')} προσφορές</Text> : null}
         {applied ? (
           <View style={styles.appliedRow}>
@@ -325,7 +327,7 @@ export default function DealsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <SafeAreaView style={styles.screen} edges={asPage ? [] : ['top']}>
       <FlatList
         ref={listRef}
         data={status === 'ready' ? arranged : []}
