@@ -1,0 +1,39 @@
+name: Keep the app awake
+
+# Before launch almost nobody uses the app, so Vercel puts the server to sleep
+# and the first request after a quiet spell takes ~7–8 s (measured 2026-12-13:
+# 7.5 s cold vs 0.3–1.6 s warm). Pinging the app's main API routes every
+# ~10 minutes during the day keeps them warm. Free: the repo is public.
+# Owner OK 2026-12-13. Switch it off once real traffic keeps the server awake.
+# NB GitHub may start scheduled runs late at busy times, and pauses schedules
+# after 60 days without any repository activity.
+on:
+  schedule:
+    # 04:00–21:50 UTC = 06:00–23:50 Athens in winter, 07:00–00:50 in summer.
+    - cron: '*/10 4-21 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # The routes the app opens with (Αρχική, Προσφορές, Αναζήτηση, «Όλα τα
+      # προϊόντα»). `_w` makes each URL new, so the CDN cannot answer for the
+      # server and the server itself wakes. GET only: nothing is counted as a
+      # visit. A failed ping never fails the job.
+      - name: Ping the app's API
+        run: |
+          base=https://prosforespantou.gr/api/v1
+          w=$(date +%s)
+          q='%CE%B3%CE%B1%CE%BB%CE%B1' # «γαλα»
+          for path in "meta" "feed" "deals" "browse" "search?q=$q" "products?q=$q" "suggest?q=%CE%B3%CE%B1"; do
+            case "$path" in *\?*) sep='&' ;; *) sep='?' ;; esac
+            curl -s -o /dev/null --max-time 30 -w "%{http_code} %{time_total}s  $path\n" "$base/$path${sep}_w=$w" || echo "failed  $path"
+          done
