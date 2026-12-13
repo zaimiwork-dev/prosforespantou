@@ -6,7 +6,7 @@
 //            accents and final sigma, so the text is sent as typed), narrowed
 //            and sorted on the phone with facets built from the results
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -342,12 +342,14 @@ export default function SearchScreen() {
           {kinds.length > 0 ? (
             <View style={styles.kinds}>
               <Text style={styles.kindsTitle}>Τι είδους;</Text>
-              <View style={styles.kindsRow}>
+              {/* One sideways row, like the store chips: wrapped, 5 kinds took 4
+                  rows and pushed the results off the first screen (lead 12-14). */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.kindsRow}>
                 <Chip label="Όλα" selected={kind === null} onPress={() => run(searched, undefined, true)} />
                 {kinds.map((f) => (
                   <Chip key={f.key} label={`${f.label} (${f.count})`} selected={kind === f.key} onPress={() => pickKind(f.key)} />
                 ))}
-              </View>
+              </ScrollView>
             </View>
           ) : null}
           <ResultBar
@@ -557,7 +559,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     kinds: { marginBottom: Space[3] },
     kindsTitle: { ...T.text.bodyStrong, color: C.ink, marginBottom: Space[2] },
     // Wraps (never scrolls sideways) so every kind is visible in large text.
-    kindsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
+    kindsRow: { flexDirection: 'row', gap: Space[2], paddingRight: Space[4] },
     sortNote: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[2] },
     skeleton: { marginHorizontal: -Space[4], marginTop: Space[3] },
     state: { alignItems: 'center', paddingVertical: Space[6] },
