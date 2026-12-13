@@ -25,9 +25,53 @@
 
 import { expandSearch, normalizeSearchText } from './search-rank.ts';
 import { DEPARTMENTS } from './categories.ts';
+import { typeOf } from './search-facets.ts';
 
 export const MAX_TERMS = 6000;
-export const MAX_SUGGESTED_TERMS = 8;
+// Like Google: a few good completions, not a list (owner 2026-12-14: 3–4).
+export const MAX_SUGGESTED_TERMS = 4;
+// A past search counts once enough different people made it (sessions, not
+// repeats); a single word from the catalogue needs this many offers to be
+// worth saying, a phrase fewer.
+export const MIN_SEARCH_SESSIONS = 2;
+export const MIN_WORD_OFFERS = 5;
+export const MIN_PHRASE_OFFERS = 3;
+export const MIN_TYPE_OFFERS = 2;
+const MAX_SEARCH_WORDS = 3;
+const MAX_SEARCH_LEN = 28;
+// Words that are never a completion: «καφέ» the colour (the drink is «καφές»).
+const COLOUR_WORDS = new Set(['καφε', 'καφε-']);
+
+// «What kind?» completions: the phrase a shopper would say, the word a tap
+// searches, and the browse-tree type it narrows to (lib/browse-tree leaves).
+// They are offered only while that type has offers (index.types).
+// Cheap pre-check before placing a name in the browse tree (~0.1 ms each, 13k
+// offers): only names that can be coffee, milk or cheese are placed.
+const KIND_WORDS = /καφ|coffee|espresso|nescaf|γαλ|γάλ|milk|τυρ|φετ|φέτ|κασ[εέ]ρ|γραβι|cheese|ροφημ|ρόφημ/i;
+
+const TYPE_PHRASES: { text: string; q: string; type: string }[] = [
+  { text: 'Καφές ελληνικός', q: 'καφές', type: 'drinks/coffee/greek' },
+  { text: 'Καφές φίλτρου', q: 'καφές', type: 'drinks/coffee/filter' },
+  { text: 'Καφές στιγμιαίος', q: 'καφές', type: 'drinks/coffee/instant' },
+  { text: 'Καφές espresso', q: 'καφές', type: 'drinks/coffee/espresso' },
+  { text: 'Καφές cappuccino', q: 'καφές', type: 'drinks/coffee/cappuccino' },
+  { text: 'Γάλα φρέσκο', q: 'γάλα', type: 'dairy/milk/fresh' },
+  { text: 'Γάλα υψηλής παστερίωσης', q: 'γάλα', type: 'dairy/milk/uht' },
+  { text: 'Γάλα εβαπορέ', q: 'γάλα', type: 'dairy/milk/evaporated' },
+  { text: 'Γάλα χωρίς λακτόζη', q: 'γάλα', type: 'dairy/milk/lactosefree' },
+  { text: 'Γάλα κατσικίσιο', q: 'γάλα', type: 'dairy/milk/goat' },
+  { text: 'Γάλα σοκολατούχο', q: 'γάλα', type: 'dairy/milk/chocolate' },
+  { text: 'Φέτα', q: 'φέτα', type: 'cheese/white/feta' },
+  { text: 'Κασέρι', q: 'κασέρι', type: 'cheese/yellow/kasseri' },
+  { text: 'Γραβιέρα', q: 'γραβιέρα', type: 'cheese/yellow/graviera' },
+  { text: 'Τυρί φέτα', q: 'τυρί', type: 'cheese/white/feta' },
+  { text: 'Τυρί κασέρι', q: 'τυρί', type: 'cheese/yellow/kasseri' },
+  { text: 'Τυρί γραβιέρα', q: 'τυρί', type: 'cheese/yellow/graviera' },
+  { text: 'Τυρί τριμμένο', q: 'τυρί', type: 'cheese/yellow/grated' },
+  { text: 'Τυρί κρέμα', q: 'τυρί', type: 'cheese/spread' },
+  { text: 'Τυρί light', q: 'τυρί', type: 'cheese/yellow/light' },
+  { text: 'Τυρί σε φέτες', q: 'τυρί', type: 'cheese/yellow/sliced' },
+];
 export const MAX_SUGGESTED_DEPARTMENTS = 3;
 // A capitals-only word of at most this many letters is a truncation when a
 // longer word starting with it is this many times more common.
@@ -51,15 +95,27 @@ export type SuggestTerm = [string, number, number];
 export type SuggestIndex = {
   departments: { id: string; label: string; count: number }[];
   terms: SuggestTerm[];
+  // What real people searched (and found something for): [text, distinct
+  // sessions]. Absent in an index cached before 2026-12-14.
+  searches?: [string, number][];
+  // Offers per «what kind?» key of the browse tree (lib/search-facets):
+  // «drinks/coffee/greek» → 24. Gates the type completions below.
+  types?: Record<string, number>;
 };
+
+// text: what the row says. q (+ type): what a tap searches — «καφές ελληνικός»
+// searches «καφές» narrowed to the type «drinks/coffee/greek». Without q the
+// text itself is searched.
+export type SuggestedTerm = { text: string; count: number; q?: string; type?: string };
 
 export type SuggestResult = {
   query: string;
-  terms: { text: string; count: number }[];
+  terms: SuggestedTerm[];
   categories: { id: string; label: string; count: number }[];
 };
 
 type Row = { productName?: string | null; category?: string | null };
+type SearchRow = { query: string; sessions: number };
 
 const OTHER = 'Άλλο';
 const DEPT_SET = new Set<string>(DEPARTMENTS);
@@ -132,15 +188,21 @@ function bump(map: Map<string, Acc>, key: string, raw: string, dept: number, by 
   if (dept >= 0) a.depts.set(dept, (a.depts.get(dept) ?? 0) + by);
 }
 
-export function buildSuggestIndex(rows: Row[], labels: Record<string, string> = {}): SuggestIndex {
+export function buildSuggestIndex(rows: Row[], labels: Record<string, string> = {}, searchRows: SearchRow[] = []): SuggestIndex {
   const deptIds = DEPARTMENTS.filter((d) => d !== OTHER);
   const deptIndex = new Map<string, number>(deptIds.map((d, i) => [d, i]));
   const deptCount = deptIds.map(() => 0);
   const acc = new Map<string, Acc>();
+  const types: Record<string, number> = {};
+  const typeKeys = new Set(TYPE_PHRASES.map((t) => t.type));
 
   for (const row of rows) {
     const name = (row.productName ?? '').trim();
     if (!name) continue;
+    // Only the kinds a completion can name are counted (and only products of
+    // those groups are placed: the placement is the dearer part of this loop).
+    const kind = KIND_WORDS.test(name) ? typeOf({ productName: name, category: row.category, ptype: null }) : null;
+    if (kind && typeKeys.has(kind.key)) types[kind.key] = (types[kind.key] ?? 0) + 1;
     const cat = row.category && DEPT_SET.has(row.category) ? row.category : OTHER;
     const dept = deptIndex.get(cat) ?? -1;
     if (dept >= 0) deptCount[dept]++;
@@ -240,8 +302,54 @@ export function buildSuggestIndex(rows: Row[], labels: Record<string, string> = 
   if (terms.length > MAX_TERMS) terms.length = MAX_TERMS;
 
   const departments = deptIds.map((id, i) => ({ id, label: labels[id] ?? id, count: deptCount[i] }));
-  return { departments, terms };
+  return { departments, terms, searches: buildSearches(searchRows), types };
 }
+
+// Past searches → one entry per normalised text (accents, case, ς folded) with
+// the sessions that made it, the nicest spelling shown. Long ones (a tapped
+// product name), numbers and anything few people searched are dropped.
+function buildSearches(rows: SearchRow[]): [string, number][] {
+  const by = new Map<string, { forms: Map<string, number>; sessions: number }>();
+  for (const r of rows) {
+    const raw = (r.query ?? '').trim().replace(/\s+/g, ' ');
+    if (!raw || raw.length > MAX_SEARCH_LEN || raw.split(' ').length > MAX_SEARCH_WORDS || /\d/.test(raw)) continue;
+    const key = normalizeSearchText(raw);
+    if (key.length < 3 || r.sessions <= 0) continue;
+    const a = by.get(key) ?? { forms: new Map(), sessions: 0 };
+    a.sessions += r.sessions;
+    a.forms.set(raw, (a.forms.get(raw) ?? 0) + r.sessions);
+    by.set(key, a);
+  }
+  const out: [string, number][] = [];
+  for (const a of by.values()) {
+    if (a.sessions < MIN_SEARCH_SESSIONS) continue;
+    let best = '';
+    let bq = -1;
+    let bn = -1;
+    for (const [f, n] of a.forms) {
+      const q = quality(f);
+      if (q > bq || (q === bq && n > bn)) {
+        best = f;
+        bq = q;
+        bn = n;
+      }
+    }
+    out.push([best, a.sessions]);
+  }
+  return out.sort((x, y) => y[1] - x[1] || x[0].length - y[0].length).slice(0, 3000);
+}
+
+// A completion that is noise whatever its count: the colour «καφέ», a
+// one-letter word («Γάλα Δ»).
+function isNoise(text: string): boolean {
+  const words = text.split(' ');
+  if (words.some((w) => w.replace(/[^\p{L}\p{N}]/gu, '').length < 2)) return true;
+  return words.some((w) => COLOUR_WORDS.has(normalizeSearchText(w)));
+}
+
+// Too few offers to be what someone is after («Καφεστία 2»): listed after the
+// ones with enough, never instead of them — a rare word beats no completion.
+const isWeak = (text: string, count: number) => count < (text.includes(' ') ? MIN_PHRASE_OFFERS : MIN_WORD_OFFERS);
 
 // 0 = the normalised phrase starts with the query, 1 = a later word does, -1 = no.
 function matchTier(norm: string, q: string): number {
@@ -293,19 +401,71 @@ export function suggest(index: SuggestIndex, rawQuery: string): SuggestResult {
       a.i - b.i,
   );
 
-  const taken: number[] = [];
-  const seen = new Set<string>();
+  // The catalogue's phrases, noise out, base word before the longer word that
+  // only extends it. Used last (fallback) except for the department row.
+  const catalogue: number[] = [];
+  const caseSeen = new Set<string>();
   for (const h of baseFirst(hits, norms, index.terms)) {
     const norm = norms[h.i];
-    if (seen.has(norm)) continue;
+    if (caseSeen.has(norm) || isNoise(index.terms[h.i][0])) continue;
     // «Κοτόπουλου» under «Κοτόπουλο» is the same search in another case.
-    if (isWord(norm) && taken.some((j) => isWord(norms[j]) && sameWordOtherCase(norms[j], norm))) continue;
-    seen.add(norm);
-    taken.push(h.i);
-    const [text, count] = index.terms[h.i];
-    out.terms.push({ text, count });
-    if (out.terms.length >= MAX_SUGGESTED_TERMS) break;
+    if (isWord(norm) && catalogue.some((j) => isWord(norms[j]) && sameWordOtherCase(norms[j], norm))) continue;
+    caseSeen.add(norm);
+    catalogue.push(h.i);
+    if (catalogue.length >= 40) break;
   }
+  // Stable: strong first, then weak, each keeping its order.
+  catalogue.sort((x, y) => Number(isWeak(index.terms[x][0], index.terms[x][1])) - Number(isWeak(index.terms[y][0], index.terms[y][1])));
+  const taken = catalogue;
+
+  // What goes under the field, best first, at most MAX_SUGGESTED_TERMS:
+  //  1. the word being typed, finished («καφ» → Καφές);
+  //  2. kinds of the thing («καφές ελληνικός», «γάλα χωρίς λακτόζη») — a tap
+  //     narrows the search to that kind;
+  //  3. what other people searched, found something for;
+  //  4. only then the catalogue's own words and brands.
+  const chosen = new Set<string>();
+  let exact: SuggestedTerm | undefined;
+  const sameAsChosen = (norm: string) =>
+    chosen.has(norm) || (isWord(norm) && [...chosen].some((c) => isWord(c) && sameWordOtherCase(c, norm)));
+  const push = (t: SuggestedTerm) => {
+    if (out.terms.length >= MAX_SUGGESTED_TERMS) return;
+    const norm = normalizeSearchText(t.text).replace(/\s+/g, ' ');
+    if (sameAsChosen(norm)) return;
+    // The word as typed is no completion (the first row already searches it);
+    // it is only kept, with its offer count, when there is room left.
+    if (norm === base) {
+      exact ??= t;
+      return;
+    }
+    chosen.add(norm);
+    out.terms.push({ ...t, text: upperFirst(t.text) });
+  };
+  const offersOf = offerCounts(index, norms);
+  const searches = (index.searches ?? []).map(([text, n]) => ({ text, n, norm: normalizeSearchText(text).replace(/\s+/g, ' ') }));
+  const pastHits = searches.filter((x) => x.norm.startsWith(base) && !isNoise(x.text));
+
+  const kindOffers = (type: string) => index.types?.[type] ?? 0;
+  const kinds = base.length >= 3 && index.types
+    ? TYPE_PHRASES
+        .filter((t) => normalizeSearchText(t.text).startsWith(base) && kindOffers(t.type) >= MIN_TYPE_OFFERS)
+        .sort((x, y) => kindOffers(y.type) - kindOffers(x.type))
+    : [];
+  const asTerm = (t: (typeof TYPE_PHRASES)[number]): SuggestedTerm => ({ text: t.text, count: kindOffers(t.type), q: t.q, type: t.type });
+  // «φετ» → Φέτα (the cheese, narrowed) before «Φέτες» (the commonest word).
+  kinds.filter((t) => !t.text.includes(' ')).forEach((t) => push(asTerm(t)));
+  if (!base.includes(' ') && out.terms.length === 0) {
+    const pastWord = pastHits.find((x) => isWord(x.norm));
+    if (pastWord) push({ text: pastWord.text, count: offersOf.get(pastWord.norm) ?? 0 });
+    else if (pastHits.length === 0) {
+      const w = catalogue.find((j) => isWord(norms[j]) && norms[j].startsWith(base));
+      if (w !== undefined) push({ text: index.terms[w][0], count: index.terms[w][1] });
+    }
+  }
+  kinds.filter((t) => t.text.includes(' ')).forEach((t) => push(asTerm(t)));
+  for (const x of pastHits) push({ text: x.text, count: offersOf.get(x.norm) ?? 0 });
+  for (const j of catalogue) push({ text: index.terms[j][0], count: index.terms[j][1] });
+  if (exact && out.terms.length < MAX_SUGGESTED_TERMS) out.terms.push({ ...exact, text: upperFirst(exact.text) });
 
   // Departments: those whose own name has a word starting with the query, then
   // the ONE department the first suggestion lives in. Not every department a
@@ -333,6 +493,17 @@ export function suggest(index: SuggestIndex, rawQuery: string): SuggestResult {
 }
 
 const isWord = (norm: string) => !norm.includes(' ');
+const upperFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+const countMemo = new WeakMap<SuggestIndex, Map<string, number>>();
+function offerCounts(index: SuggestIndex, norms: string[]): Map<string, number> {
+  let m = countMemo.get(index);
+  if (!m) {
+    m = new Map(index.terms.map((t, i) => [norms[i], t[1]]));
+    countMemo.set(index, m);
+  }
+  return m;
+}
 
 // Case endings a Greek noun takes without becoming another product: «Κοτόπουλο /
 // Κοτόπουλου», «Φρούτα / Φρούτων», «Γιαούρτι / Γιαουρτιού», «Σοκολάτα /

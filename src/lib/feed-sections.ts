@@ -27,7 +27,8 @@ export type RailRow = {
 };
 
 // What the app needs to open «Όλες» for a rail: parameters of /api/v1/deals.
-export type FeedSeeAll = { chain?: string; category?: string; sort?: string } | null;
+// `screen` opens a dedicated app screen instead of the offers list (2026-12-14: «essentials»).
+export type FeedSeeAll = { chain?: string; category?: string; sort?: string; screen?: 'essentials' } | null;
 
 export type FeedSection<T> = {
   id: string;

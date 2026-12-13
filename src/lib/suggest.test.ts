@@ -60,7 +60,7 @@ describe('suggest', () => {
   });
 
   it('never invents counts: a phrase counts each offer once', () => {
-    const r = suggest(idx, 'γαλα');
+    const r = suggest(idx, 'γαλ');
     const gala = r.terms.find((t) => t.text === 'Γάλα')!;
     // Γάλα ΔΕΛΤΑ ×6, ΓΑΛΑ ΒΛΑΧΑΣ ×3 and «Ωμή Ζελατίνη με Γάλα» ×1
     expect(gala.count).toBe(10);
@@ -102,13 +102,13 @@ describe('suggest', () => {
     expect(suggest(idx, '  ').categories).toEqual([]);
   });
 
-  it('caps at 8 terms and 3 departments', () => {
+  it('caps at 4 completions (like a search box, not a list) and 3 departments', () => {
     // 40 distinct made-up brands, in Greek letters only (a word mixing scripts is skipped)
     const abc = 'αβγδεζηθικλμνξοπρστυφχψω';
     const many = buildSuggestIndex(
       Array.from({ length: 40 }, (_, i) => ({ productName: `Μπισκότα Μάρκα${abc[i % 24]}${abc[Math.floor(i / 24)]}κ Κλασικά`, category: 'Σνακ & Γλυκά' })),
     );
-    expect(suggest(many, 'μπισ').terms.length).toBe(8);
+    expect(suggest(many, 'μπισ').terms.length).toBe(4);
   });
 });
 
@@ -267,5 +267,84 @@ describe('index size', () => {
     const t0 = performance.now();
     for (let i = 0; i < 20; i++) suggest(idx, 'κα');
     expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
+
+// 2026-12-14 (owner): «a small recommendation like Google, 3–4 things», and
+// «when I type καφές I want to choose what type of coffee».
+describe('suggest — a few good completions', () => {
+  const COFFEE_D = 'Πρωινό & Ροφήματα';
+  const build = (items: [string, string, number][], searches: { query: string; sessions: number }[] = []) => {
+    const r: { productName: string; category: string }[] = [];
+    for (const [name, category, n] of items) for (let i = 0; i < n; i++) r.push({ productName: name, category });
+    return buildSuggestIndex(r, {}, searches);
+  };
+  const coffee: [string, string, number][] = [
+    ['Λουμίδης Παπαγάλος Ελληνικός Καφές 193g', COFFEE_D, 6],
+    ['Jacobs Καφές Φίλτρου 250g', COFFEE_D, 5],
+    ['Nescafe Classic Στιγμιαίος Καφές 200g', COFFEE_D, 7],
+    ['Lavazza Καφές Espresso 250g', COFFEE_D, 4],
+    ['Νεσκαφέ Καφές Freddo Cappuccino 250ml', COFFEE_D, 3],
+    ['Σοκολάτα Υγείας Καφέ Χρώμα 100g', 'Σνακ & Γλυκά', 9],
+    ['Καφέ Πλακάκια Δαπέδου 30x30', 'Άλλο', 8],
+    ['Ρόφημα Καφεΐνη Boost 250ml', COFFEE_D, 4],
+    ['Καφεστία Καφές 50g', COFFEE_D, 2],
+  ];
+  const texts = (r: ReturnType<typeof suggest>) => r.terms.map((t) => t.text);
+
+  it('never returns more than 4', () => {
+    expect(suggest(build(coffee), 'καφ').terms.length).toBeLessThanOrEqual(4);
+  });
+
+  it('offers the kinds of coffee, each narrowing the search to that kind', () => {
+    const r = suggest(build(coffee), 'καφ');
+    const kinds = r.terms.filter((t) => t.type);
+    expect(kinds.length).toBeGreaterThanOrEqual(2);
+    for (const k of kinds) expect(k.q).toBe('καφές');
+    expect(kinds.map((t) => t.type)).toContain('drinks/coffee/greek');
+    // a kind nobody has on offer is not offered
+    expect(texts(r)).not.toContain('γάλα φρέσκο');
+  });
+
+  it('typed in full, all four slots are kinds (the word itself is the first row)', () => {
+    const r = suggest(build(coffee), 'καφές');
+    expect(r.terms.length).toBe(4);
+    expect(r.terms.every((t) => t.type)).toBe(true);
+  });
+
+  it('drops the colour «καφέ», one-letter tails and the one-offer oddities', () => {
+    const t = texts(suggest(build([...coffee, ['Γάλα Δ', 'Άλλο', 6]]), 'καφ'));
+    expect(t).not.toContain('Καφέ');
+    expect(t.some((x) => /^καφε$/i.test(x.normalize('NFD').replace(/[̀-ͯ]/g, '')))).toBe(false);
+    expect(suggest(build([['Γάλα Δ Φρέσκο', DAIRY, 6], ['Γάλα ΔΕΛΤΑ', DAIRY, 6]]), 'γαλ').terms.some((x) => x.text.split(' ').some((w) => w.length < 2))).toBe(false);
+  });
+
+  it('a rare word is listed after the common ones, not instead of them', () => {
+    const t = texts(suggest(build(coffee), 'καφ'));
+    const i = t.indexOf('Καφεστία');
+    if (i !== -1) expect(i).toBe(t.length - 1);
+    expect(t[0]).toBe('Καφές');
+  });
+
+  it('what several different people searched comes before the catalogue, one person repeating does not count', () => {
+    const idx = build(
+      [['Ξηροί Καρποί Μείγμα 200g', 'Σνακ & Γλυκά', 6], ['Ξύδι Μπαλσάμικο 250ml', 'Είδη Παντοπωλείου', 6], ['Ξύλινα Κουτάλια 3τεμ', 'Άλλο', 20]],
+      [
+        { query: 'ξύδι μπαλσάμικο', sessions: 5 },
+        { query: 'Ξύδι Μπαλσάμικο', sessions: 2 },
+        { query: 'ξυλο', sessions: 1 },
+        { query: 'ξηρος καρπος 2 κιλα', sessions: 9 },
+      ],
+    );
+    const t = texts(suggest(idx, 'ξυ'));
+    // past searches are merged by accents/case; one session is not enough
+    expect(idx.searches).toEqual([['ξύδι μπαλσάμικο', 7]]);
+    expect(t).toContain('Ξύδι μπαλσάμικο');
+    expect(t.indexOf('Ξύδι μπαλσάμικο')).toBeLessThan(t.indexOf('Ξύλινα'));
+    expect(t).not.toContain('ξυλο');
+  });
+
+  it('keeps the department row', () => {
+    expect(suggest(build(coffee), 'καφ').categories.length).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,8 @@
-// GET /api/v1/suggest?q=γαλ — completions while the shopper types: up to 8
-// phrases with offer counts and up to 3 departments. Answered from a cached
+// GET /api/v1/suggest?q=γαλ — completions while the shopper types, like a
+// search box: up to 4 (the word finished, kinds of it such as «Γάλα χωρίς
+// λακτόζη» that carry `q` + `type` for the search, what other people searched,
+// then the catalogue's words) with offer counts, and up to 3 departments.
+// Answered from a cached
 // in-memory index (get-suggest-index), never a per-keystroke table scan; the
 // rate limit is generous because every keystroke (debounced) is one call.
 import * as Sentry from '@sentry/nextjs';

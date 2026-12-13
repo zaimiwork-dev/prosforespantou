@@ -47,6 +47,8 @@ const CARD_SELECT = {
 const HOT: any = [{ hotScore: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }];
 
 const RAIL = 12; // cards per rail
+const ESSENTIALS_RAIL = 12; // «Τα βασικά»: kinds in the rail; the full page has them all
+const ESSENTIALS_MIN_KINDS = 4;
 // Department pools: the hottest 150, then each chain's best 8 (balanceByChain).
 const DEPT_FETCH = 150;
 const DEPT_PER_CHAIN = 8;
@@ -151,7 +153,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       const keep = <T extends Row>(rows: T[]): T[] => (allow ? rows.filter((r) => r.supermarket != null && allow.has(r.supermarket)) : rows);
       const [pools, essentials, mine] = await Promise.all([
         getFeedPools(),
-        getWeeklyEssentials(),
+        getWeeklyEssentials({ chains: allow ? [...allow] : undefined, limit: ESSENTIALS_RAIL }),
         chains.length > 0 && !allow ? getPersonalPool([], chains, 60) : Promise.resolve({ deals: [] as Row[] }),
       ]);
       // Department pools a few at a time: the pooler behind DATABASE_URL is
@@ -201,11 +203,16 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         pickRail(capPerCategory<Row>(bySaving(keep(savings).filter(staple), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), 3), { limit: RAIL, seen }),
       );
 
-      // 3. Staples at their cheapest per kilo/litre.
-      const ess = keep(essentials as Row[]).filter((d) => !seen.has(d.id) && !(d.productId && seen.has(`p:${d.productId}`))).slice(0, 14);
-      if (ess.length >= 4) {
-        for (const d of ess) { seen.add(d.id); if (d.productId) seen.add(`p:${d.productId}`); }
-        add({ id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Η φθηνότερη προσφορά, ανά κιλό ή λίτρο', seeAll: null }, ess);
+      // 3. «Τα βασικά της εβδομάδας»: one recognised offer per household basic,
+      //    picked inside the shopper's stores (getWeeklyEssentials). A fixed
+      //    list, so it may repeat a product shown above and is NOT added to
+      //    `seen`; shown whenever at least four kinds have an offer.
+      const ess = essentials as Row[];
+      if (ess.length >= ESSENTIALS_MIN_KINDS) {
+        add(
+          { id: 'essentials', title: 'Τα βασικά της εβδομάδας', subtitle: 'Μία προσφορά για κάθε είδος που αγοράζεις συχνά', seeAll: { screen: 'essentials' } },
+          ess,
+        );
       }
 
       // 4. Recommended: ONE rail mixed from the aisles this phone looks at most

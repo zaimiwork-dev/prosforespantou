@@ -5,7 +5,7 @@ import { unstable_cache } from 'next/cache';
 import { dedupeDeals } from '@/lib/dedupe-deals';
 import { capPerFamily } from '@/lib/deal-family';
 import { activePublicDealWhere, withPublicDealVisibility } from '@/lib/public-deal-filters';
-import { ESSENTIALS, pickEssentials } from '@/lib/weekly-essentials';
+import { ESSENTIALS, matchesEssential, normalizeName, pickEssentials, type Recognition } from '@/lib/weekly-essentials';
 import { cardUnitPrice } from '@/lib/api/deal-card';
 import { orderByUnit } from '@/lib/unit-sort';
 
@@ -325,22 +325,74 @@ export async function getEndingSoonDeals(limit = 10) {
   }
 }
 
-// «Τα βασικά της εβδομάδας» (lib/weekly-essentials): the cheapest active offer
-// per staple, per kilo/litre/piece, across ALL chains — it is a comparison
-// rail, so it deliberately ignores «Τα καταστήματά μου» (a Lidl-only shopper
-// still wants to know milk is cheaper elsewhere this week).
-// Reads only the staple departments (~7k rows, 5 columns) and matches names in
-// JS: Postgres ILIKE is accent-sensitive (γάλα ≠ γαλα), the regexes are not.
+// «Τα βασικά της εβδομάδας» (lib/weekly-essentials): per staple, the best value
+// RECOGNISED offer (a product sold at 2+ chains, or from a brand with products
+// at 3+ chains), per kilo/litre/piece. The pick is made inside the shopper's
+// stores when they chose «μόνο τα δικά μου» (`chains`), never by filtering a
+// global list afterwards.
+// Reads only the staple departments and matches names in JS: Postgres ILIKE is
+// accent-sensitive (γάλα ≠ γαλα), the regexes are not.
 const ESSENTIAL_DEPARTMENTS = Array.from(new Set(ESSENTIALS.flatMap((e) => e.departments)));
 
-const getWeeklyEssentialsCached = unstable_cache(
+// Every active offer that is some staple, with how well known its product is.
+// One cache entry for everybody (a few hundred rows); picks are cheap pure JS.
+const getEssentialCandidates = unstable_cache(
   async () => {
     const now = new Date();
-    const rows = await prisma.discount.findMany({
+    const all = await prisma.discount.findMany({
       where: activePublicDealWhere(now, { category: { in: ESSENTIAL_DEPARTMENTS } }),
-      select: { id: true, productName: true, category: true, discountedPrice: true, supermarket: true },
+      select: {
+        id: true, productId: true, productName: true, category: true, discountedPrice: true,
+        supermarket: true, hotScore: true, comparisonCount: true, product: { select: { brand: true } },
+      },
     });
-    const picks = pickEssentials(rows);
+    const rows = all.filter((r) => ESSENTIALS.some((e) => matchesEssential(e, r.productName, r.category)));
+    if (rows.length === 0) return [];
+
+    // Chains whose catalogue holds this very product …
+    const productIds = [...new Set(rows.map((r) => r.productId).filter((x): x is string => !!x))];
+    const perProduct = new Map<string, number>();
+    if (productIds.length > 0) {
+      const found = await prisma.$queryRaw<{ id: string; n: number }[]>`
+        select product_id::text as id, count(distinct supermarket)::int as n
+        from chain_product_mappings where product_id = any(${productIds}::uuid[]) group by 1`;
+      for (const f of found) perProduct.set(f.id, f.n);
+    }
+    // … and chains that sell ANY product of its brand.
+    const brands = [...new Set(rows.map((r) => r.product?.brand).filter((x): x is string => !!x))];
+    const perBrand = new Map<string, Set<string>>();
+    if (brands.length > 0) {
+      const found = await prisma.$queryRaw<{ brand: string; supermarket: string }[]>`
+        select distinct p.brand, m.supermarket
+        from products p join chain_product_mappings m on m.product_id = p.id
+        where p.brand = any(${brands}::text[])`;
+      for (const f of found) {
+        const key = normalizeName(f.brand);
+        if (!perBrand.has(key)) perBrand.set(key, new Set());
+        perBrand.get(key)!.add(f.supermarket);
+      }
+    }
+    return rows.map((r) => {
+      const recognition: Recognition = {
+        productChains: r.productId ? perProduct.get(r.productId) ?? 0 : 0,
+        brandChains: r.product?.brand ? perBrand.get(normalizeName(r.product.brand))?.size ?? 0 : 0,
+        comparisonCount: r.comparisonCount ?? 0,
+      };
+      return {
+        id: r.id, productName: r.productName, category: r.category, discountedPrice: r.discountedPrice,
+        supermarket: r.supermarket, hotScore: r.hotScore, recognition,
+      };
+    });
+  },
+  ['deals:essential-candidates:v1'],
+  { tags: ['deals:default'], revalidate: 300 }
+);
+
+// One cache entry per set of stores (key = sorted chain ids, '' = every chain).
+const getWeeklyEssentialsFor = unstable_cache(
+  async (key: string, limit: number) => {
+    const allow = key ? new Set(key.split(',')) : null;
+    const picks = pickEssentials(await getEssentialCandidates(), ESSENTIALS, { allow }).slice(0, limit);
     if (picks.length === 0) return [];
 
     const full = await prisma.discount.findMany({
@@ -354,13 +406,15 @@ const getWeeklyEssentialsCached = unstable_cache(
       return [{ ...d, essential: { id: p.id, label: p.label, chainCount: p.chainCount } }];
     });
   },
-  ['deals:essentials'],
+  ['deals:essentials:v2'],
   { tags: ['deals:default'], revalidate: 300 }
 );
 
-export async function getWeeklyEssentials() {
+// chains: the shopper's stores when «μόνο τα δικά μου» is on (omit = all chains).
+export async function getWeeklyEssentials(opts: { chains?: string[]; limit?: number } = {}) {
   try {
-    return await getWeeklyEssentialsCached();
+    const key = [...new Set(opts.chains ?? [])].sort().join(',');
+    return await getWeeklyEssentialsFor(key, opts.limit ?? 12);
   } catch (error) {
     Sentry.captureException(error);
     return [];

@@ -19,7 +19,7 @@ export function SuggestionList({
   typed: string;
   data: SuggestResponse | null;
   onSearch: () => void;
-  onTerm: (text: string) => void;
+  onTerm: (term: SuggestResponse['terms'][number]) => void;
   onCategory: (c: { id: string; label: string }) => void;
 }) {
   const T = useType();
@@ -49,7 +49,7 @@ export function SuggestionList({
       {data?.terms.map((t) => (
         <Pressable
           key={t.text}
-          onPress={() => onTerm(t.text)}
+          onPress={() => onTerm(t)}
           accessibilityRole="button"
           accessibilityLabel={`${t.text}, ${t.count} προσφορές`}
           style={({ pressed }) => [s.row, s.line, pressed && s.pressed]}>

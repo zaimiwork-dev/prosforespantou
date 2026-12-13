@@ -13,7 +13,9 @@
 // '=' = must start a word; a trailing '=' = must end a word.
 
 export type BrowseLeaf = { id: string; label: string; terms: string[] };
-export type BrowseSub = { id: string; label: string; terms: string[]; leaves?: BrowseLeaf[] };
+// other: the name a search facet gives the products of this subgroup that match
+// none of its leaves («Άλλα λευκά τυριά»); the subgroup's own label when absent.
+export type BrowseSub = { id: string; label: string; terms: string[]; leaves?: BrowseLeaf[]; other?: string };
 // fallback: the subgroup a product of this group's department gets when no
 // words match anywhere (only where the department is reliable on its own).
 // exclude: words that mean «not this group» («Νερό γεύση λεμόνι» is not fruit).
@@ -70,7 +72,15 @@ export const BROWSE_TREE: BrowseGroup[] = [
       { id: 'milk', label: 'Γάλα', terms: [
         '=γαλα=', 'milk', 'ροφημα βρωμ', 'ροφημα αμυγδ', 'ροφημα σογι', 'ροφημα γαλακτ', 'ροφημα καρυδ', 'ροφημα ρυζ',
         'ροφημα καρπ', 'εβαπορε', 'εβαπ', 'συμπυκνωμ', 'ζαχαρουχο', 'σοκολατουχ', 'oatly', 'alpro', 'καρποσ', 'γαλακτοσ αγελ',
-        'γαλα αγελαδ', 'κατσικισιο γαλα', 'αριανι', 'ξινογαλ', 'βουτυρογαλ'] },
+        'γαλα αγελαδ', 'κατσικισιο γαλα', 'αριανι', 'ξινογαλ', 'βουτυρογαλ'], other: 'Άλλα γάλατα', leaves: [
+        { id: 'plant', label: 'Φυτικά ροφήματα', terms: ['ροφημα βρωμ', 'ροφημα αμυγδ', 'ροφημα σογι', 'ροφημα καρυδ', 'ροφημα ρυζ', 'ροφημα καρπ', 'ροφημα φυστικ', 'ροφημα φουντουκ', 'oatly', 'alpro', 'φυτικο ροφημα', 'φυτικο γαλα'] },
+        { id: 'chocolate', label: 'Σοκολατούχο', terms: ['σοκολατουχ', 'γαλα κακαο', 'γαλα με κακαο', 'ροφημα σοκολατ', 'chocolate milk'] },
+        { id: 'evaporated', label: 'Εβαπορέ & ζαχαρούχο', terms: ['εβαπορε', 'εβαπ', 'συμπυκνωμ', 'ζαχαρουχο'] },
+        { id: 'lactosefree', label: 'Χωρίς λακτόζη', terms: ['λακτοζ', 'lactose'] },
+        { id: 'goat', label: 'Κατσικίσιο', terms: ['κατσικισι'] },
+        { id: 'uht', label: 'Υψηλής παστερίωσης', terms: ['υψηλησ παστερ', 'υψηλη παστερ', 'υψηλησ θερμικ', 'υψηλ.', 'uht', 'long life', 'μακρασ διαρκ'] },
+        { id: 'fresh', label: 'Φρέσκο', terms: ['φρεσκο', 'φρεσκου', 'παστεριωμεν'] },
+      ] },
     ],
   },
   {
@@ -80,13 +90,28 @@ export const BROWSE_TREE: BrowseGroup[] = [
         'ζαμπον', 'γαλοπουλ', 'σαλαμ', 'μπεικον', 'bacon', 'λουκανικ', 'παριζα', 'προσουτ', 'prosciutto', 'μορταδελ',
         'παστουρμ', 'σουτζουκ', 'καπνιστ', 'μπουτ', 'πανσετ', 'λουντζ', 'chorizo', 'πατε', 'αλλαντ', 'φιλετο κοτ', 'κοτοπουλ', 'σπαλα'] },
       { id: 'spread', label: 'Αλοιφώμενα', terms: ['κρεμα τυρ', 'τυρι κρεμα', 'philadelphia', 'αλειφομεν', 'αλειμμα', 'τριγωνακ', 'vache', 'kiri', 'cream cheese', 'κρεμωδ'] },
-      { id: 'white', label: 'Λευκά τυριά', terms: ['φετα', 'μυζηθρ', 'ανθοτυρ', 'κατικ', 'κοττατζ', 'cottage', 'ricott', 'ρικοτ', 'μοτσαρελ', 'mozzarel', 'μανουρ', 'λευκο τυρ', 'τελεμ', 'χαλουμ', 'halloum', 'ξινομυζ', 'burrata', 'κοπανιστ', 'κατσικισιο τυρ'] },
+      { id: 'white', label: 'Λευκά τυριά', terms: ['φετα', 'μυζηθρ', 'ανθοτυρ', 'κατικ', 'κοττατζ', 'cottage', 'ricott', 'ρικοτ', 'μοτσαρελ', 'mozzarel', 'μανουρ', 'λευκο τυρ', 'τελεμ', 'χαλουμ', 'halloum', 'ξινομυζ', 'burrata', 'κοπανιστ', 'κατσικισιο τυρ'], other: 'Άλλα λευκά τυριά', leaves: [
+        { id: 'feta', label: 'Φέτα & λευκό τυρί', terms: ['=φετα', 'feta', 'λευκο τυρ', 'βαρελισι'] },
+        { id: 'fresh', label: 'Μυζήθρα, ανθότυρο & κατίκι', terms: ['μυζηθρ', 'ανθοτυρ', 'κατικ', 'ξινομυζ', 'μανουρ', 'κοττατζ', 'cottage', 'ricott', 'ρικοτ'] },
+        { id: 'mozzarella', label: 'Μοτσαρέλα', terms: ['μοτσαρελ', 'mozzarel', 'burrata'] },
+        { id: 'halloumi', label: 'Χαλούμι', terms: ['χαλουμ', 'halloum'] },
+      ] },
       { id: 'yellow', label: 'Κίτρινα τυριά', terms: [
         '=τυρ', 'κασερ', 'γραβιερ', 'κεφαλοτυρ', 'gouda', 'γκουντα', '=edam', 'ενταμ', 'emmental', 'εμενταλ', 'cheddar',
         'τσενταρ', 'parmes', 'παρμεζ', 'grana', 'pecorin', 'πεκοριν', 'regato', 'ρεγκατο', 'μετσοβον', 'σαν μιχαλη', 'λαδοτυρ',
         'κεφαλογραβ', 'babybel', 'gruyere', 'γρυερ', 'provolon', 'brie', '=μπρι', 'camembert', 'καμαμπερ', 'cheese', 'havarti',
         'ταλαγαν', 'λογαδι', 'κρασοτυρ', 'γκερεμεζ', 'αρσενικο', 'maasdam', 'leerdammer', 'τυροπ', 'gorgonzol', 'γκοργκονζ',
-        'roquefort', 'φρατζολα', 'φετεσ τοστ', 'ημισκληρ', 'σκληρο', 'πρεσιντ', 'president', 'kerrygold', 'κεφαλι'] },
+        'roquefort', 'φρατζολα', 'φετεσ τοστ', 'ημισκληρ', 'σκληρο', 'πρεσιντ', 'president', 'kerrygold', 'κεφαλι'], other: 'Άλλα κίτρινα τυριά', leaves: [
+        { id: 'light', label: 'Light', terms: ['light', 'ελαφρ', 'fit line', '10% λιπαρ', '5% λιπαρ'] },
+        { id: 'grated', label: 'Τριμμένο', terms: ['τριμμεν', 'grated', 'φρεσκοτριμ'] },
+        { id: 'kasseri', label: 'Κασέρι', terms: ['κασερ'] },
+        { id: 'graviera', label: 'Γραβιέρα', terms: ['γραβιερ'] },
+        { id: 'hard', label: 'Παρμεζάνα & σκληρά', terms: ['παρμεζ', 'parmes', 'grana', 'pecorin', 'πεκοριν', 'κεφαλοτυρ', 'regato', 'ρεγκατο', 'σκληρο'] },
+        { id: 'edam', label: 'Edam, Gouda & τσένταρ', terms: ['edam', 'ενταμ', 'gouda', 'γκουντα', 'γκαουντα', 'emmental', 'εμενταλ', 'cheddar', 'τσενταρ', 'maasdam', 'leerdammer'] },
+        { id: 'semihard', label: 'Ημίσκληρα', terms: ['ημισκληρ', 'τρικαλιν', 'μετσοβον', 'τοστ', 'φρατζολα'] },
+        { id: 'sliced', label: 'Σε φέτες', terms: ['φετεσ'] },
+        { id: 'special', label: 'Brie, μπλε & ειδικά', terms: ['brie', '=μπρι', 'camembert', 'καμαμπερ', 'gorgonzol', 'γκοργκονζ', 'roquefort', 'μπλε τυρ', 'danablu', 'fondue', 'gruyere', 'γρυερ'] },
+      ] },
     ],
   },
   {
@@ -431,4 +456,19 @@ export function isBrowsePath(cat: string, sub?: string | null, leaf?: string | n
   const s = g.subs.find((x) => x.id === sub);
   if (!s) return false;
   return leaf == null || !!s.leaves?.some((x) => x.id === leaf);
+}
+
+/**
+ * The «what kind?» a search result falls under: its leaf when the subgroup has
+ * leaves and one matched (Καφές → Ελληνικός), the subgroup's «other» name when
+ * it has leaves and none matched, else the subgroup. key is stable and is what
+ * the search API's `type` takes: «drinks/coffee/greek», «cheese/yellow».
+ */
+export function browseType(p: BrowsePlace): { key: string; label: string; other?: true } | null {
+  const g = GROUP_BY_ID.get(p.cat);
+  const s = g?.subs.find((x) => x.id === p.sub);
+  if (!g || !s) return null;
+  const leaf = p.leaf ? s.leaves?.find((x) => x.id === p.leaf) : undefined;
+  if (leaf) return { key: `${g.id}/${s.id}/${leaf.id}`, label: leaf.label };
+  return s.leaves ? { key: `${g.id}/${s.id}`, label: s.other ?? s.label, other: true } : { key: `${g.id}/${s.id}`, label: s.label };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ESSENTIALS, matchesEssential, pickEssentials, MIN_CHAINS } from './weekly-essentials';
+import { ESSENTIALS, matchesEssential, pickEssentials, isRecognised, type Recognition } from './weekly-essentials';
 
 const def = (id: string) => {
   const d = ESSENTIALS.find((e) => e.id === id);
@@ -65,9 +65,55 @@ describe('matchesEssential — the false positives measured on the live set stay
   });
 });
 
+describe('isRecognised — the «a product people know» rule', () => {
+  const r = (productChains: number, brandChains: number, comparisonCount = 0): Recognition => ({ productChains, brandChains, comparisonCount });
+  it('passes a product sold at two chains, or a brand with products at three', () => {
+    expect(isRecognised(r(2, 0))).toBe(true);
+    expect(isRecognised(r(1, 3))).toBe(true);
+    expect(isRecognised(r(1, 0, 1))).toBe(true);
+  });
+  it('fails single-store own labels, unknown brands and unmatched offers', () => {
+    expect(isRecognised(r(1, 1))).toBe(false);
+    expect(isRecognised(r(1, 2))).toBe(false);
+    expect(isRecognised(r(0, 0))).toBe(false);
+    expect(isRecognised(null)).toBe(false);
+    expect(isRecognised(undefined)).toBe(false);
+  });
+});
+
+describe('matchesEssential — the added kinds', () => {
+  const P = 'Είδη Παντοπωλείου';
+  it('eggs, sugar, rice, butter, yoghurt: the food in, look-alikes out', () => {
+    expect(matchesEssential(def('eggs'), 'Αυγά Μεσαία 12 τεμ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe(true);
+    expect(matchesEssential(def('eggs'), 'Σοκολατένια Αυγά 100γρ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe(false);
+    expect(matchesEssential(def('sugar'), 'Ζάχαρη Λευκή 1kg', P)).toBe(true);
+    expect(matchesEssential(def('sugar'), 'Μπισκότα Χωρίς Ζάχαρη 200γρ', P)).toBe(false);
+    expect(matchesEssential(def('rice'), 'Ρύζι Γλασέ 500γρ', P)).toBe(true);
+    expect(matchesEssential(def('rice'), 'Ρυζόγαλο Βανίλια 200γρ', P)).toBe(false);
+    expect(matchesEssential(def('butter'), 'Βούτυρο Αγελάδος 250γρ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe(true);
+    expect(matchesEssential(def('butter'), 'Βούτυρο Φιστικιού 340γρ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe(false);
+    expect(matchesEssential(def('yoghurt'), 'ΔΕΛΤΑ Γιαούρτι Στραγγιστό 2% 1kg', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe(true);
+    expect(matchesEssential(def('yoghurt'), 'Γιαούρτι με Φρούτα 150γρ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe(true) // still yoghurt by the head rule; SPECIAL makes it lose to a plain one;
+  });
+  it('chicken and mince stay in the meat aisle, ready-made products out', () => {
+    expect(matchesEssential(def('chicken'), 'Κοτόπουλο Στήθος Φιλέτο Νωπό', 'Κρέας & Ψάρι')).toBe(true);
+    expect(matchesEssential(def('chicken'), 'Κοτόπουλο Nuggets 400γρ', 'Κρέας & Ψάρι')).toBe(false);
+    expect(matchesEssential(def('mince'), 'Κιμάς Μοσχαρίσιος Νωπός', 'Κρέας & Ψάρι')).toBe(true);
+    expect(matchesEssential(def('mince'), 'Σάλτσα με Κιμά 400γρ', 'Κρέας & Ψάρι')).toBe(false);
+  });
+  it('dishwashing liquid in, dishwasher tablets out', () => {
+    const CLEAN = 'Είδη Καθαρισμού & Σπιτιού';
+    expect(matchesEssential(def('dishwashing'), 'Υγρό Πιάτων Λεμόνι 1lt', CLEAN)).toBe(true);
+    expect(matchesEssential(def('dishwashing'), 'Απορρυπαντικό Πλυντηρίου Πιάτων Ταμπλέτες 30τεμ', CLEAN)).toBe(false);
+  });
+});
+
 describe('pickEssentials', () => {
-  const row = (id: string, supermarket: string, productName: string, discountedPrice: number, category = 'Γαλακτοκομικά & Είδη Ψυγείου') =>
-    ({ id, supermarket, productName, discountedPrice, category });
+  const D = 'Γαλακτοκομικά & Είδη Ψυγείου';
+  const known: Recognition = { productChains: 3, brandChains: 5, comparisonCount: 2 };
+  const own: Recognition = { productChains: 1, brandChains: 1, comparisonCount: 0 };
+  const row = (id: string, supermarket: string, productName: string, discountedPrice: number, recognition: Recognition | null = known, category = D, hotScore = 0) =>
+    ({ id, supermarket, productName, discountedPrice, category, recognition, hotScore });
 
   it('compares per unit, so a bigger pack can win on price per litre', () => {
     const picks = pickEssentials([
@@ -82,41 +128,145 @@ describe('pickEssentials', () => {
     expect(picks[0].chainCount).toBe(3);
   });
 
-  it(`skips a staple offered by fewer than ${MIN_CHAINS} chains — no «cheapest» claim without a rival`, () => {
+  it('an own label that is cheaper per kilo does not win: the recognised product does', () => {
+    const CH = 'Τυριά & Αλλαντικά';
     const picks = pickEssentials([
-      row('a', 'lidl', 'Γάλα Πλήρες 1lt', 1.19),
-      row('b', 'lidl', 'Γάλα Ελαφρύ 1lt', 1.09),
+      row('oceana', 'discountmarkt', 'OCEANA Γλαύκος Φέτα 400γρ', 3.0, own, CH), // 7.50 €/kg, unknown
+      row('dodoni', 'ab', 'Φέτα ΔΩΔΩΝΗ ΠΟΠ 400γρ', 4.4, known, CH),              // 11.00 €/kg
     ]);
+    expect(picks[0].id).toBe('feta');
+    expect(picks[0].deal.id).toBe('dodoni');
+  });
+
+  it('a kind with only unrecognised offers is left out, not filled with them', () => {
+    const picks = pickEssentials([row('a', 'lidl', 'Γάλα Πλήρες 1lt', 0.9, own)]);
     expect(picks).toEqual([]);
   });
 
-  it('ignores rows whose unit cannot be read, and rows with no chain', () => {
+  it('works with a single store: one chain is enough to show a basic', () => {
     const picks = pickEssentials([
-      row('a', 'lidl', 'Γάλα Πλήρες', 0.2), // no size → not comparable
-      row('b', 'ab', 'Γάλα Πλήρες 1lt', 1.19),
-      { ...row('c', 'x', 'Γάλα Πλήρες 1lt', 0.5), supermarket: null },
-      row('d', 'masoutis', 'Γάλα Πλήρες 1lt', 1.29),
+      row('a', 'sklavenitis', 'Γάλα Πλήρες 1lt', 1.19),
+      row('b', 'sklavenitis', 'Γάλα Ελαφρύ 1lt', 1.09),
     ]);
     expect(picks[0].deal.id).toBe('b');
-    expect(picks[0].chainCount).toBe(2);
+    expect(picks[0].chainCount).toBe(1);
   });
 
-  it('breaks unit-price ties by shelf price, then id, so the pick is stable', () => {
+  it('store scoping: the pick is made inside the shopper\'s stores, not filtered from a global one', () => {
+    const rows = [
+      row('cheap', 'lidl', 'Γάλα Πλήρες 1lt', 0.99),
+      row('mine1', 'ab', 'Γάλα Πλήρες 1lt', 1.29),
+      row('mine2', 'sklavenitis', 'Γάλα Ελαφρύ 1lt', 1.19),
+    ];
+    expect(pickEssentials(rows)[0].deal.id).toBe('cheap');
+    const scoped = pickEssentials(rows, undefined, { allow: new Set(['ab', 'sklavenitis']) });
+    expect(scoped[0].deal.id).toBe('mine2');
+    expect(scoped[0].chainCount).toBe(2);
+    // A store with nothing for the kind leaves the kind out; it never borrows another store's offer.
+    expect(pickEssentials(rows, undefined, { allow: new Set(['masoutis']) })).toEqual([]);
+  });
+
+  it('falls back to the shelf price when no recognised offer has a readable unit', () => {
     const picks = pickEssentials([
+      row('a', 'lidl', 'Κιμάς Μοσχαρίσιος', 1.4, known, 'Κρέας & Ψάρι'),
+      row('b', 'ab', 'Κιμάς Χοιρινός', 1.1, known, 'Κρέας & Ψάρι'),
+    ]);
+    expect(picks[0].deal.id).toBe('b');
+    expect(picks[0].unit).toBeNull();
+  });
+
+  it('breaks unit-price ties by shelf price, then hotter offer, then id, so the pick is stable', () => {
+    expect(pickEssentials([
       row('z', 'lidl', 'Γάλα Πλήρες 2lt', 2),
       row('y', 'ab', 'Γάλα Πλήρες 1lt', 1),
       row('x', 'masoutis', 'Γάλα Ελαφρύ 1lt', 1),
-    ]);
-    expect(picks[0].deal.id).toBe('x');
+    ])[0].deal.id).toBe('x');
+    expect(pickEssentials([
+      row('p', 'ab', 'Γάλα Πλήρες 1lt', 1, known, D, 5),
+      row('q', 'lidl', 'Γάλα Ελαφρύ 1lt', 1, known, D, 9),
+    ])[0].deal.id).toBe('q');
   });
 
-  it('keeps the ESSENTIALS order in the output', () => {
+  it('ignores rows with no chain', () => {
     const picks = pickEssentials([
-      row('p1', 'lidl', 'My Kouzina Πέννες Ριγέ 1kg', 1.05, 'Είδη Παντοπωλείου'),
-      row('p2', 'ab', 'MISKO ΣΠΑΓΓΕΤΙ Ν.6 500ΓΡ', 1.12, 'Είδη Παντοπωλείου'),
+      { ...row('c', 'x', 'Γάλα Πλήρες 1lt', 0.5), supermarket: null },
+      row('d', 'masoutis', 'Γάλα Πλήρες 1lt', 1.29),
+    ]);
+    expect(picks[0].deal.id).toBe('d');
+  });
+
+  it('keeps the ESSENTIALS order in the output (milk before pasta)', () => {
+    const P = 'Είδη Παντοπωλείου';
+    const picks = pickEssentials([
+      row('p1', 'lidl', 'My Kouzina Πέννες Ριγέ 1kg', 1.05, known, P),
+      row('p2', 'ab', 'MISKO ΣΠΑΓΓΕΤΙ Ν.6 500ΓΡ', 1.12, known, P),
       row('m1', 'lidl', 'Γάλα Πλήρες 1lt', 1.19),
-      row('m2', 'ab', 'Γάλα Ελαφρύ 1lt', 1.09),
     ]);
     expect(picks.map((p) => p.id)).toEqual(['milk', 'pasta']);
+  });
+});
+
+describe('live false positives (2026-12-14): head rule, specials, windows, brand gate', () => {
+  const DAIRY = 'Γαλακτοκομικά & Είδη Ψυγείου';
+  const P = 'Είδη Παντοπωλείου';
+  const CH = 'Τυριά & Αλλαντικά';
+  const no = (id: string, name: string, cat: string) => expect(matchesEssential(def(id), name, cat)).toBe(false);
+
+  it('only the words before «με» decide the kind', () => {
+    no('eggs', 'ΒΛΑΧΑ Χυλοπιτάκι με Αυγά', P);
+    no('sugar', 'BONOMI Σφολιατίνες με Ζάχαρη', P);
+    no('sugar', 'Alfa Cinnamon Rolls Με Κανέλα & Ζάχαρη', P);
+    no('butter', 'Φαστ Soft Με Βούτυρο', DAIRY);
+    no('butter', 'Μινέρβα Φαστ Μαργαρίνη Με Βούτυρο', DAIRY);
+    no('cheese', 'Κρεμώδες Τυρί ΗΠΕΙΡΟΣ με Γραβιέρα σε τρίγωνα', CH);
+  });
+  it('desserts, ready meals, noodles, cappuccino and flavoured milk are not the staple', () => {
+    no('yoghurt', 'ΚΟΛΙΟΣ Today Επιδόρπιο Γιαουρτιού', DAIRY);
+    no('chicken', 'Alterra Kids Meals Κεφτεδάκια Κοτόπουλο Με Πατάτες', 'Κρέας & Ψάρι');
+    no('chicken', 'Πίνδος Σνίτσελ Κοτόπουλο Πανέ 520γρ.', 'Κρέας & Ψάρι');
+    no('rice', 'ORIENTAL EXPRESS Noodles Ρυζιού', P);
+    no('coffee-instant', 'JACOBS Cappuccino', 'Πρωινό & Ροφήματα');
+    no('milk', 'ΡΟΔΟΠΑΚΙ Γάλα με Κακάο 3x250ml', DAIRY);
+  });
+  const rec = { productChains: 3, brandChains: 5, comparisonCount: 0 };
+  const own = { productChains: 1, brandChains: 1, comparisonCount: 0 };
+  const r = (id: string, sm: string, name: string, price: number, cat: string, recognition = rec) =>
+    ({ id, supermarket: sm, productName: name, discountedPrice: price, category: cat, recognition, hotScore: 0 });
+
+  it('plain wins over special: lactose-free and demerara lose when a plain one exists', () => {
+    expect(pickEssentials([
+      r('lf', 'sklavenitis', 'ΔΕΛΤΑ Γάλα Χωρίς λακτόζη 1lt', 1.0, DAIRY),
+      r('plain', 'sklavenitis', 'ΔΕΛΤΑ Γάλα Πλήρες 1lt', 1.4, DAIRY),
+    ])[0].deal.id).toBe('plain');
+    expect(pickEssentials([
+      r('dem', 'ab', 'BIOFARMA ΖΑΧΑΡΗ DEMERARA BIO 500γρ', 1.0, P),
+      r('w', 'ab', 'ΣΕΒΙΛΛΗ Ζάχαρη Λευκή 1kg', 1.5, P),
+    ])[0].deal.id).toBe('w');
+  });
+  it('size windows: a 2,75 kg instant coffee or a 6 lt milk pack is not a weekly buy', () => {
+    const C = 'Πρωινό & Ροφήματα';
+    expect(pickEssentials([
+      r('big', 'ab', 'NESCAFE Classic 2,75kg', 75.4, C),
+      r('ok', 'ab', 'NESCAFE Classic Καφές Στιγμιαίος 200g', 5.64, C),
+    ])[0].deal.id).toBe('ok');
+    expect(pickEssentials([r('big', 'ab', 'Γάλα Πλήρες 6lt', 3, DAIRY)])).toEqual([]);
+  });
+  it('dry goods need a recognised BRAND; fresh food does not', () => {
+    expect(pickEssentials([r('own', 'discountmarkt', 'Αλεύρι για όλες τις χρήσεις 1κιλ', 0.8, P, { productChains: 2, brandChains: 1, comparisonCount: 1 })])).toEqual([]);
+    expect(pickEssentials([r('own', 'discountmarkt', 'Φακές ψιλές 500γρ', 1, P, own)])).toEqual([]);
+    expect(pickEssentials([r('egg', 'ab', 'Αυγά Μεσαία 6τεμ', 2, DAIRY, own)])[0].id).toBe('eggs');
+  });
+});
+
+describe('lead fixes 12-14', () => {
+  const def = (id: string) => ESSENTIALS.find((e) => e.id === id)!;
+  it('chicken is not a schnitzel or gyros', () => {
+    expect(matchesEssential(def('chicken'), 'Αμβροσιάδης Σνίτσελ Κοτόπουλο 400γρ', 'Κρέας & Ψάρι')).toBe(false);
+    expect(matchesEssential(def('chicken'), 'Κοπανάκι κοτόπουλο Νιτσιάκος 650g', 'Κρέας & Ψάρι')).toBe(true);
+    expect(matchesEssential(def('chicken'), 'Πίνδος Cordon Bleu Κοτόπουλου 500γρ.', 'Κρέας & Ψάρι')).toBe(false);
+  });
+  it('the basic mince is beef or mixed, not poultry', () => {
+    expect(matchesEssential(def('mince'), 'Αμβροσιάδης Κιμάς Κοτόπουλο 700γρ', 'Κρέας & Ψάρι')).toBe(false);
+    expect(matchesEssential(def('mince'), 'Κιμάς (Στήθος-Λάπα) Βόειου Γερμανίας', 'Κρέας & Ψάρι')).toBe(true);
   });
 });

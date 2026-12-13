@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BROWSE_TREE, browsePlace, isBrowsePath, browseLabels } from './browse-tree';
+import { BROWSE_TREE, browsePlace, browseType, isBrowsePath, browseLabels } from './browse-tree';
 
 const at = (name: string, dept: string | null) => {
   const p = browsePlace(name, dept);
@@ -22,12 +22,12 @@ describe('browsePlace', () => {
 
   it('does not read the «Γαλαξίας» store brand as milk', () => {
     expect(at('ΓΑΛΑΞΙΑΣ ΧΑΡΤΙ ΚΟΥΖΙΝΑΣ ΛΕΥΚΟ 766ΓΡ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('home/paper');
-    expect(at('Φάρμα Κουκάκη Φρέσκο Γάλα 3,9% Λιπαρά 1lt.', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('dairy/milk');
+    expect(at('Φάρμα Κουκάκη Φρέσκο Γάλα 3,9% Λιπαρά 1lt.', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('dairy/milk/fresh');
   });
 
   it('moves a wrong department to the right group', () => {
     expect(at('CELLAR ΚΡΑΣΙ ΜΟΣΧΟΦΙΛΕΡΟ 750ML', 'Τυριά & Αλλαντικά')).toBe('drinks/wine');
-    expect(at('ΠΕΚΟΡΙΝΟ ΑΜΦΙΛΟΧΙΑΣ ΤΟ ΚΙΛΟ ΠΡ. ΓΑΛΑ ΕΛΛΑΔΑ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('cheese/yellow');
+    expect(at('ΠΕΚΟΡΙΝΟ ΑΜΦΙΛΟΧΙΑΣ ΤΟ ΚΙΛΟ ΠΡ. ΓΑΛΑ ΕΛΛΑΔΑ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('cheese/yellow/hard');
   });
 
   it('puts coffee under drinks with a third level', () => {
@@ -86,5 +86,42 @@ describe('drinks', () => {
     expect(at('Lipton Κρύο Τσάι Ροδάκινο 330ml', 'Κάβα')).toBe('drinks/soft');
     expect(at('ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Πασατέμπος Ψημένος Ανάλατοι 80γρ', 'Σνακ & Γλυκά')).toBe('snacks/salty');
     expect(at('My Gusto Χαλβάς Κακάο 400g', 'Σνακ & Γλυκά')).toBe('snacks/candy');
+  });
+});
+
+// Third level for milk and cheese (2026-12-14): each leaf is found by its own
+// words; a name that matches none stays at the subgroup (no blind catch-all).
+describe('milk and cheese kinds', () => {
+  const DAIRY = 'Γαλακτοκομικά & Είδη Ψυγείου';
+  const CHEESE = 'Τυριά & Αλλαντικά';
+  it('tells milk kinds apart', () => {
+    expect(at('Τρίκκη Γάλα Φρέσκο BΩ Πλήρες 3,9% Λιπαρά 1lt', DAIRY)).toBe('dairy/milk/fresh');
+    expect(at('GMUNDNER MILCH Γάλα Υψηλής Παστερίωσης Ελαφρύ 1lt', DAIRY)).toBe('dairy/milk/uht');
+    expect(at('ΔΕΛΤΑ μμμMilk Γάλα Υψηλής Παστερίωσης Χωρίς λακτόζη 1lt', DAIRY)).toBe('dairy/milk/lactosefree');
+    expect(at('ΒΛΑΧΑΣ Συμπυκνωμένο Γάλα Ελαφρύ 6x410g', DAIRY)).toBe('dairy/milk/evaporated');
+    expect(at('ΠΙΕΣΤΟ Γάλα Ζαχαρούχο Συμπυκνωμένο 397g', DAIRY)).toBe('dairy/milk/evaporated');
+    expect(at('Όλυμπος Μεγαλώνω Γάλα Κατσικίσιο 3,5% Λιπαρά TGA 1lt.', DAIRY)).toBe('dairy/milk/goat');
+    expect(at('FARMER ΓΑΛΑ ΚΑΚΑΟ 500ML.', DAIRY)).toBe('dairy/milk/chocolate');
+    expect(at('Alpro Ρόφημα Βρώμης 1lt', DAIRY)).toBe('dairy/milk/plant');
+  });
+  it('a milk matching no kind stays at «milk»', () => {
+    expect(at('Δέλτα Του Τόπου Μας Γάλα Πλήρες 3,7% Λιπαρά 1lt.', DAIRY)).toBe('dairy/milk');
+  });
+  it('tells cheeses apart', () => {
+    expect(at('Πηλιαγνό Φέτα Σε Άλμη ΠΟΠ 400γρ.', CHEESE)).toBe('cheese/white/feta');
+    expect(at('Μυζήθρα Κρήτης 500γρ', CHEESE)).toBe('cheese/white/fresh');
+    expect(at('Κασέρι Δωδώνη 400γρ', CHEESE)).toBe('cheese/yellow/kasseri');
+    expect(at('Γραβιέρα Κρήτης ΠΟΠ 400γρ', CHEESE)).toBe('cheese/yellow/graviera');
+    expect(at('Kerrygold Regato Τυρί Τριμμένο 400gr', CHEESE)).toBe('cheese/yellow/grated');
+    expect(at('Μπέλας Ημίσκληρο Τυρί Light 10% Λιπαρά Για Τοστάκι', CHEESE)).toBe('cheese/yellow/light');
+    expect(at('Alpiland Τυρί Edam Φέτες 500gr', CHEESE)).toBe('cheese/yellow/edam');
+    expect(at('Τυρί DIROLLO Classic σε φέτες 350g', CHEESE)).toBe('cheese/yellow/sliced');
+    expect(at('Arla Τυρί Κρέμα Φρέσκο Χωρίς Γλουτένη 300γρ.', CHEESE)).toBe('cheese/spread');
+  });
+  it('names the kinds and the «other» of a subgroup', () => {
+    expect(browseType({ cat: 'dairy', sub: 'milk', leaf: 'uht' })).toEqual({ key: 'dairy/milk/uht', label: 'Υψηλής παστερίωσης' });
+    expect(browseType({ cat: 'dairy', sub: 'milk', leaf: null })).toEqual({ key: 'dairy/milk', label: 'Άλλα γάλατα', other: true });
+    expect(browseType({ cat: 'dairy', sub: 'yogurt', leaf: null })).toEqual({ key: 'dairy/yogurt', label: 'Γιαούρτι' });
+    expect(browseType({ cat: 'x', sub: 'y', leaf: null })).toBeNull();
   });
 });

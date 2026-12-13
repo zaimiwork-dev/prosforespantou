@@ -7,8 +7,9 @@ import { expandSearch, isStrongMatch, rankSearchScored } from '@/lib/search-rank
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
+import { planTypeFacets, typeOf, type TypeFacet } from '@/lib/search-facets';
 
-type LightRow = { id: string; supermarket: string | null; productName: string | null; description: string | null; category: string | null; hotScore: number | null };
+type LightRow = { id: string; supermarket: string | null; productName: string | null; description: string | null; category: string | null; hotScore: number | null; ptype: string | null };
 
 // The shopper's own stores (app, «all stores, mine first»): a matching offer
 // there ranks a little higher — a tie-breaker, not a filter. Two testers'
@@ -55,7 +56,8 @@ async function recall(query: string, parsed: ParsedQuery, supermarket: Stores, m
   const idLimit = stores.length > 0 ? 400 : 300;
   // Only what the ranking reads comes back here (SearchableDeal).
   return prisma.$queryRaw<LightRow[]>`
-    SELECT id, supermarket, product_name AS "productName", description, category, hot_score AS "hotScore"
+    SELECT id, supermarket, product_name AS "productName", description, category, hot_score AS "hotScore",
+      (SELECT concat_ws('/', p.browse_cat, p.browse_sub, p.browse_leaf) FROM products p WHERE p.id = discounts.product_id) AS ptype
     FROM discounts
     WHERE is_active = true
       AND valid_until > NOW()
@@ -81,9 +83,19 @@ async function recallBoth(query: string, parsed: ParsedQuery, supermarket?: Stor
   return [...rows, ...(await recall(query, parsed, supermarket, 'any')).filter((r) => !seen.has(r.id))];
 }
 
+// The website and the older callers: the cards only.
 export async function searchDeals(query: string, supermarket?: string | string[], prefer: string[] = []) {
+  return (await searchDealsFaceted(query, supermarket, prefer)).rows;
+}
+
+// type: one «what kind?» key from `facets` (lib/search-facets) — only results of
+// that kind. facets always describe the whole candidate set, not the filtered
+// page, so the chips stay put while one is chosen.
+export async function searchDealsFaceted(query: string, supermarket?: string | string[], prefer: string[] = [], type?: string) {
   return await Sentry.withServerActionInstrumentation('searchDeals', { recordResponse: true }, async () => {
-    if (!query || query.trim().length < 2) return [];
+    type Strong = Prisma.DiscountGetPayload<{ include: { store: true; leaflet: true; product: true } }> & { strongMatch: boolean };
+    const none = { rows: [] as Strong[], facets: [] as TypeFacet[] };
+    if (!query || query.trim().length < 2) return none;
 
     try {
       const parsed = parseQuery(query);
@@ -101,7 +113,7 @@ export async function searchDeals(query: string, supermarket?: string | string[]
           light = [...light, ...(await recallBoth(fixed, parseQuery(fixed), supermarket)).filter((r) => !seen.has(r.id))];
         }
       }
-      if (light.length === 0) return [];
+      if (light.length === 0) return none;
 
       // Stage 2 — relevance ranking (word match > prefix > substring, query
       // category intent, sizes, hotScore as tiebreak). See src/lib/search-rank.ts.
@@ -109,10 +121,14 @@ export async function searchDeals(query: string, supermarket?: string | string[]
       // product) are fetched for the 60 that are returned, not for all 300
       // candidates — that fetch was the larger half of the search time.
       const preferred = new Set(prefer);
-      const ranked = rankSearchScored(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined)
-        .slice(0, 60);
+      const all = rankSearchScored(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined);
+      // The kind of every ranked candidate (not only the 60 shown), then the filter.
+      const kinds = all.map((r) => typeOf(r.deal));
+      const { facets, pool } = planTypeFacets(kinds, all.map((r) => isStrongMatch(r.score, all[0].score, r.plain)));
+      // A type filter keeps what the chip counted: the same pool, that kind.
+      const ranked = (type ? all.filter((_, i) => pool[i] && kinds[i]?.key === type) : all).slice(0, 60);
       const topIds = ranked.map((r) => r.deal.id);
-      if (topIds.length === 0) return [];
+      if (topIds.length === 0) return { rows: [] as Strong[], facets };
       // About as good as the best match (lib/search-rank isStrongMatch); the
       // app's price sorts keep these first. The website ignores it.
       const strong = new Set(ranked.filter((r) => isStrongMatch(r.score, ranked[0].score, r.plain)).map((r) => r.deal.id));
@@ -122,10 +138,11 @@ export async function searchDeals(query: string, supermarket?: string | string[]
         include: { store: true, leaflet: true, product: true },
       });
       const byId = new Map(full.map((row) => [row.id, row]));
-      return topIds.flatMap((id) => {
+      const rows = topIds.flatMap((id) => {
         const row = byId.get(id);
         return row ? [{ ...row, strongMatch: strong.has(id) }] : [];
       });
+      return { rows, facets };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error searching deals:', error);

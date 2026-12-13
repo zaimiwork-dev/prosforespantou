@@ -20,6 +20,11 @@ const Separator = () => <View style={{ width: GAP }} />;
 
 // «Όλες →» goes to the Προσφορές tab with exactly the section's parameters.
 function openSeeAll(seeAll: NonNullable<FeedSection['seeAll']>) {
+  // «Δες περισσότερα» of «Τα βασικά της εβδομάδας» has its own page.
+  if (seeAll.screen === 'essentials') {
+    router.push('/essentials');
+    return;
+  }
   const params: Record<string, string> = {};
   if (seeAll.chain) params.chain = seeAll.chain;
   if (seeAll.category) params.category = seeAll.category;
@@ -49,10 +54,12 @@ export const FeedRail = memo(function FeedRail({ section, width }: { section: Fe
           <Pressable
             onPress={() => openSeeAll(section.seeAll!)}
             accessibilityRole="button"
-            accessibilityLabel={`Δες όλες: ${section.title}`}
+            accessibilityLabel={`${section.seeAll.screen === 'essentials' ? 'Δες περισσότερα' : 'Δες όλες'}: ${section.title}`}
             hitSlop={8}
             style={s.seeAll}>
-            <Text style={[T.text.bodyStrong, { color: C.brandText }]}>Όλες</Text>
+            <Text style={[T.text.bodyStrong, { color: C.brandText }]}>
+              {section.seeAll.screen === 'essentials' ? 'Δες περισσότερα' : 'Όλες'}
+            </Text>
             <ArrowRightIcon size={16} color={C.brandText} />
           </Pressable>
         ) : null}

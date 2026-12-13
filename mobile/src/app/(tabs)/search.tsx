@@ -10,7 +10,7 @@ import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View, useWi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { api, ApiError, type DealCard, type ProductRow, type SuggestResponse } from '@/lib/api';
+import { api, ApiError, type DealCard, type ProductRow, type SuggestResponse, type TypeFacet } from '@/lib/api';
 import { ProductRowView } from '@/components/product-row';
 import { getSettings } from '@/lib/settings';
 import { track } from '@/lib/analytics';
@@ -63,6 +63,9 @@ export default function SearchScreen() {
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
   const [sort, setSort] = useState<SortKey>('relevance');
   const [sugg, setSugg] = useState<SuggestResponse | null>(null);
+  // «Τι είδους;» — the kinds the results fall into (server facets) and the chosen one.
+  const [kinds, setKinds] = useState<TypeFacet[]>([]);
+  const [kind, setKind] = useState<string | null>(null);
   // No offer for the search: the products themselves, on offer or not
   // (persona test 2026-12-02 — «Καμία προσφορά» and a small link left people
   // thinking the shop does not sell it). null = not asked / still loading.
@@ -119,7 +122,9 @@ export default function SearchScreen() {
   );
 
   const run = useCallback(
-    async (raw: string) => {
+    // type: narrow to one kind. refine: the same search again with another kind —
+    // the results stay on screen, filters and sort stay, nothing is counted twice.
+    async (raw: string, type?: string, refine = false) => {
       const q = raw.trim();
       cancelSuggest();
       cancelSearch();
@@ -132,24 +137,30 @@ export default function SearchScreen() {
       const c = new AbortController();
       ctrl.current = c;
       current.current = q;
-      setStatus('loading');
-      setSearched(q);
-      setSugg(null);
-      setSel(NO_SELECTION);
-      setSort('relevance');
+      setKind(type ?? null);
+      if (!refine) {
+        setStatus('loading');
+        setSearched(q);
+        setSugg(null);
+        setSel(NO_SELECTION);
+        setSort('relevance');
+        setKinds([]);
+      }
       try {
         // «Μόνο τα καταστήματά μου»: offers from their stores only (Settings).
         const st = getSettings();
         const only = st.onlyMine && st.myChains.length > 0;
-        const res = await api.search(q, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains);
+        const res = await api.search(q, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains, type);
         if (c.signal.aborted || current.current !== q) return;
         const found = dedupeCards(res.deals);
         setResults(found);
+        setKinds(res.facets ?? []);
         setStrong(typeof res.strong === 'number' ? new Set(res.deals.slice(0, res.strong).map((d) => d.id)) : null);
         const none = res.strong === 0 && found.length > 0;
         setNoStrong(none);
         setCatalog(null);
         setStatus('done');
+        if (refine) return;
         if (found.length === 0 || none) {
           api.products(q, 0, c.signal, only ? st.myChains : undefined)
             .then((p) => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: p.products.slice(0, 12), total: p.total }); })
@@ -169,6 +180,11 @@ export default function SearchScreen() {
         rememberSearch(q);
       } catch (e) {
         if (c.signal.aborted || current.current !== q) return;
+        if (refine) {
+          // Keep what is on screen; only the chosen kind did not apply.
+          setKind(null);
+          return;
+        }
         setErrorStatus(e instanceof ApiError ? e.status : null);
         setStatus('error');
       }
@@ -216,6 +232,16 @@ export default function SearchScreen() {
     setText(value);
     run(value);
   };
+
+  // A suggested kind («Καφές ελληνικός») searches the word narrowed to that kind.
+  const pickTerm = (t: SuggestResponse['terms'][number]) => {
+    if (t.q && t.type) {
+      setText(t.q);
+      run(t.q, t.type);
+    } else pick(t.text);
+  };
+
+  const pickKind = (key: string) => run(searched, key === kind ? undefined : key, true);
 
   const openAisle = (id: string) => {
     noteInterest('filter', { category: id });
@@ -313,6 +339,17 @@ export default function SearchScreen() {
               ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'αποτέλεσμα' : 'αποτελέσματα'} για «${shown}»`
               : `${view.length.toLocaleString('el-GR')} από ${results.length.toLocaleString('el-GR')} αποτελέσματα για «${shown}»`}
           </Text>
+          {kinds.length > 0 ? (
+            <View style={styles.kinds}>
+              <Text style={styles.kindsTitle}>Τι είδους;</Text>
+              <View style={styles.kindsRow}>
+                <Chip label="Όλα" selected={kind === null} onPress={() => run(searched, undefined, true)} />
+                {kinds.map((f) => (
+                  <Chip key={f.key} label={`${f.label} (${f.count})`} selected={kind === f.key} onPress={() => pickKind(f.key)} />
+                ))}
+              </View>
+            </View>
+          ) : null}
           <ResultBar
             chains={chainFacetList}
             departments={deptFacetList}
@@ -359,7 +396,7 @@ export default function SearchScreen() {
               typed={typedQ}
               data={sugg}
               onSearch={() => run(text)}
-              onTerm={pick}
+              onTerm={pickTerm}
               onCategory={(c) => openAisle(c.id)}
             />
           ) : status === 'idle' ? (
@@ -517,6 +554,10 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     clearRecentText: { ...T.text.bodyStrong, color: C.brandText },
     wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
     count: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[3] },
+    kinds: { marginBottom: Space[3] },
+    kindsTitle: { ...T.text.bodyStrong, color: C.ink, marginBottom: Space[2] },
+    // Wraps (never scrolls sideways) so every kind is visible in large text.
+    kindsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
     sortNote: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[2] },
     skeleton: { marginHorizontal: -Space[4], marginTop: Space[3] },
     state: { alignItems: 'center', paddingVertical: Space[6] },

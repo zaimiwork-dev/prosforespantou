@@ -115,7 +115,10 @@ export type DealsResponse = { deals: DealCard[]; total: number; nextOffset: numb
 
 // strong: how many of the first deals are full matches; the rest were also
 // found («με φέτα», a word missing, 0% beer). Absent on an older server.
-export type SearchResponse = { query: string; deals: DealCard[]; strong?: number };
+// facets: «what kind?» chips for the whole result set (added 2026-12-14; absent
+// on an older server): [{ key, label, count }], biggest first. `type=<key>` keeps one kind.
+export type TypeFacet = { key: string; label: string; count: number };
+export type SearchResponse = { query: string; deals: DealCard[]; strong?: number; facets?: TypeFacet[] };
 
 // GET /api/v1/products — the whole catalogue, on offer or not (added 2026-12-02).
 export type ProductsResponse = { query: string; products: ProductRow[]; total: number; nextOffset: number | null };
@@ -138,7 +141,8 @@ export type ItemResponse = {
 // GET /api/v1/suggest — completions while typing (src/lib/suggest.ts on the server).
 export type SuggestResponse = {
   query: string;
-  terms: { text: string; count: number }[];
+  // q + type (added 2026-12-14): a tap searches `q` narrowed to that kind, not `text`.
+  terms: { text: string; count: number; q?: string; type?: string }[];
   categories: { id: string; label: string; count: number }[];
 };
 
@@ -180,10 +184,12 @@ export type FeedSection = {
   id: string;
   title: string;
   subtitle: string | null;
-  seeAll: { chain?: string; category?: string; sort?: DealSort } | null;
+  seeAll: { chain?: string; category?: string; sort?: DealSort; screen?: 'essentials' } | null;
   deals: DealCard[];
 };
 export type FeedResponse = { total: number; sections: FeedSection[] };
+// GET /api/v1/essentials — «Τα βασικά της εβδομάδας», one offer per kind.
+export type EssentialsResponse = { deals: DealCard[] };
 
 function query(params: Record<string, string | number | undefined>): string {
   const q = Object.entries(params)
@@ -198,6 +204,8 @@ export const api = {
   // chains = the shopper's stores, cats = their top departments (lib/interest).
   feed: (q: { chains?: string[]; cats?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
     get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined, only: q.only ? '1' : undefined })}`, signal),
+  essentials: (q: { chains?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
+    get<EssentialsResponse>(`/essentials${query({ chains: q.only && q.chains?.length ? q.chains.join(',') : undefined, only: q.only && q.chains?.length ? '1' : undefined })}`, signal),
   meta: (signal?: AbortSignal) => get<MetaResponse>('/meta', signal),
   deals: (q: DealsQuery = {}, signal?: AbortSignal) =>
     get<DealsResponse>(
@@ -212,8 +220,8 @@ export const api = {
     ),
   // chain: one id or several, comma-separated («Μόνο τα καταστήματά μου»).
   // prefer: the shopper's stores, ranked a little higher (not a filter).
-  search: (text: string, chain?: string, signal?: AbortSignal, prefer?: string[]) =>
-    get<SearchResponse>(`/search${query({ q: text, chain, prefer: prefer && prefer.length > 0 ? prefer.join(',') : undefined })}`, signal),
+  search: (text: string, chain?: string, signal?: AbortSignal, prefer?: string[], type?: string) =>
+    get<SearchResponse>(`/search${query({ q: text, chain, prefer: prefer && prefer.length > 0 ? prefer.join(',') : undefined, type })}`, signal),
   suggest: (text: string, signal?: AbortSignal) => get<SuggestResponse>(`/suggest${query({ q: text })}`, signal),
   offer: (id: string, signal?: AbortSignal) => get<OfferResponse>(`/offers/${encodeURIComponent(id)}`, signal),
   // chains: «Μόνο τα καταστήματά μου» — only products those stores sell.

@@ -22,9 +22,27 @@ const loadIndex = unstable_cache(
       where: activePublicDealWhere(new Date()),
       select: { productName: true, category: true },
     });
-    return buildSuggestIndex(rows, LABELS);
+    // What other people searched and found something for (statistics the app
+    // collects only with consent). One count per distinct session — a session
+    // missing counts as its day — so one person repeating does not dominate;
+    // buildSuggestIndex then drops what too few people searched.
+    let searches: { query: string; sessions: number }[] = [];
+    try {
+      searches = await prisma.$queryRaw<{ query: string; sessions: number }[]>`
+        SELECT lower(query) AS query, count(DISTINCT coalesce("sessionId", "createdAt"::date::text))::int AS sessions
+        FROM click_events
+        WHERE "eventType" = 'search' AND "resultCount" > 0 AND query IS NOT NULL
+          AND "createdAt" > now() - interval '120 days'
+        GROUP BY 1
+        ORDER BY 2 DESC
+        LIMIT 5000`;
+    } catch (error) {
+      // Typeahead works without it; never let it take the suggestions down.
+      Sentry.captureException(error);
+    }
+    return buildSuggestIndex(rows, LABELS, searches);
   },
-  ['suggest-index'],
+  ['suggest-index-v2'],
   { tags: ['deals:default'], revalidate: 300 },
 );
 
