@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceByChain, displayedSaving, orderDepartments, pickRail, popularIsMeaningful, POPULAR_MIN_SESSIONS, savingRank } from './feed-sections';
+import { balanceByChain, displayedSaving, HOME_V2_TITLES, markSeen, orderDepartments, pickRail, popularIsMeaningful, POPULAR_MIN_SESSIONS, savingRank } from './feed-sections';
 
 const row = (id: string, supermarket: string, productName: string, price = 1, productId: string | null = null) => ({
   id, supermarket, productName, discountedPrice: price, productId,
@@ -38,6 +38,18 @@ describe('pickRail', () => {
       row('4', 'lidl', 'Lupilu Πάνες'), row('5', 'ab', 'Libero Πάνες'),
     ];
     expect(pickRail(pool, { limit: 5, seen: new Set() }).map((d) => d.id)).toEqual(['1', '3', '4', '5']);
+  });
+
+  it('markSeen: what «Τα βασικά» shows on top is not repeated below (v2 home)', () => {
+    const seen = new Set<string>();
+    markSeen([row('e1', 'ab', 'ΝΟΥΝΟΥ Γάλα 1lt', 1.5, 'MILK')], seen);
+    const pool = [row('z1', 'lidl', 'NOYNOY ΓΑΛΑ 1L', 1.4, 'MILK'), row('e1', 'ab', 'ΝΟΥΝΟΥ Γάλα 1lt', 1.5, 'MILK'),
+      row('z2', 'ab', 'Barilla Penne'), row('z3', 'lidl', 'Combino Fusilli'), row('z4', 'ab', 'Melissa Κριθαράκι'), row('z5', 'ab', 'Knorr Ρύζι')];
+    expect(pickRail(pool, { limit: 6, seen }).map((d) => d.id)).toEqual(['z2', 'z3', 'z4', 'z5']);
+  });
+
+  it('v2 home: the four server sections, short names, in the owner\'s order', () => {
+    expect(Object.values(HOME_V2_TITLES)).toEqual(['Τα βασικά της εβδομάδας', 'Τα πιο δημοφιλή', 'Μεγαλύτερες εκπτώσεις', 'Λήγουν σύντομα']);
   });
 
   it('returns nothing, and marks nothing as seen, below the minimum', () => {

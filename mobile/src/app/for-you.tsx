@@ -1,39 +1,47 @@
-// «Για σένα» — the page behind the home rail's «Δες περισσότερα»: up to 40
-// offers picked from what this phone's shopper likes and looks at (lib/for-you),
-// as the same two-column card grid as «Τα βασικά της εβδομάδας».
+// «Για σένα» — the page behind the home row's «Όλες»: up to 40 offers, the
+// same list as the row (lib/for-you), as the home's small cards: three across,
+// two with «Μεγάλα γράμματα», each with the quiet «×» (owner 2026-12-15).
 import { useMemo } from 'react';
-import { FlatList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useForYou } from '@/lib/for-you';
-import { DealCardView } from '@/components/deal-card';
+import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { hiddenKey, useForYou, useHiddenForYou } from '@/lib/for-you';
+import { useSettings } from '@/lib/settings';
+import { ForYouCard } from '@/components/home/for-you-card';
+import { gapFor, pagedCardWidth } from '@/components/home/rail-paged';
+import { PagedRailSkeleton } from '@/components/ui/skeleton';
 import { Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 export default function ForYouScreen() {
   const T = useType();
   const styles = useMemo(() => makeStyles(T), [T]);
   const { width } = useWindowDimensions();
-  const { deals } = useForYou();
-  const cardWidth = (width - Space[4] * 2 - Space[3]) / 2;
+  const { textSize } = useSettings();
+  const cols = textSize === 'large' ? 2 : 3;
+  const gap = gapFor(cols);
+  const cardWidth = pagedCardWidth(width, cols);
+  const { deals, loading, failed, refresh } = useForYou();
+  const hidden = useHiddenForYou();
 
   return (
     <FlatList
+      // numColumns cannot change on a mounted list: a new list per column count.
+      key={`cols-${cols}`}
       style={styles.screen}
       data={deals}
       keyExtractor={(d) => d.id}
-      numColumns={2}
-      renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} source="for_you" />}
-      columnWrapperStyle={styles.row}
-      ListHeaderComponent={
-        deals.length > 0 ? (
-          <View style={styles.head}>
-            <Text style={styles.lead}>Από όσα σε ενδιαφέρουν.</Text>
-          </View>
-        ) : undefined
-      }
+      numColumns={cols}
+      renderItem={({ item, index }) => <ForYouCard deal={item} width={cardWidth} position={index} hidden={hidden.has(hiddenKey(item))} />}
+      columnWrapperStyle={[styles.row, { gap, marginBottom: gap }]}
       ListEmptyComponent={
-        <View style={styles.state}>
-          <Text style={styles.stateTitle}>Δεν υπάρχουν ακόμα προτάσεις</Text>
-          <Text style={styles.stateText}>Μόλις δεις και προσθέσεις στη λίστα μερικά προϊόντα, θα εμφανιστούν εδώ.</Text>
-        </View>
+        loading ? (
+          <PagedRailSkeleton cols={cols} cardWidth={cardWidth} gap={gap} rows={3} title={false} />
+        ) : (
+          <View style={styles.state}>
+            <Text style={styles.stateTitle}>{failed ? 'Δεν φορτώθηκαν οι προτάσεις' : 'Δεν υπάρχουν ακόμα προτάσεις'}</Text>
+            <Pressable onPress={refresh} accessibilityRole="button" style={styles.retry}>
+              <Text style={styles.retryText}>Δοκίμασε ξανά</Text>
+            </Pressable>
+          </View>
+        )
       }
       contentContainerStyle={styles.content}
     />
@@ -43,11 +51,10 @@ export default function ForYouScreen() {
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: C.bg },
-    content: { paddingBottom: Space[7] },
-    head: { paddingHorizontal: Space[4], paddingTop: Space[4], paddingBottom: Space[3] },
-    lead: { ...T.text.body, color: C.ink2 },
-    row: { paddingHorizontal: Space[4], gap: Space[3], marginBottom: Space[3] },
+    content: { paddingTop: Space[4], paddingBottom: Space[7] },
+    row: { paddingHorizontal: Space[4] },
     state: { alignItems: 'center', justifyContent: 'center', padding: Space[6], paddingTop: Space[7] },
     stateTitle: { ...T.text.bodyStrong, color: C.ink, textAlign: 'center' },
-    stateText: { ...T.text.body, color: C.ink2, marginTop: Space[2], textAlign: 'center' },
+    retry: { minHeight: 48, justifyContent: 'center', marginTop: Space[2] },
+    retryText: { ...T.text.bodyStrong, color: C.brandText, textDecorationLine: 'underline' },
   });

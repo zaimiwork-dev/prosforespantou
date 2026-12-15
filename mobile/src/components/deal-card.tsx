@@ -36,10 +36,53 @@ function tagFor(deal: Deal): { text: string; tone: 'good' | 'neutral' } | null {
     return { text: others === 1 ? 'Φθηνότερο από 1 άλλο' : `Φθηνότερο από ${others} άλλα`, tone: 'good' };
   }
   // Its own history at this store, not a comparison (see offer/[id] VERDICT_LABEL).
-  if (deal.verdict === 'lowest') return { text: 'Χαμηλότερη τιμή του', tone: 'good' };
+  if (deal.verdict === 'lowest') return { text: 'Η χαμηλότερη τιμή του εδώ', tone: 'good' };
   if (deal.verdict === 'good') return { text: 'Κάτω από το συνηθισμένο', tone: 'good' };
   if (deal.compareChains >= 2) return { text: `Σε ${deal.compareChains} καταστήματα`, tone: 'neutral' };
   return null;
+}
+
+/** Tap = open the offer (or the screen's own action); «+» = add to the list with an undo toast.
+ *  Shared by the full card and the small home card (deal-card-compact). */
+export function useCardActions(
+  deal: Deal,
+  { position, source, onPress }: { position?: number; source?: 'for_you'; onPress?: (deal: Deal) => void } = {},
+) {
+  const { myChains } = useSettings();
+  const { items } = useShoppingList();
+  const added = items.some((i) => i.id === deal.id);
+  const add = () => {
+    tap();
+    const have = items.find((i) => i.id === deal.id);
+    void addToList(deal);
+    showToast({
+      message: have ? `Στη λίστα: ${have.quantity + 1} τεμάχια` : 'Προστέθηκε στη λίστα',
+      actionLabel: 'Αναίρεση',
+      onAction: () => void changeQuantity(deal.id, -1),
+    });
+  };
+  const open = () => {
+    track('deal_click', {
+      discountId: deal.id,
+      supermarket: deal.chain ?? undefined,
+      position,
+      context: myChains.length ? (deal.chain && myChains.includes(deal.chain) ? 'mine' : 'other') : undefined,
+      page: source,
+    });
+    if (source === 'for_you') noteRailTap(deal.id);
+    // Default: open the product page. A screen passes onPress only when a
+    // tap should do something else (e.g. pick a card into the list).
+    if (onPress) onPress(deal);
+    else router.push({ pathname: '/offer/[id]', params: { id: deal.id } });
+  };
+  return { open, add, added };
+}
+
+/** The badge on the photo: «−N%» when a real old price exists, else the chain's sticker, else «ΠΡΟΣΦΟΡΑ». */
+export function badgeOf(deal: Deal): string | null {
+  return deal.percent
+    ? `−${deal.percent}%`
+    : !deal.originalPrice ? (deal.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
 }
 
 export function DealCardView({
@@ -61,11 +104,9 @@ export function DealCardView({
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
-  const { myChains } = useSettings();
   const chains = useChains();
-  const { items } = useShoppingList();
   const chain = chains.find((c) => c.id === deal.chain);
-  const added = items.some((i) => i.id === deal.id);
+  const { open, add, added } = useCardActions(deal, { position, source, onPress });
   // Room for the badge along the bottom of the photo (measured; see styles.strip).
   const [stripWidth, setStripWidth] = useState(0);
   const exp = useMemo(
@@ -86,9 +127,7 @@ export function DealCardView({
   // The site's rule: «−N%» when a real old price exists, else the chain's own
   // sticker text («SUPER ΤΙΜΗ», «1+1»), else «ΠΡΟΣΦΟΡΑ» (was «ΜΟΝΟ»: testers in
   // rounds 2 and 3 did not know what it meant).
-  const badge = deal.percent
-    ? `−${deal.percent}%`
-    : !deal.originalPrice ? (deal.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
+  const badge = badgeOf(deal);
   const struck = deal.originalPrice != null;
   // At most one chip: an urgent expiry beats the staple label.
   const eyebrow =
@@ -106,32 +145,6 @@ export function DealCardView({
     : { fontSize: badgeSize, lineHeight: Math.round((T.text.badge.lineHeight * badgeSize) / T.text.badge.fontSize) };
   const tag = tagFor(deal);
   const diet = dietLabels(deal.name);
-
-  const add = () => {
-    tap();
-    const have = items.find((i) => i.id === deal.id);
-    void addToList(deal);
-    showToast({
-      message: have ? `Στη λίστα: ${have.quantity + 1} τεμάχια` : 'Προστέθηκε στη λίστα',
-      actionLabel: 'Αναίρεση',
-      onAction: () => void changeQuantity(deal.id, -1),
-    });
-  };
-
-  const open = () => {
-    track('deal_click', {
-      discountId: deal.id,
-      supermarket: deal.chain ?? undefined,
-      position,
-      context: myChains.length ? (deal.chain && myChains.includes(deal.chain) ? 'mine' : 'other') : undefined,
-      page: source,
-    });
-    if (source === 'for_you') noteRailTap(deal.id);
-    // Default: open the product page. A screen passes onPress only when a
-    // tap should do something else (e.g. pick a card into the list).
-    if (onPress) onPress(deal);
-    else router.push({ pathname: '/offer/[id]', params: { id: deal.id } });
-  };
 
   return (
     <View style={[styles.card, width ? { width } : null]}>

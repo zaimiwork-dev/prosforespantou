@@ -7,6 +7,7 @@ import prisma from '@/lib/prisma';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { DEPARTMENTS } from '@/lib/categories';
 import { browsePlace, browseType } from '@/lib/browse-tree';
+import { isStaple } from '@/lib/hotness';
 import type { Candidate } from '@/lib/for-you';
 
 /** Shard keys: each department, plus '' for everything outside them. */
@@ -45,6 +46,8 @@ export async function loadForYouShard(category: string): Promise<Candidate[]> {
       hot: r.hotScore,
       pct: r.discountPercent ?? r.impliedPercent ?? null,
       cheapest: (r.comparisonCount ?? 0) >= 2 ? !!r.isCheapestInCluster : null,
+      // Same rule as the home's first rails (actions/get-feed `staple`).
+      staple: isStaple(r.productName) && r.category !== 'Προσωπική Φροντίδα',
     };
   });
 }

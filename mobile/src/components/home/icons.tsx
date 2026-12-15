@@ -270,3 +270,12 @@ export function DocIcon(p: IconProps) {
     </Line>
   );
 }
+
+// Plain cross: dismiss.
+export function CloseIcon(p: IconProps) {
+  return (
+    <Line {...p} strokeWidth={2.2}>
+      <Path d="m6 6 12 12M18 6 6 18" />
+    </Line>
+  );
+}

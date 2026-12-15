@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ForYouRequest, rankForYou, resolveItems, type Candidate, type ResolvedItem } from './for-you';
+import { DISCOVER_EVERY, ForYouRequest, mixDiscovery, ownBonus, rankForYou, resolveItems, type Candidate, type ResolvedItem } from './for-you';
 
 let n = 0;
 const cand = (o: Partial<Candidate> = {}): Candidate => ({
@@ -145,5 +145,107 @@ describe('request + item resolution', () => {
     expect(a).toMatchObject({ brand: 'Δέλτα', type: 'dairy/milk' });
     expect(b.type).toBe('drinks/beer');
     expect(c).toMatchObject({ productId: null, type: 'drinks/beer', category: null });
+  });
+});
+
+describe('buy-again (v2): the due product leads, the one just bought does not', () => {
+  it('ownBonus: due now > no cycle known > half-way > just bought', () => {
+    const due = ownBonus({ every: 7, since: 7 });
+    const none = ownBonus(undefined);
+    const half = ownBonus({ every: 10, since: 6 });
+    const just = ownBonus({ every: 7, since: 1 });
+    expect(due).toBeGreaterThan(none);
+    expect(none).toBeGreaterThan(half);
+    expect(half).toBeGreaterThan(just);
+    expect(ownBonus({ every: 0, since: 3 })).toBe(none);
+  });
+  it('of two own products on offer, the due one comes first', () => {
+    const milkOffer = cand({ productId: 'milk', type: 'dairy/milk', brand: 'Δέλτα', hot: 50, pct: 30 });
+    const coffeeOffer = cand({ productId: 'coffee', type: 'drinks/coffee/greek', brand: 'Λουμίδης', category: 'Πρωινό & Ροφήματα', hot: 5, pct: 5 });
+    const items = [{ ...milk, every: 7, since: 1 }, { ...coffee, every: 14, since: 13 }];
+    const r = rankForYou({ items, candidates: pool([milkOffer, coffeeOffer]), limit: 40 });
+    const ids = r.picks.map((c) => c.id);
+    expect(ids[0]).toBe(coffeeOffer.id);
+    expect(ids).toContain(milkOffer.id);
+  });
+  it('accepts every/since and rejects a zero cycle', () => {
+    const one = { title: 'x', score: 1, days: 1, strong: 0 };
+    expect(ForYouRequest.safeParse({ items: [{ ...one, every: 7, since: 3 }], fill: true, shown: ['a'] }).success).toBe(true);
+    expect(ForYouRequest.safeParse({ items: [{ ...one, every: 0, since: 3 }] }).success).toBe(false);
+  });
+});
+
+describe('discovery (v2 `fill`): «Για σένα» for everyone', () => {
+  const aisles = ['Γαλακτοκομικά & Είδη Ψυγείου', 'Κρέας & Ψάρι', 'Αρτοποιία', 'Κάβα', 'Είδη Καθαρισμού & Σπιτιού', 'Κονσέρβες', 'Σνακ & Γλυκά'];
+  const market = () => Array.from({ length: 60 }, (_, i) => cand({
+    category: aisles[i % aisles.length], brand: `M${i}`, type: `t/${i}`, hot: 100 - i, chain: ['ab', 'lidl', 'sklavenitis', 'masoutis'][i % 4],
+  }));
+  it('without `fill` nothing changes: no profile, no list', () => {
+    const r = rankForYou({ items: [], candidates: market() });
+    expect(r).toMatchObject({ picks: [], personal: 0, reason: 'not-enough-data' });
+  });
+  it('a new shopper gets discovery only: hottest first, never what the home rows show', () => {
+    const all = market();
+    const shown = [all[0].id, all[1].productId!];
+    const r = rankForYou({ items: [], candidates: all, fill: true, shown, limit: 12 });
+    expect(r.reason).toBe('not-enough-data');
+    expect(r.personal).toBe(0);
+    expect(r.picks).toHaveLength(12);
+    const ids = r.picks.map((c) => c.id);
+    expect(ids).not.toContain(all[0].id);
+    expect(ids).not.toContain(all[1].id);
+    expect(ids[0]).toBe(all[2].id);
+    expect(r.discovery).toEqual(ids);
+  });
+  it('discovery is a mixed basket: at most 2 per aisle and 1 per brand in each 12', () => {
+    const same = Array.from({ length: 20 }, (_, i) => cand({ category: 'Κάβα', brand: i < 10 ? 'Heineken' : `B${i}`, type: `beer/${i}`, hot: 500 - i }));
+    const r = rankForYou({ items: [], candidates: [...same, ...market()], fill: true, limit: 24 });
+    for (const block of [r.picks.slice(0, 12), r.picks.slice(12, 24)]) {
+      const per = (f: (c: Candidate) => string | null) => Math.max(0, ...[...block.reduce((m, c) => { const k = f(c); if (k) m.set(k, (m.get(k) ?? 0) + 1); return m; }, new Map<string, number>()).values()]);
+      expect(per((c) => c.category)).toBeLessThanOrEqual(2);
+      expect(per((c) => c.brand)).toBeLessThanOrEqual(1);
+    }
+  });
+  it('a weekly staple beats an occasional buy of the same quality', () => {
+    const spray = cand({ category: 'Είδη Καθαρισμού & Σπιτιού', brand: 'Vapona', type: 'x/spray', hot: 90, pct: 30, staple: false });
+    const milkDeal = cand({ category: 'Γαλακτοκομικά & Είδη Ψυγείου', brand: 'Νουνού', type: 'x/milk', hot: 90, pct: 30, staple: true });
+    const r = rankForYou({ items: [], candidates: [spray, milkDeal, ...market().slice(10)], fill: true, limit: 12 });
+    const ids = r.picks.map((c) => c.id);
+    expect(ids.indexOf(milkDeal.id)).toBeLessThan(ids.indexOf(spray.id));
+    expect(ids).toContain(spray.id);
+  });
+  it('for a stranger, diapers do not lead: an aisle only some homes buy counts less', () => {
+    const diapers = cand({ category: 'Βρεφικά Είδη', brand: 'Babylino', type: 'x/diapers', hot: 100, pct: 30, staple: true });
+    const butter = cand({ category: 'Γαλακτοκομικά & Είδη Ψυγείου', brand: 'Όλυμπος', type: 'x/butter', hot: 80, pct: 30, staple: true });
+    const r = rankForYou({ items: [], candidates: [diapers, butter, ...market().slice(10)], fill: true, limit: 40 });
+    const ids = r.picks.map((c) => c.id);
+    expect(ids[0]).toBe(butter.id);
+    expect(ids.indexOf(diapers.id)).toBeGreaterThan(0); // still there, lower
+  });
+  it('an active profile leads, every 6th card is discovery, nothing twice', () => {
+    const r = rankForYou({ items: [milk, coffee], candidates: [...pool(), ...market()], fill: true, limit: 18 });
+    expect(r.reason).toBeUndefined();
+    expect(r.personal).toBeGreaterThanOrEqual(6);
+    const disc = new Set(r.discovery);
+    r.picks.forEach((c, i) => expect(disc.has(c.id)).toBe((i + 1) % DISCOVER_EVERY === 0 || i >= r.personal + Math.floor((i + 1) / DISCOVER_EVERY)));
+    expect(new Set(r.picks.map((c) => c.productId)).size).toBe(r.picks.length);
+    expect(r.picks.filter((c) => !disc.has(c.id))).toHaveLength(r.personal);
+  });
+  it('hidden («×») products stay out of both parts', () => {
+    const all = [...pool(), ...market()];
+    const first = rankForYou({ items: [milk, coffee], candidates: all, fill: true, limit: 18 });
+    const hide = [first.picks[0].productId!, first.picks[5].productId!];
+    const again = rankForYou({ items: [milk, coffee], candidates: all, fill: true, limit: 18, exclude: hide });
+    const products = again.picks.map((c) => c.productId);
+    expect(products).not.toContain(hide[0]);
+    expect(products).not.toContain(hide[1]);
+  });
+  it('mixDiscovery: a slot every 6th, and either list continues when the other runs out', () => {
+    const P = Array.from({ length: 7 }, (_, i) => cand({ id: `P${i}` }));
+    const D = Array.from({ length: 3 }, (_, i) => cand({ id: `D${i}` }));
+    const m = mixDiscovery(P, D, 12);
+    expect(m.picks.map((c) => c.id)).toEqual(['P0', 'P1', 'P2', 'P3', 'P4', 'D0', 'P5', 'P6', 'D1', 'D2']);
+    expect(m.personal).toBe(7);
+    expect(mixDiscovery([], D, 2).personal).toBe(0);
   });
 });

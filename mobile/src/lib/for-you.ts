@@ -1,11 +1,16 @@
-// «Για σένα»: the home rail built from the phone's own taste (lib/taste).
-// The profile is summarised and posted to /api/v1/for-you; the server stores
-// nothing. The rail exists only when the server says there is enough data.
+// «Για σένα»: a home section for everyone (owner 2026-12-15), built from the
+// phone's own taste (lib/taste). The profile is summarised and posted to
+// /api/v1/for-you; the server stores nothing. A new shopper gets the week's
+// best everyday deals that the rows above do not already show; once the
+// server says the taste is known (`personal` ≥ TOP_AFTER), the row moves to
+// the top of the home and is led by their own products.
 //
-// Rail memory (on the phone): how many app days an offer was shown in the first
-// slots and whether it was ever opened from the rail. An offer shown on five
-// days and never opened is sent back as `skip` so the rail does not nag.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// Rail memory (on the phone): how many app days an offer was shown on the
+// row's first page and whether it was ever opened from it. An offer shown on
+// five days and never opened is sent back as `skip` so the row does not nag.
+// «×» («Δεν θα το ξαναδείς εδώ») is kept on the phone too and sent as
+// `exclude`, so a hidden product never comes back.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type DealCard, type FeedSection } from './api';
 import { createPersistedStore } from './persisted-store';
 import { useSettings } from './settings';
@@ -13,10 +18,17 @@ import { dayOf, summarize, getTaste, useTaste } from './taste';
 import { useShoppingList } from './shopping-list';
 
 export const SKIP_AFTER_DAYS = 5;
-export const RAIL_FIRST = 4; // the cards that count as «shown»
+export const RAIL_FIRST = 6; // the row's first page (3 × 2): the cards that count as «shown»
 export const RAIL_SIZE = 12;
 export const PAGE_SIZE = 40;
+// Personal picks needed before the row moves to the top of the home.
+export const TOP_AFTER = 6;
+export const MAX_HIDDEN = 200;
 const MAX_TRACKED = 400;
+const MAX_IDS = 300; // the server's limit per id list
+// The home's headline rows (server ids): «Για σένα» goes after them for a new
+// shopper, and their offers are never repeated as discovery.
+export const HEADLINE_IDS = ['essentials', 'popular', 'drops-staples', 'drops'];
 
 type Seen = { days: number; last: string };
 export type RailCounts = { seen: Record<string, Seen>; tapped: string[] };
@@ -70,76 +82,175 @@ export const noteRailShown = (ids: string[]) => void counts.update((c) => noteSh
 export const noteRailTap = (id: string) => void counts.update((c) => noteTapped(c, id));
 export const clearRailCounts = () => counts.update(() => EMPTY);
 
-// The last answer, kept in memory so a tab switch or the «Δες περισσότερα»
-// page does not flash empty (never written to disk: it follows the taste).
-let last: { key: string; deals: DealCard[] } | null = null;
+// ---------- «×»: hidden from «Για σένα» ----------
 
-/** The rail's offers: [] while there is not enough data, loading or offline. */
-export function useForYou(): { deals: DealCard[]; refresh: () => void } {
+export type HiddenEntry = { key: string; at: number };
+type Hideable = { id: string; productId: string | null };
+
+/** A product is hidden as a product (every store); an unmatched offer by itself. */
+export const hiddenKey = (d: Hideable) => d.productId ?? d.id;
+
+/** Pure: newest first, no duplicates, at most MAX_HIDDEN. */
+export function addHidden(list: HiddenEntry[], key: string, now: number): HiddenEntry[] {
+  return [{ key, at: now }, ...list.filter((h) => h.key !== key)].slice(0, MAX_HIDDEN);
+}
+export const removeHidden = (list: HiddenEntry[], key: string): HiddenEntry[] => list.filter((h) => h.key !== key);
+
+function sanitizeHidden(raw: unknown): HiddenEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((h): h is HiddenEntry => !!h && typeof h.key === 'string' && Number.isFinite(h.at))
+    .slice(0, MAX_HIDDEN);
+}
+
+const NO_HIDDEN: HiddenEntry[] = [];
+const hidden = createPersistedStore<HiddenEntry[]>('prosfores-pantou:for-you-hidden:v1', NO_HIDDEN, sanitizeHidden);
+
+export const hideFromForYou = (d: Hideable) => void hidden.update((h) => addHidden(h, hiddenKey(d), Date.now()));
+export const unhideFromForYou = (d: Hideable) => void hidden.update((h) => removeHidden(h, hiddenKey(d)));
+export const clearHiddenForYou = () => hidden.update(() => NO_HIDDEN);
+
+/** The keys hidden on this phone (for the «Δεν θα το ξαναδείς εδώ» panel). */
+export function useHiddenForYou(): Set<string> {
+  const list = useSyncExternalStore(hidden.subscribe, hidden.get, hidden.get);
+  return useMemo(() => new Set(list.map((h) => h.key)), [list]);
+}
+
+/** Pure: what the server must leave out — hidden first (they must never come
+ *  back), then what is already in the shopping list; unique, at most 300. */
+export function buildExclude(hiddenList: HiddenEntry[], list: { id: string; productId?: string | null }[]): string[] {
+  const out = [...hiddenList.map((h) => h.key), ...list.flatMap((i) => [i.id, i.productId].filter((x): x is string => !!x))];
+  return [...new Set(out)].slice(0, MAX_IDS);
+}
+
+/** Pure: the offers and products on the home's headline rows (never repeated
+ *  as discovery). */
+export function shownIds(sections: FeedSection[]): string[] {
+  const out = sections
+    .filter((s) => HEADLINE_IDS.includes(s.id))
+    .flatMap((s) => s.deals.flatMap((d) => (d.productId ? [d.id, d.productId] : [d.id])));
+  return [...new Set(out)].slice(0, MAX_IDS);
+}
+
+// ---------- loading ----------
+
+// The last answer, kept in memory so a tab switch or the «Όλες» page does not
+// flash empty (never written to disk: it follows the taste). `shown` is the
+// home's latest, so the «Όλες» page asks for the same list as the home row.
+type Last = { key: string; deals: DealCard[]; personal: number };
+let last: Last | null = null;
+let lastShown: string[] = [];
+
+export type ForYou = {
+  deals: DealCard[];
+  personal: number;
+  /** No answer yet for these stores (first load). */
+  loading: boolean;
+  /** The last request failed and there is nothing to show. */
+  failed: boolean;
+  refresh: () => void;
+};
+
+/** «Για σένα»: [] while loading or offline. `shown` (the home) = ids already
+ *  on its headline rows; `ready: false` waits for them. */
+export function useForYou(opts: { shown?: string[]; ready?: boolean } = {}): ForYou {
   const { myChains, onlyMine } = useSettings();
   const { loaded } = useTaste();
   const { items: listItems } = useShoppingList();
   const only = onlyMine && myChains.length > 0;
   const chainsKey = myChains.join(',');
   const key = `${chainsKey}|${only ? 1 : 0}`;
-  const [deals, setDeals] = useState<DealCard[]>(last && last.key === key ? last.deals : []);
+  const [state, setState] = useState<Last | null>(last && last.key === key ? last : null);
   const [tick, setTick] = useState(0);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const listRef = useRef(listItems);
   useEffect(() => {
     listRef.current = listItems;
   });
+  const ready = opts.ready ?? true;
+  const shownKey = opts.shown ? opts.shown.join(',') : null;
 
   useEffect(() => {
-    if (!loaded) return undefined;
-    const summary = summarize(getTaste(), Date.now());
-    // Fewer than two items can never make a rail (the server needs ≥ 2): no request.
-    if (summary.length < 2) return undefined;
+    if (!loaded || !ready) return undefined;
+    if (shownKey != null) lastShown = shownKey ? shownKey.split(',') : [];
     const ctrl = new AbortController();
-    const exclude = [...new Set(listRef.current.flatMap((i) => [i.id, i.productId].filter((x): x is string => !!x)))].slice(0, 300);
     void (async () => {
       await counts.update((c) => c); // wait until the rail memory is read
+      await hidden.update((h) => h); // … and the hidden products
+      const exclude = buildExclude(hidden.get(), listRef.current);
       try {
         const res = await api.forYou({
-          items: summary,
+          items: summarize(getTaste(), Date.now()),
           chains: myChains.length ? myChains : undefined,
           only: only || undefined,
           exclude: exclude.length ? exclude : undefined,
-          skip: skipIds(counts.get()).slice(0, 300),
+          skip: skipIds(counts.get()).slice(0, MAX_IDS),
           limit: PAGE_SIZE,
+          fill: true,
+          shown: lastShown.length ? lastShown : undefined,
         });
         if (ctrl.signal.aborted) return;
-        last = { key, deals: res.deals };
-        setDeals(res.deals);
+        last = { key, deals: res.deals, personal: res.personal ?? 0 };
+        setState(last);
+        setFailedKey(null);
       } catch {
-        // Offline or a server hiccup: keep what is shown; no rail is the safe default.
+        // Offline or a server hiccup: keep what is shown.
+        if (!ctrl.signal.aborted) setFailedKey(key);
       }
     })();
     return () => ctrl.abort();
     // myChains is covered by `key`; the rest are read at call time on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, key, tick]);
+  }, [loaded, ready, key, shownKey, tick]);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
-  return { deals: last && last.key === key ? deals : [], refresh };
+  const cur = state && state.key === key ? state : null;
+  const failed = !cur && failedKey === key;
+  return { deals: cur?.deals ?? [], personal: cur?.personal ?? 0, loading: !cur && !failed, failed, refresh };
 }
 
-/** The rail as a feed section: first RAIL_SIZE offers, «Δες περισσότερα» for the rest. */
+/** The row as a feed section: the first RAIL_SIZE offers, «Όλες» for the rest. */
 export function forYouSection(deals: DealCard[]): FeedSection | null {
   if (deals.length === 0) return null;
   return {
     id: 'for-you',
     title: 'Για σένα',
-    subtitle: 'Από όσα σε ενδιαφέρουν',
+    subtitle: null,
     seeAll: deals.length > RAIL_SIZE ? { screen: 'for-you' } : null,
     deals: deals.slice(0, RAIL_SIZE),
   };
 }
 
-/** Where it sits in the server's rails: right after «Τα βασικά της εβδομάδας»
- *  (else after the biggest-savings rail, else third). */
-export function insertForYou(sections: FeedSection[], rail: FeedSection | null): FeedSection[] {
+/** No product twice on the home: the rows BELOW «Για σένα» leave out what it
+ *  shows (their own milk on top and again in «Τα βασικά» looked careless). A
+ *  row left with fewer than ROW_MIN cards is dropped rather than shown thin. */
+export const ROW_MIN = 3;
+export function withoutRepeats(sections: FeedSection[]): FeedSection[] {
+  const at = sections.findIndex((s) => s.id === 'for-you');
+  if (at < 0) return sections;
+  const keys = new Set(sections[at].deals.flatMap((d) => (d.productId ? [d.id, d.productId] : [d.id])));
+  const out: FeedSection[] = [];
+  sections.forEach((s, i) => {
+    if (i <= at) {
+      out.push(s);
+      return;
+    }
+    const deals = s.deals.filter((d) => !keys.has(d.id) && !(d.productId && keys.has(d.productId)));
+    if (deals.length === s.deals.length) out.push(s);
+    else if (deals.length >= ROW_MIN) out.push({ ...s, deals });
+  });
+  return out;
+}
+
+/** Where the row sits (owner 2026-12-15): first once the taste is known, else
+ *  right after the headline rows (4th on today's home). */
+export function insertForYou(sections: FeedSection[], rail: FeedSection | null, top: boolean): FeedSection[] {
   if (!rail) return sections;
-  const at = (id: string) => sections.findIndex((s) => s.id === id);
-  const after = at('essentials') >= 0 ? at('essentials') : at('drops-staples') >= 0 ? at('drops-staples') : Math.min(1, sections.length - 1);
+  if (top) return [rail, ...sections];
+  let after = -1;
+  sections.forEach((s, i) => {
+    if (HEADLINE_IDS.includes(s.id)) after = i;
+  });
+  if (after < 0) after = Math.min(2, sections.length - 1);
   return [...sections.slice(0, after + 1), rail, ...sections.slice(after + 1)];
 }

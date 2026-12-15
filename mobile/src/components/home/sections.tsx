@@ -130,11 +130,6 @@ export function ChainStrip({ chains }: { chains: Chain[] }) {
   );
 }
 
-// Two cards and a peek of the third, so the rail visibly scrolls.
-export function railCardWidth(screenWidth: number) {
-  return Math.floor((screenWidth - Space[4] - Space[3] * 2 - 28) / 2);
-}
-
 // The site's `.promo` block: eyebrow, serif headline, gold button → all offers.
 export function PromoBanner({ total }: { total: number }) {
   const s = useS();

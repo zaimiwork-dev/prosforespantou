@@ -5,7 +5,7 @@
 // Same gate as analytics.ts: identified after consent, anonymous (no id) while
 // the server's switch allows it, otherwise nothing is queued or sent. Failures
 // are silent.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { API_BASE, type DealCard } from './api';
 import { currentMode, sessionId } from './analytics';
 
@@ -81,6 +81,33 @@ export function useImpressionTracker(page: string) {
       for (const v of viewableItems) {
         if (!v.isViewable || !v.item?.id) continue;
         queue.add({ discountId: v.item.id, supermarket: v.item.chain ?? undefined, page, position: v.index ?? undefined });
+      }
+    },
+  }));
+  return tracker;
+}
+
+// The home's two-row sections (components/home/rail-paged): the list items are
+// PAGES of cards, so every card of a page that is on screen counts, with its
+// place in the whole section (page × cards per page + slot).
+type ViewablePage = { item?: DealCard[]; index?: number | null; isViewable: boolean };
+export function usePagedImpressionTracker(page: string, perPage: number, onPage?: (cards: DealCard[], index: number) => void) {
+  // Read at call time: the cards per page change with the text size.
+  const ref = useRef({ perPage, onPage });
+  useEffect(() => {
+    ref.current = { perPage, onPage };
+  });
+  const [tracker] = useState(() => ({
+    viewabilityConfig,
+    onViewableItemsChanged: ({ viewableItems }: { viewableItems: ViewablePage[] }) => {
+      const { perPage: per, onPage: seen } = ref.current;
+      for (const v of viewableItems) {
+        if (!v.isViewable || !Array.isArray(v.item)) continue;
+        const at = (v.index ?? 0) * per;
+        v.item.forEach((d, j) => {
+          if (d?.id) queue.add({ discountId: d.id, supermarket: d.chain ?? undefined, page, position: at + j });
+        });
+        seen?.(v.item, v.index ?? 0);
       }
     },
   }));

@@ -192,8 +192,9 @@ export type FeedResponse = { total: number; sections: FeedSection[] };
 // GET /api/v1/essentials — «Τα βασικά της εβδομάδας», one offer per kind.
 export type EssentialsResponse = { deals: DealCard[] };
 // POST /api/v1/for-you — «Για σένα» from the phone's own taste summary
-// (lib/taste). `reason` is set (and `deals` empty) while there is not enough
-// data: the app then shows no rail at all.
+// (lib/taste). With `fill` (this app) the list is always completed with
+// discovery offers; `personal` = how many come from the shopper's own taste,
+// and `reason` stays set while the profile is not active yet.
 export type ForYouRequest = {
   items: ForYouItem[];
   chains?: string[];
@@ -201,8 +202,16 @@ export type ForYouRequest = {
   exclude?: string[];
   skip?: string[];
   limit?: number;
+  fill?: boolean;
+  // Offers and products already on the home rows: never used as discovery.
+  shown?: string[];
 };
-export type ForYouResponse = { deals: DealCard[]; features?: { label: string; level: string }[]; reason?: 'not-enough-data' };
+export type ForYouResponse = {
+  deals: DealCard[];
+  features?: { label: string; level: string }[];
+  personal?: number;
+  reason?: 'not-enough-data';
+};
 
 function query(params: Record<string, string | number | undefined>): string {
   const q = Object.entries(params)
@@ -215,8 +224,9 @@ function query(params: Record<string, string | number | undefined>): string {
 export const api = {
   home: (signal?: AbortSignal) => get<HomeResponse>('/home', signal),
   // chains = the shopper's stores, cats = their top departments (lib/interest).
+  // v=2: the 2026-12-15 home (five sections with short names, then the aisles).
   feed: (q: { chains?: string[]; cats?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
-    get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined, only: q.only ? '1' : undefined })}`, signal),
+    get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined, only: q.only ? '1' : undefined, v: 2 })}`, signal),
   essentials: (q: { chains?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
     get<EssentialsResponse>(`/essentials${query({ chains: q.only && q.chains?.length ? q.chains.join(',') : undefined, only: q.only && q.chains?.length ? '1' : undefined })}`, signal),
   forYou: (body: ForYouRequest) => send<ForYouResponse>('POST', '/for-you', body),

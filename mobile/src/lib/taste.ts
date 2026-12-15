@@ -27,6 +27,11 @@ export const HALF_LIFE_MS = 21 * 86_400_000;
 export const MAX_ITEMS = 300;
 export const MAX_DAYS = 30;
 export const SEND_MAX = 150;
+// Buy-again (2026-12-15): the days a product was ticked off the list, one per
+// day, the last MAX_TICKS. Two ticks give the usual gap; the server puts a
+// product that is due again first and one just bought lower.
+export const MAX_TICKS = 8;
+const DAY_MS = 86_400_000;
 
 export function dwellPoints(ms: number): number {
   if (!Number.isFinite(ms) || ms < DWELL_MIN_MS || ms > DWELL_IDLE_MS) return 0;
@@ -50,6 +55,8 @@ export type TasteItem = {
   days: string[];
   /** Deliberate acts: list, tick, heart. */
   strong: number;
+  /** When it was ticked as bought: one time per day, oldest first, max 8. */
+  ticks?: number[];
 };
 
 export type TasteTarget = {
@@ -100,6 +107,14 @@ export function applyInteraction(items: TasteItem[], target: TasteTarget, kind: 
     days,
     strong: (prev?.strong ?? 0) + (STRONG_KINDS.has(kind) ? 1 : 0),
   };
+  if (kind === 'tick') {
+    const ticks = prev?.ticks ?? [];
+    const last = ticks[ticks.length - 1];
+    // Tick, untick, tick again the same day is one purchase.
+    next.ticks = last != null && dayOf(last) === day ? ticks : [...ticks, now].slice(-MAX_TICKS);
+  } else if (prev?.ticks) {
+    next.ticks = prev.ticks;
+  }
   const all = prev ? items.map((i) => (i === prev ? next : i)) : [...items, next];
   if (all.length <= MAX_ITEMS) return all;
   // Drop the weakest so a long-lived profile cannot grow without bound.
@@ -116,7 +131,26 @@ export type ForYouItem = {
   score: number;
   days: number;
   strong: number;
+  every?: number;
+  since?: number;
 };
+
+const median = (xs: number[]) => {
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+};
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
+/** The usual gap between purchases (median, days) and the days since the last
+ *  one — only with two ticks or more. */
+export function cycleOf(ticks: number[] | undefined, now: number): { every: number; since: number } | null {
+  if (!ticks || ticks.length < 2) return null;
+  const gaps = ticks.slice(1).map((t, i) => (t - ticks[i]) / DAY_MS);
+  const every = round1(Math.min(180, Math.max(1, median(gaps))));
+  const since = round1(Math.min(365, Math.max(0, (now - ticks[ticks.length - 1]) / DAY_MS)));
+  return { every, since };
+}
 
 /** The summary the server sees: strongest 150 by decayed score, nothing else. */
 export function summarize(items: TasteItem[], now: number, max = SEND_MAX): ForYouItem[] {
@@ -125,23 +159,28 @@ export function summarize(items: TasteItem[], now: number, max = SEND_MAX): ForY
     .filter((x) => x.s >= 0.1)
     .sort((a, b) => b.s - a.s || a.i.key.localeCompare(b.i.key))
     .slice(0, max)
-    .map(({ i, s }) => ({
-      ...(i.productId ? { productId: i.productId } : {}),
-      ...(i.offerId ? { offerId: i.offerId } : {}),
-      title: i.title,
-      ...(i.category ? { category: i.category } : {}),
-      ...(i.chain ? { chain: i.chain } : {}),
-      ...(i.type ? { type: i.type } : {}),
-      score: Math.round(s * 100) / 100,
-      days: i.days.length,
-      strong: i.strong,
-    }));
+    .map(({ i, s }) => {
+      const cycle = cycleOf(i.ticks, now);
+      return {
+        ...(i.productId ? { productId: i.productId } : {}),
+        ...(i.offerId ? { offerId: i.offerId } : {}),
+        title: i.title,
+        ...(i.category ? { category: i.category } : {}),
+        ...(i.chain ? { chain: i.chain } : {}),
+        ...(i.type ? { type: i.type } : {}),
+        score: Math.round(s * 100) / 100,
+        days: i.days.length,
+        strong: i.strong,
+        ...(cycle ?? {}),
+      };
+    });
 }
 
 function sanitize(raw: unknown): TasteItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((i): i is TasteItem => !!i && typeof i.key === 'string' && Number.isFinite(i.score) && Number.isFinite(i.lastAt) && Array.isArray(i.days))
+    .map((i) => (i.ticks === undefined || (Array.isArray(i.ticks) && i.ticks.every(Number.isFinite)) ? i : { ...i, ticks: undefined }))
     .slice(0, MAX_ITEMS);
 }
 

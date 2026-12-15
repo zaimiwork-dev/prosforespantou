@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  HALF_LIFE_MS, MAX_DAYS, MAX_ITEMS, TASTE_WEIGHTS, applyInteraction, dayOf, decayedScore, dwellPoints, keyOf, summarize, type TasteItem,
+  HALF_LIFE_MS, MAX_DAYS, MAX_ITEMS, MAX_TICKS, TASTE_WEIGHTS, applyInteraction, cycleOf, dayOf, decayedScore, dwellPoints, keyOf, summarize, type TasteItem,
 } from './taste';
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -104,5 +104,34 @@ describe('summary for the server', () => {
   it('drops items whose weight has faded away', () => {
     const a = applyInteraction([], milk, 'view', 1, T0);
     expect(summarize(a, T0 + 100 * DAY)).toEqual([]);
+  });
+});
+
+describe('buy-again: list ticks (2026-12-15)', () => {
+  it('records one tick per day, the last 8', () => {
+    let a: TasteItem[] = [];
+    a = applyInteraction(a, milk, 'tick', 3, T0);
+    a = applyInteraction(a, milk, 'tick', 3, T0 + 60_000); // untick + tick again, same day
+    expect(a[0].ticks).toEqual([T0]);
+    for (let i = 1; i <= 10; i++) a = applyInteraction(a, milk, 'tick', 3, T0 + i * 7 * DAY);
+    expect(a[0].ticks).toHaveLength(MAX_TICKS);
+    a = applyInteraction(a, milk, 'view', 1, T0 + 71 * DAY);
+    expect(a[0].ticks).toHaveLength(MAX_TICKS); // other acts keep them
+  });
+  it('the usual gap is the median, and needs two ticks', () => {
+    expect(cycleOf(undefined, T0)).toBeNull();
+    expect(cycleOf([T0], T0)).toBeNull();
+    const c = cycleOf([T0, T0 + 6 * DAY, T0 + 13 * DAY, T0 + 30 * DAY], T0 + 33 * DAY)!;
+    expect(c.every).toBe(7);
+    expect(c.since).toBe(3);
+  });
+  it('the summary carries every/since only when known', () => {
+    let a: TasteItem[] = [];
+    a = applyInteraction(a, milk, 'tick', 3, T0);
+    a = applyInteraction(a, milk, 'tick', 3, T0 + 7 * DAY);
+    a = applyInteraction(a, { productId: 'p-bread', title: 'Ψωμί' }, 'tick', 3, T0 + 7 * DAY);
+    const s = summarize(a, T0 + 12 * DAY);
+    expect(s.find((x) => x.productId === 'p-milk')).toMatchObject({ every: 7, since: 5 });
+    expect(s.find((x) => x.productId === 'p-bread')).not.toHaveProperty('every');
   });
 });

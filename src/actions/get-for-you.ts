@@ -21,7 +21,8 @@ import {
 
 // One cache entry per aisle (each far below the 2 MB entry limit), shared by
 // every shopper; the tag is the one every listing change already revalidates.
-const getShard = unstable_cache(loadForYouShard, ['for-you:shard:v1'], { tags: ['deals:default'], revalidate: 300 });
+// v2: candidates carry `staple`.
+const getShard = unstable_cache(loadForYouShard, ['for-you:shard:v2'], { tags: ['deals:default'], revalidate: 300 });
 
 const CARD_SELECT = {
   id: true, productId: true, supermarket: true, productName: true, category: true,
@@ -74,8 +75,10 @@ export async function getForYou(input: ForYouRequestT) {
       exclude: input.exclude,
       skip: input.skip,
       limit: input.limit,
+      fill: input.fill,
+      shown: input.shown,
     });
-    if (result.reason) return { rows: [], features: [], reason: result.reason };
+    if (result.picks.length === 0) return { rows: [], features: [], personal: 0, reason: result.reason ?? ('not-enough-data' as const) };
 
     const rows = await prisma.discount.findMany({
       where: activePublicDealWhere(new Date(), { id: { in: result.picks.map((c) => c.id) } }),
@@ -88,10 +91,16 @@ export async function getForYou(input: ForYouRequestT) {
       if (c.productId && r) names.products.set(c.productId, r.product?.name ?? r.productName ?? '');
     }
     for (const it of input.items) if (it.productId && it.title) names.products.set(it.productId, it.title);
+    // An offer can end between the index and this read: count personal picks
+    // among the rows that are really returned, in order.
+    const discovery = new Set(result.discovery ?? []);
+    const out = result.picks.map((c) => ({ row: byId.get(c.id), personal: !discovery.has(c.id) }))
+      .filter((x): x is { row: NonNullable<typeof x.row>; personal: boolean } => !!x.row);
     return {
-      rows: result.picks.map((c) => byId.get(c.id)).filter((r): r is NonNullable<typeof r> => !!r),
+      rows: out.map((x) => x.row),
       features: result.features.map((f) => ({ label: featureLabel(f.key, names), level: f.level })),
-      reason: undefined,
+      personal: out.filter((x) => x.personal).length,
+      reason: result.reason,
     };
   });
 }

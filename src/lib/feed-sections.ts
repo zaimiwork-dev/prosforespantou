@@ -40,6 +40,18 @@ export type FeedSection<T> = {
 
 export const RAIL_MIN = 4; // a rail of two cards reads as a broken screen
 
+// The app's home since 2026-12-15 (GET /api/v1/feed?v=2). Owner: «4 or 5 main
+// sections» with short names — «Τα βασικά της εβδομάδας» on top, «Μεγαλύτερες
+// εκπτώσεις» (not «… σε δημοφιλή») — no subtitles, «Για σένα» placed by the
+// phone (4th for a new shopper, first once it knows them), then the aisles.
+// The order of this object is the order of the sections.
+export const HOME_V2_TITLES = {
+  essentials: 'Τα βασικά της εβδομάδας',
+  popular: 'Τα πιο δημοφιλή',
+  drops: 'Μεγαλύτερες εκπτώσεις',
+  ending: 'Λήγουν σύντομα',
+} as const;
+
 // A product already shown higher up must not come back in a later rail — not
 // the same offer, and not the same product at a pricier chain either.
 const keysOf = (d: RailRow): string[] => (d.productId ? [d.id, `p:${d.productId}`] : [d.id]);
@@ -76,8 +88,14 @@ export function pickRail<T extends RailRow>(
     }
   }
   if (picked.length < (opts.min ?? RAIL_MIN)) return [];
-  for (const d of picked) for (const k of keysOf(d)) seen.add(k);
+  markSeen(picked, seen);
   return picked;
+}
+
+/** Rows shown in a rail that pickRail did not build (the essentials list): the
+ *  rails below must not repeat them. */
+export function markSeen(rows: RailRow[], seen: Set<string>): void {
+  for (const d of rows) for (const k of keysOf(d)) seen.add(k);
 }
 
 // The saving the CARD will print for this row — a chain-published was-price,

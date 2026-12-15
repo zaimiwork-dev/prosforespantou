@@ -23,6 +23,8 @@ import {
   balanceByChain,
   capPerCategory,
   displayedSaving,
+  HOME_V2_TITLES,
+  markSeen,
   pickRail,
   popularIsMeaningful,
   POPULAR_MIN_PER_DEAL,
@@ -143,7 +145,7 @@ const deptTitle = (id: string) => {
 // rail keeps only those stores, and the «Από τα καταστήματά σου» rail is not
 // needed — except one «Αξίζει και αλλού» rail of exceptional deals elsewhere
 // (owner 2026-12-03). The pools stay shared and cached; the filter is per request.
-export async function getFeed(input: { chains?: string[]; interests?: string[]; only?: boolean } = {}) {
+export async function getFeed(input: { chains?: string[]; interests?: string[]; only?: boolean; layout?: 'v2' } = {}) {
   return await Sentry.withServerActionInstrumentation('getFeed', { recordResponse: false }, async () => {
     try {
       const chains = [...new Set(input.chains ?? [])].slice(0, 10);
@@ -183,6 +185,46 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
           || a.row.id.localeCompare(b.row.id))
         .map((x) => x.row);
       const savings = [...(pools.published as Row[]), ...(pools.implied as Row[])];
+      // The headline count: only their stores' offers when that is all they see.
+      const totalOf = async () => allow
+        ? await prisma.discount.count({ where: activePublicDealWhere(new Date(), { supermarket: { in: [...allow] } }) })
+        : (pools.total as number);
+
+      // The 2026-12-15 home (app sends ?v=2): the four server sections with
+      // short names, no subtitles, every one with «Όλες» where a list exists,
+      // and no product twice — «Τα βασικά» is on top now, so what it shows is
+      // not repeated below. «Για σένα» is the phone's (POST /api/v1/for-you).
+      if (input.layout === 'v2') {
+        const ess = essentials as Row[];
+        if (ess.length >= ESSENTIALS_MIN_KINDS) {
+          add({ id: 'essentials', title: HOME_V2_TITLES.essentials, subtitle: null, seeAll: { screen: 'essentials' } }, ess);
+          markSeen(ess, seen);
+        }
+        add(
+          { id: 'popular', title: HOME_V2_TITLES.popular, subtitle: null, seeAll: null },
+          pickRail([...keep(pools.popular as Row[]), ...capPerCategory<Row>(keep(pools.hot as Row[]), 2)], { limit: RAIL, seen }),
+        );
+        // The biggest real savings on everyday products; all products when the
+        // shopper's stores have too few of those this week.
+        const staplesDrops = pickRail(capPerCategory<Row>(bySaving(keep(savings).filter(staple), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), 3), { limit: RAIL, seen });
+        if (staplesDrops.length > 0) {
+          add({ id: 'drops-staples', title: HOME_V2_TITLES.drops, subtitle: null, seeAll: { sort: 'discount' } }, staplesDrops);
+        } else {
+          add(
+            { id: 'drops', title: HOME_V2_TITLES.drops, subtitle: null, seeAll: { sort: 'discount' } },
+            pickRail(bySaving(keep(savings), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), { limit: RAIL, seen }),
+          );
+        }
+        add(
+          { id: 'ending', title: HOME_V2_TITLES.ending, subtitle: null, seeAll: { sort: 'expiring' } },
+          pickRail(keep(pools.ending as Row[]), { limit: RAIL, seen, perFamily: 2 }),
+        );
+        // Every aisle (ΕΛΣΤΑΤ 2025 order), 12 cards = two full pages of six.
+        for (const d of aisleOrder()) {
+          add({ id: `dept:${d}`, title: deptTitle(d), subtitle: null, seeAll: { category: d } }, pickRail(byDept[d] ?? [], { limit: RAIL, seen }));
+        }
+        return { total: await totalOf(), sections };
+      }
 
       // Order (owner 2026-12-10: «πρώτα τα πιο χοτ προϊόντα που αγοράζονται
       // παραπάνω, μετά τις μεγαλύτερες εκπτώσεις πάλι σε χοτ προϊόντα, μετά
@@ -256,11 +298,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       // 6. Every aisle, in the order households spend on them (ΕΛΣΤΑΤ 2025).
       for (const d of aisleOrder()) deptRail(d);
 
-      // The headline count: only their stores' offers when that is all they see.
-      const total = allow
-        ? await prisma.discount.count({ where: activePublicDealWhere(new Date(), { supermarket: { in: [...allow] } }) })
-        : (pools.total as number);
-      return { total, sections };
+      return { total: await totalOf(), sections };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error building feed:', error);

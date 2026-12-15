@@ -68,15 +68,19 @@ export function DealCardSkeleton({ width }: { width?: number }) {
   );
 }
 
-export function RailSkeleton({ cardWidth = 163 }: { cardWidth?: number }) {
+// A home section while loading: the title and two rows of `cols` small cards,
+// the size the real section will have (components/home/rail-paged).
+export function PagedRailSkeleton({ cols, cardWidth, gap, rows = 2, title = true }: { cols: number; cardWidth: number; gap: number; rows?: number; title?: boolean }) {
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="Φόρτωση προσφορών" style={{ gap: Space[3] }}>
-      <Skeleton width={200} height={26} style={{ marginHorizontal: Space[4] }} />
-      <View style={{ flexDirection: 'row', gap: Space[3], paddingHorizontal: Space[4], overflow: 'hidden' }}>
-        {[0, 1, 2].map((i) => (
-          <DealCardSkeleton key={i} width={cardWidth} />
-        ))}
-      </View>
+    <View accessibilityRole="progressbar" accessibilityLabel="Φόρτωση προσφορών" style={{ gap }}>
+      {title ? <Skeleton width={200} height={26} style={{ marginHorizontal: Space[4] }} /> : null}
+      {Array.from({ length: rows }, (_, r) => (
+        <View key={r} style={{ flexDirection: 'row', gap, paddingHorizontal: Space[4] }}>
+          {Array.from({ length: cols }, (_, i) => (
+            <DealCardSkeleton key={i} width={cardWidth} />
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
