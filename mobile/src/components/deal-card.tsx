@@ -22,6 +22,7 @@ import { fitFontSize } from '@/lib/fit-text';
 import { useSettings } from '@/lib/settings';
 import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
+import { noteRailTap } from '@/lib/for-you';
 import { Tag } from '@/components/ui/tag';
 import { showToast } from '@/components/ui/toast';
 
@@ -46,12 +47,16 @@ export function DealCardView({
   width,
   onPress,
   position,
+  source,
 }: {
   deal: Deal;
   width?: number;
   onPress?: (deal: Deal) => void;
   // Slot in the list, sent with the click statistic when the screen knows it.
   position?: number;
+  // The «Για σένα» rail or page: the tap is counted as `page: 'for_you'` and
+  // remembered on the phone, so an offer never opened is not shown for ever.
+  source?: 'for_you';
 }) {
   const T = useType();
   const C = T.c;
@@ -119,7 +124,9 @@ export function DealCardView({
       supermarket: deal.chain ?? undefined,
       position,
       context: myChains.length ? (deal.chain && myChains.includes(deal.chain) ? 'mine' : 'other') : undefined,
+      page: source,
     });
+    if (source === 'for_you') noteRailTap(deal.id);
     // Default: open the product page. A screen passes onPress only when a
     // tap should do something else (e.g. pick a card into the list).
     if (onPress) onPress(deal);

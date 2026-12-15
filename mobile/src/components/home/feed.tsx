@@ -1,6 +1,6 @@
 // Home v2 building blocks that are driven by data: one rail per feed section,
 // the category chips and «Είδες πρόσφατα». Nothing here knows a section id.
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -10,6 +10,7 @@ import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
 import { dedupeCards } from '@/lib/lists';
 import { noteInterest } from '@/lib/interest';
+import { RAIL_FIRST, noteRailShown } from '@/lib/for-you';
 import { useImpressionTracker } from '@/lib/impressions';
 import { useRecentlyViewed, type ViewedOffer } from '@/lib/recently-viewed';
 import { Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
@@ -23,6 +24,10 @@ function openSeeAll(seeAll: NonNullable<FeedSection['seeAll']>) {
   // «Δες περισσότερα» of «Τα βασικά της εβδομάδας» has its own page.
   if (seeAll.screen === 'essentials') {
     router.push('/essentials');
+    return;
+  }
+  if (seeAll.screen === 'for-you') {
+    router.push('/for-you');
     return;
   }
   const params: Record<string, string> = {};
@@ -40,6 +45,13 @@ export const FeedRail = memo(function FeedRail({ section, width }: { section: Fe
   const s = useS();
   const tracker = useImpressionTracker('home:' + section.id);
   const deals = useMemo(() => dedupeCards(section.deals), [section.deals]);
+  // «Για σένα» is built on the phone: count the offers it really showed (first
+  // cards) once per app day, and tag its taps (lib/for-you).
+  const forYou = section.id === 'for-you';
+  const shownKey = forYou ? deals.slice(0, RAIL_FIRST).map((d) => d.id).join(',') : '';
+  useEffect(() => {
+    if (shownKey) noteRailShown(shownKey.split(','));
+  }, [shownKey]);
   if (deals.length === 0) return null;
   return (
     <View style={s.rail} testID={`rail-${section.id}`}>
@@ -54,11 +66,11 @@ export const FeedRail = memo(function FeedRail({ section, width }: { section: Fe
           <Pressable
             onPress={() => openSeeAll(section.seeAll!)}
             accessibilityRole="button"
-            accessibilityLabel={`${section.seeAll.screen === 'essentials' ? 'Δες περισσότερα' : 'Δες όλες'}: ${section.title}`}
+            accessibilityLabel={`${section.seeAll.screen ? 'Δες περισσότερα' : 'Δες όλες'}: ${section.title}`}
             hitSlop={8}
             style={s.seeAll}>
             <Text style={[T.text.bodyStrong, { color: C.brandText }]}>
-              {section.seeAll.screen === 'essentials' ? 'Δες περισσότερα' : 'Όλες'}
+              {section.seeAll.screen ? 'Δες περισσότερα' : 'Όλες'}
             </Text>
             <ArrowRightIcon size={16} color={C.brandText} />
           </Pressable>
@@ -68,7 +80,7 @@ export const FeedRail = memo(function FeedRail({ section, width }: { section: Fe
         horizontal
         data={deals}
         keyExtractor={cardKey}
-        renderItem={({ item, index }) => <DealCardView deal={item} width={width} position={index} />}
+        renderItem={({ item, index }) => <DealCardView deal={item} width={width} position={index} source={forYou ? 'for_you' : undefined} />}
         getItemLayout={(_, index) => ({ length: width, offset: Space[4] + index * (width + GAP), index })}
         ItemSeparatorComponent={Separator}
         initialNumToRender={3}

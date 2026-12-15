@@ -23,8 +23,6 @@ import {
   balanceByChain,
   capPerCategory,
   displayedSaving,
-  interleave,
-  orderDepartments,
   pickRail,
   popularIsMeaningful,
   POPULAR_MIN_PER_DEAL,
@@ -215,15 +213,9 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         );
       }
 
-      // 4. Recommended: ONE rail mixed from the aisles this phone looks at most
-      //    (it used to be up to three whole aisle rails at the very top).
-      const personal = orderDepartments(input.interests).filter((d) => d.personal).slice(0, 3).map((d) => d.id);
-      if (personal.length > 0) {
-        add(
-          { id: 'for-you', title: 'Για σένα', subtitle: 'Από όσα κοιτάς συχνά', seeAll: null },
-          pickRail(interleave(personal.map((d) => byDept[d] ?? [])), { limit: RAIL, seen, perChain: 4 }),
-        );
-      }
+      // 4. «Για σένα» is no longer a server rail (2026-12-15): the phone builds it
+      //    from its own taste profile (POST /api/v1/for-you, lib/for-you), and
+      //    `interests` is accepted from older apps but unused.
 
       // 5. The shopper's own stores, shared evenly between them.
       if (chains.length > 0 && !allow) {

@@ -11,6 +11,8 @@ import { API_BASE } from '@/lib/api';
 import { setConsentChoice } from '@/lib/analytics';
 import { STATS_BENEFIT } from '@/lib/ask-card';
 import { clearRecentlyViewed } from '@/lib/recently-viewed';
+import { clearInterests } from '@/lib/interest';
+import { clearRailCounts } from '@/lib/for-you';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { showToast } from '@/components/ui/toast';
 import { useChainList } from '@/components/filters/use-chain-list';
@@ -110,6 +112,9 @@ export default function SettingsScreen() {
           tone="brand"
           onPress={() => {
             void clearRecentlyViewed();
+            // Also what the home learned from them (aisle order and «Για σένα»).
+            void clearInterests();
+            void clearRailCounts();
             showToast({ message: 'Το ιστορικό προβολών καθαρίστηκε' });
           }}
         />

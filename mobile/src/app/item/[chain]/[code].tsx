@@ -20,6 +20,7 @@ import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
 import { addNote, addShelfToList, addToList, isNote, removeFromList, useShoppingList } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
+import { TasteDwell } from '@/components/taste-dwell';
 import { showToast } from '@/components/ui/toast';
 import Svg, { Path } from 'react-native-svg';
 import { OfferSkeleton } from '@/components/offer/offer-skeleton';
@@ -82,6 +83,7 @@ export default function ItemScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Stack.Screen options={headerOptions} />
+      <TasteDwell target={{ productId: item.productId, ref: `shelf:${item.chain}:${item.code}`, title: item.name, chain: item.chain }} />
       {stale ? <StaleBanner updatedAt={updatedAt} onRetry={refresh} /> : null}
 
       <View style={styles.imagePanel}>
@@ -164,7 +166,7 @@ function ItemActions({ chain, code, name, own, imageUrl, productId }: {
   const line = items.find((i) => (priced && i.id === priced) || (isNote(i) && i.name.toLocaleLowerCase('el') === key));
   return (
     <View style={styles.actions}>
-      <FollowHeart chain={chain} itemCode={code} name={name} />
+      <FollowHeart chain={chain} itemCode={code} name={name} productId={productId} />
       <Pressable
         style={[styles.listBtn, line && styles.listBtnOn]}
         onPress={() => {

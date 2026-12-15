@@ -4,10 +4,11 @@
 // Behaviour mirrors the website's store (src/lib/store.ts): adding an offer that
 // is already listed raises its quantity; lowering the last unit removes it.
 import { useSyncExternalStore } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { DealCard } from './api';
 import { track } from './analytics';
 import { formatPrice } from './format';
+import { createPersistedStore } from './persisted-store';
+import { noteTaste } from './taste';
 
 const KEY = 'prosfores-pantou:list:v1';
 // Same origin the share text of the website ends with.
@@ -35,46 +36,9 @@ export type ListItem = {
 
 export const isNote = (i: Pick<ListItem, 'note'>) => i.note === true;
 
-// Small persisted store shared by list, favourites and recent searches
-// (the three files are the only users, so it is exported from here).
-export function createPersistedStore<T>(storageKey: string, empty: T, sanitize: (raw: unknown) => T) {
-  let state: T = empty;
-  let loaded = false;
-  const listeners = new Set<() => void>();
-  const ready: Promise<void> = AsyncStorage.getItem(storageKey)
-    .then((raw) => {
-      // Anything changed before the read finished wins over the stale disk copy.
-      if (raw && state === empty) state = sanitize(JSON.parse(raw));
-    })
-    .catch(() => {
-      // Corrupt or unreadable storage: start empty rather than crash the screen.
-    })
-    .then(() => {
-      loaded = true;
-      listeners.forEach((l) => l());
-    });
-
-  const subscribe = (l: () => void) => {
-    listeners.add(l);
-    return () => {
-      listeners.delete(l);
-    };
-  };
-
-  return {
-    subscribe,
-    get: () => state,
-    isLoaded: () => loaded,
-    // Mutations wait for the first read so a quick tap cannot be overwritten by it.
-    update(fn: (s: T) => T) {
-      return ready.then(() => {
-        state = fn(state);
-        listeners.forEach((l) => l());
-        return AsyncStorage.setItem(storageKey, JSON.stringify(state)).catch(() => {});
-      });
-    },
-  };
-}
+// The persisted store shared by list, favourites, recent searches and taste
+// lives in persisted-store.ts (a cycle-free home); re-exported for the old imports.
+export { createPersistedStore };
 
 function sanitize(raw: unknown): ListItem[] {
   if (!Array.isArray(raw)) return [];
@@ -123,6 +87,7 @@ export function addNote(text: string) {
 export function addShelfToList(it: { chain: string; code: string; name: string; price: number; imageUrl: string | null; productId: string | null }) {
   track('list_add', { supermarket: it.chain });
   const id = `shelf:${it.chain}:${it.code}`;
+  noteTaste('list', { productId: it.productId, ref: id, title: it.name, chain: it.chain });
   return store.update((items) => {
     if (items.some((i) => i.id === id)) return items.map((i) => (i.id === id ? { ...i, quantity: i.quantity + 1 } : i));
     return [
@@ -143,7 +108,10 @@ export function addShelfToList(it: { chain: string; code: string; name: string; 
   });
 }
 
-type ListableOffer = Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'>;
+type ListableOffer = Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'> & Partial<Pick<DealCard, 'category'>>;
+
+// A deliberate act on an offer teaches the «Για σένα» rail (lib/taste).
+const tasteOf = (offer: ListableOffer) => ({ offerId: offer.id, productId: offer.productId, title: offer.title || offer.name, category: offer.category ?? null, chain: offer.chain });
 
 const offerItem = (offer: ListableOffer, quantity: number, checked = false): ListItem => ({
   id: offer.id,
@@ -160,6 +128,7 @@ const offerItem = (offer: ListableOffer, quantity: number, checked = false): Lis
 
 export function addToList(offer: ListableOffer, quantity = 1) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
+  noteTaste('list', tasteOf(offer));
   return store.update((items) => {
     if (items.some((i) => i.id === offer.id)) {
       return items.map((i) => (i.id === offer.id ? { ...i, quantity: i.quantity + quantity } : i));
@@ -173,6 +142,7 @@ export function addToList(offer: ListableOffer, quantity = 1) {
  *  line's quantity and tick; an offer already listed just gains the quantity. */
 export function replaceNoteWithOffer(noteId: string, offer: ListableOffer, count?: number | null) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
+  noteTaste('list', tasteOf(offer));
   return store.update((items) => {
     const note = items.find((i) => i.id === noteId);
     const rest = items.filter((i) => i.id !== noteId);
@@ -206,8 +176,22 @@ export function changeQuantity(id: string, delta: number) {
     .then(() => trackRemoved(gone));
 }
 
-export const toggleChecked = (id: string) =>
-  store.update((items) => items.map((i) => (i.id === id ? { ...i, checked: !i.checked } : i)));
+export function toggleChecked(id: string) {
+  let ticked: ListItem | undefined;
+  return store
+    .update((items) => items.map((i) => {
+      if (i.id !== id) return i;
+      if (!i.checked && !isNote(i)) ticked = i;
+      return { ...i, checked: !i.checked };
+    }))
+    // Ticking an offer as bought is a strong «I want this»; un-ticking says nothing.
+    .then(() => {
+      if (ticked) {
+        const offerId = ticked.id.startsWith('shelf:') ? null : ticked.id;
+        noteTaste('tick', { offerId, productId: ticked.productId, ref: offerId ? null : ticked.id, title: ticked.name, chain: ticked.chain });
+      }
+    });
+}
 
 export function removeChecked() {
   let gone: ListItem[] = [];

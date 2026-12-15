@@ -6,6 +6,7 @@ import type { PriceTimeline } from '@shared/price-timeline';
 import type { ItemPrices } from '@shared/list-basket';
 import type { PricePoint, WatchView } from '@shared/watch-alerts';
 import type { ProductRow } from '@shared/api/product-row';
+import type { ForYouItem } from './taste';
 
 export type { DealCard, PriceTimeline, PricePoint, ProductRow, WatchView };
 
@@ -184,12 +185,24 @@ export type FeedSection = {
   id: string;
   title: string;
   subtitle: string | null;
-  seeAll: { chain?: string; category?: string; sort?: DealSort; screen?: 'essentials' } | null;
+  seeAll: { chain?: string; category?: string; sort?: DealSort; screen?: 'essentials' | 'for-you' } | null;
   deals: DealCard[];
 };
 export type FeedResponse = { total: number; sections: FeedSection[] };
 // GET /api/v1/essentials — «Τα βασικά της εβδομάδας», one offer per kind.
 export type EssentialsResponse = { deals: DealCard[] };
+// POST /api/v1/for-you — «Για σένα» from the phone's own taste summary
+// (lib/taste). `reason` is set (and `deals` empty) while there is not enough
+// data: the app then shows no rail at all.
+export type ForYouRequest = {
+  items: ForYouItem[];
+  chains?: string[];
+  only?: boolean;
+  exclude?: string[];
+  skip?: string[];
+  limit?: number;
+};
+export type ForYouResponse = { deals: DealCard[]; features?: { label: string; level: string }[]; reason?: 'not-enough-data' };
 
 function query(params: Record<string, string | number | undefined>): string {
   const q = Object.entries(params)
@@ -206,6 +219,7 @@ export const api = {
     get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined, only: q.only ? '1' : undefined })}`, signal),
   essentials: (q: { chains?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
     get<EssentialsResponse>(`/essentials${query({ chains: q.only && q.chains?.length ? q.chains.join(',') : undefined, only: q.only && q.chains?.length ? '1' : undefined })}`, signal),
+  forYou: (body: ForYouRequest) => send<ForYouResponse>('POST', '/for-you', body),
   meta: (signal?: AbortSignal) => get<MetaResponse>('/meta', signal),
   deals: (q: DealsQuery = {}, signal?: AbortSignal) =>
     get<DealsResponse>(

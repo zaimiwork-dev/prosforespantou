@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import type { DealCard } from './api';
 import { track } from './analytics';
 import { createPersistedStore } from './shopping-list';
+import { noteTaste } from './taste';
 
 export type Favourite = {
   key: string;
@@ -28,7 +29,7 @@ function sanitize(raw: unknown): Favourite[] {
 const EMPTY: Favourite[] = [];
 const store = createPersistedStore<Favourite[]>('prosfores-pantou:favourites:v1', EMPTY, sanitize);
 
-export function toggleFavourite(offer: Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain'>) {
+export function toggleFavourite(offer: Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain'> & Partial<Pick<DealCard, 'category'>>) {
   const key = favouriteKeyFor(offer);
   let added = false;
   return store
@@ -38,7 +39,10 @@ export function toggleFavourite(offer: Pick<DealCard, 'id' | 'productId' | 'name
         ? [...favs, { key, productId: offer.productId, name: offer.title || offer.name, chain: offer.chain }]
         : favs.filter((f) => f.key !== key);
     })
-    .then(() => track(added ? 'favorite' : 'unfavorite', { discountId: offer.id, supermarket: offer.chain ?? undefined }));
+    .then(() => {
+      if (added) noteTaste('heart', { offerId: offer.id, productId: offer.productId, title: offer.title || offer.name, category: offer.category ?? null, chain: offer.chain });
+      track(added ? 'favorite' : 'unfavorite', { discountId: offer.id, supermarket: offer.chain ?? undefined });
+    });
 }
 
 export function removeFavourite(key: string) {

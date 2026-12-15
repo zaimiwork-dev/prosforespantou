@@ -15,12 +15,15 @@ import type { WatchView } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
 import { tap } from '@/lib/haptics';
+import { noteTaste } from '@/lib/taste';
 import { showToast } from '@/components/ui/toast';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 // offerId: on an offer's page. Without it (the item page, 2026-12-02) the watch
 // is saved by the store item itself — chain + itemCode.
 type Props = { offerId?: string; chain: string | null; itemCode: string | null; name: string };
+// What the heart teaches the «Για σένα» rail (lib/taste); both optional.
+type Taste = { productId?: string | null; category?: string | null };
 
 const FOLLOWED: Record<NotificationState, string> = {
   // «Is it free? Do I need an account?» (Κώστας, 67, round 4).
@@ -42,7 +45,7 @@ export async function unfollow(w: WatchView): Promise<void> {
   });
 }
 
-export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props & { onFollow?: () => void }) {
+export function FollowHeart({ offerId, chain, itemCode, name, onFollow, productId, category }: Props & Taste & { onFollow?: () => void }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -72,6 +75,8 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow }: Props 
       const target = offerId ? { offerId } : { chain: chain ?? undefined, code: itemCode ?? undefined };
       await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null, chains: [] });
       onFollow?.();
+      // The heart is also the alert («Πρόσθεσε στα αγαπημένα και ειδοποίησέ με»): one act, one +4.
+      noteTaste('heart', { offerId, productId, ref: offerId ? null : `shelf:${chain}:${itemCode}`, title: name, category, chain });
       const state = await enableNotifications();
       // «Επιλογές»: every store or only mine — nothing to choose without stores of one's own.
       showToast(myChains.length > 0

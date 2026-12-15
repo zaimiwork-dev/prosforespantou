@@ -21,6 +21,7 @@ import { ReportLink } from '@/components/report-sheet';
 import { ShareOfferButton } from '@/components/share-offer';
 import { recordView } from '@/lib/recently-viewed';
 import { noteInterest } from '@/lib/interest';
+import { TasteDwell } from '@/components/taste-dwell';
 import { tap } from '@/lib/haptics';
 import { showToast } from '@/components/ui/toast';
 import { OfferSkeleton } from '@/components/offer/offer-skeleton';
@@ -154,6 +155,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <TasteDwell target={{ offerId: offer.id, productId: offer.productId, title: offer.title || offer.name, category: offer.category, chain: offer.chain }} />
       {banner}
       {muted ? (
         <View style={styles.ended} accessibilityRole="alert">
@@ -297,6 +299,8 @@ function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
         chain={offer.chain}
         itemCode={offer.itemCode ?? null}
         name={offer.title || offer.name}
+        productId={offer.productId}
+        category={offer.category}
         onFollow={() => noteInterest('favourite', { category: offer.category, chain: offer.chain })}
       />
       <Pressable

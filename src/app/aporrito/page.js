@@ -7,7 +7,7 @@ export const metadata = {
 
 // App-first (owner 2026-12-13: «the privacy page must be for the app»; it is
 // the Google Play privacy-policy URL and the app's Ρυθμίσεις opens it). The
-// lists below are ACCURATE to the code as of 2026-12-13 — update them when a
+// lists below are ACCURATE to the code as of 2026-12-15 — update them when a
 // data flow changes, and keep them in step with the Play «Data safety» form
 // (.local-scratch/play/data-safety.md) and the app's consent text
 // (mobile/src/lib/ask-card.ts STATS_BENEFIT). Sources:
@@ -16,6 +16,7 @@ export const metadata = {
 //   alerts          app_devices + product_watches (removing an alert deletes its row)
 //   price reports   price_reports (no device link)
 //   server          src/actions/track-event.ts stores no IP and no user agent
+//   «Για σένα»      mobile/src/lib/taste.ts (on the phone) → POST /api/v1/for-you summary, stores nothing
 // Owner 2026-12-13: no automatic deletion of statistics (retention = criteria below).
 
 // Same Vercel variable as lib/analytics-mode.js and /api/v1/meta
@@ -32,7 +33,7 @@ const MAIL = <A href="mailto:zaimiwork@gmail.com">zaimiwork@gmail.com</A>;
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="Πολιτική απορρήτου" updated="2026-12-13">
+    <LegalLayout title="Πολιτική απορρήτου" updated="2026-12-15">
       <p>
         Η πολιτική αυτή εξηγεί ποια δεδομένα επεξεργάζεται η εφαρμογή <strong>Προσφορές Παντού</strong>{' '}
         για κινητά, για ποιο σκοπό, με ποια νομική βάση, πόσο τα κρατάμε και ποια είναι τα δικαιώματά
@@ -57,7 +58,8 @@ export default function PrivacyPage() {
       <H2>3. Τι μένει μόνο στο κινητό σου</H2>
       <p>
         Η λίστα ψωνιών, τα αγαπημένα, τα προϊόντα που είδες πρόσφατα, οι κατηγορίες που ανοίγεις πιο
-        συχνά, τα καταστήματα που διάλεξες, το μέγεθος των γραμμάτων, η φωτεινή ή σκοτεινή εμφάνιση και
+        συχνά, τα προϊόντα που σε ενδιαφέρουν (για το «Για σένα»: ποια ανοίγεις και για πόση ώρα, τι
+        βάζεις στη λίστα ή στα αγαπημένα, σε πόσες διαφορετικές μέρες), τα καταστήματα που διάλεξες, το μέγεθος των γραμμάτων, η φωτεινή ή σκοτεινή εμφάνιση και
         η απάντησή σου για τα στατιστικά. Αποθηκεύονται μόνο στη συσκευή σου. Τα σβήνεις από τις
         Ρυθμίσεις ή απεγκαθιστώντας την εφαρμογή.
       </p>
@@ -67,7 +69,9 @@ export default function PrivacyPage() {
         Όταν ανοίγεις μια οθόνη, ψάχνεις ή φιλτράρεις, η εφαρμογή ζητά τις προσφορές από τον διακομιστή
         μας. Μαζί στέλνει ό,τι χρειάζεται η απάντηση: το κείμενο της αναζήτησης, τα καταστήματα που
         διάλεξες και τις κατηγορίες που σε ενδιαφέρουν περισσότερο (για τη σειρά της Αρχικής), χωρίς
-        κανένα αναγνωριστικό. Αυτά τα αιτήματα δεν τα αποθηκεύουμε, πέρα από τα τεχνικά αρχεία
+        κανένα αναγνωριστικό. Για το «Για σένα» στέλνει μια σύνοψη έως 150 προϊόντων που σε
+        ενδιαφέρουν (όνομα, κατηγορία, κατάστημα και πόσο σε ενδιαφέρουν), επίσης χωρίς
+        αναγνωριστικό. Αυτά τα αιτήματα δεν τα αποθηκεύουμε, πέρα από τα τεχνικά αρχεία
         καταγραφής του παρόχου φιλοξενίας. <em>Νομική βάση: η παροχή της υπηρεσίας που ζητάς
         (άρθρο 6 παρ. 1 β).</em>
       </p>

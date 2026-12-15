@@ -17,6 +17,7 @@ import { track } from '@/lib/analytics';
 import { useChains, useMeta } from '@/lib/chains';
 import { useImpressionTracker } from '@/lib/impressions';
 import { noteInterest } from '@/lib/interest';
+import { noteTaste } from '@/lib/taste';
 import { dedupeCards } from '@/lib/lists';
 import { clearRecentSearches, rememberSearch, useRecentSearches } from '@/lib/recent-searches';
 import { DealCardView } from '@/components/deal-card';
@@ -236,12 +237,18 @@ export default function SearchScreen() {
   // A suggested kind («Καφές ελληνικός») searches the word narrowed to that kind.
   const pickTerm = (t: SuggestResponse['terms'][number]) => {
     if (t.q && t.type) {
+      noteTaste('type', { type: t.type, title: t.text });
       setText(t.q);
       run(t.q, t.type);
     } else pick(t.text);
   };
 
-  const pickKind = (key: string) => run(searched, key === kind ? undefined : key, true);
+  const pickKind = (key: string) => {
+    // A «Τι είδους;» chip is a deliberate narrowing: it teaches «Για σένα» that
+    // kind (lib/taste). Un-picking it teaches nothing.
+    if (key !== kind) noteTaste('type', { type: key, title: kinds.find((k) => k.key === key)?.label ?? '' });
+    run(searched, key === kind ? undefined : key, true);
+  };
 
   const openAisle = (id: string) => {
     noteInterest('filter', { category: id });

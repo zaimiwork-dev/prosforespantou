@@ -12,6 +12,7 @@ import { useMeta } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
 import { useInterests } from '@/lib/interest';
 import { useShoppingList } from '@/lib/shopping-list';
+import { forYouSection, insertForYou, useForYou } from '@/lib/for-you';
 import { shouldShowAskCard } from '@/lib/ask-card';
 import { AskCard } from '@/components/ask-card';
 import { formatCount } from '@/components/home/count';
@@ -56,11 +57,16 @@ export default function HomeScreen() {
   const feed = useApi(key, (signal) => api.feed({ chains: myChains, cats, only }, signal));
   const { refresh } = feed;
   const data = feed.data;
+  // «Για σένα»: from this phone's own taste, fetched alongside the feed; no
+  // rail at all while there is not enough data (lib/for-you).
+  const forYou = useForYou();
+  const { refresh: refreshForYou } = forYou;
 
   const onRefresh = useCallback(() => {
     refresh();
+    refreshForYou();
     if (metaError) retryMeta();
-  }, [refresh, metaError, retryMeta]);
+  }, [refresh, refreshForYou, metaError, retryMeta]);
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [{ key: 'search', type: 'search' }];
@@ -73,7 +79,7 @@ export default function HomeScreen() {
       out.push({ key: 'recent', type: 'recent' }, { key: 'skeleton', type: 'skeleton' });
       return out;
     }
-    const sections = data.sections.filter((x) => x.deals.length > 0);
+    const sections = insertForYou(data.sections.filter((x) => x.deals.length > 0), forYouSection(forYou.deals));
     sections.forEach((section, i) => {
       out.push({ key: 'section:' + section.id, type: 'section', section });
       // One-time ask, after the first rail.
@@ -87,7 +93,7 @@ export default function HomeScreen() {
     if (sections.length < BANNER_AFTER) out.push({ key: 'banner', type: 'banner' });
     out.push({ key: 'footer', type: 'footer' });
     return out;
-  }, [data, meta, showAsk]);
+  }, [data, meta, showAsk, forYou.deals]);
 
   const cardWidth = railCardWidth(width);
   // Lines in the list, as the Λίστα tab badge counts them (a tester saw 4 here

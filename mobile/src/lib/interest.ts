@@ -10,6 +10,7 @@
 // still gates everything that is sent to us (lib/analytics).
 import { useMemo, useSyncExternalStore } from 'react';
 import { createPersistedStore } from './shopping-list';
+import { clearTaste } from './taste';
 
 // search: the department of a search's full matches (persona test r3 — Μαρία
 // searched beer, Monster and Alpro and the home did not notice).
@@ -83,7 +84,8 @@ export function topInterests(n: number, now = Date.now(), profile: Profile = sto
 
 const topInterestsNow = (n: number, profile: Profile) => topInterests(n, Date.now(), profile);
 
-export const clearInterests = () => store.update(() => EMPTY);
+// «Σβήσιμο ιστορικού» clears both profiles: the aisle order and the «Για σένα» taste.
+export const clearInterests = () => Promise.all([store.update(() => EMPTY), clearTaste()]).then(() => undefined);
 
 export function useInterests(n = 3) {
   const profile = useSyncExternalStore(store.subscribe, store.get, store.get);
