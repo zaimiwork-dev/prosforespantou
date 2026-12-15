@@ -103,6 +103,9 @@ describe('milk and cheese kinds', () => {
     expect(at('Όλυμπος Μεγαλώνω Γάλα Κατσικίσιο 3,5% Λιπαρά TGA 1lt.', DAIRY)).toBe('dairy/milk/goat');
     expect(at('FARMER ΓΑΛΑ ΚΑΚΑΟ 500ML.', DAIRY)).toBe('dairy/milk/chocolate');
     expect(at('Alpro Ρόφημα Βρώμης 1lt', DAIRY)).toBe('dairy/milk/plant');
+    // «Γάλα Καρύδας» is not milk: it used to sit with plain milk and leak into «Για σένα» for milk buyers.
+    expect(at('Oriental Express Γάλα Καρύδας', DAIRY)).toBe('dairy/milk/plant');
+    expect(at('Γάλα Αμυγδάλου Χωρίς Ζάχαρη 1lt', DAIRY)).toBe('dairy/milk/plant');
   });
   it('a milk matching no kind stays at «milk»', () => {
     expect(at('Δέλτα Του Τόπου Μας Γάλα Πλήρες 3,7% Λιπαρά 1lt.', DAIRY)).toBe('dairy/milk');
