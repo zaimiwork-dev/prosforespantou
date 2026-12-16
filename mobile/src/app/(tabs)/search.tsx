@@ -34,6 +34,7 @@ import {
   sizeFacets,
   hasSelection,
   sortDeals,
+  relatedFrom,
   toggle,
   type Selection,
   type SortKey,
@@ -280,6 +281,16 @@ export default function SearchScreen() {
   const deptFacetList = useMemo(() => departmentFacets(results, 4), [results]);
   const sizeFacetList = useMemo(() => sizeFacets(results), [results]);
   const view = useMemo(() => sortDeals(applyFacets(results, sel), sort, strong), [results, sel, sort, strong]);
+  // A sorted list in two parts, the second under «Σχετικά με …», where the
+  // prices start again (owner 2026-12-16; search-model relatedFrom).
+  const split = useMemo(() => relatedFrom(view, sort, strong), [view, sort, strong]);
+  const exact = split === null ? view : view.slice(0, split);
+  const related = useMemo(() => {
+    const rest = split === null ? [] : view.slice(split);
+    const rows: DealCard[][] = [];
+    for (let i = 0; i < rest.length; i += 2) rows.push(rest.slice(i, i + 2));
+    return rows;
+  }, [view, split]);
 
   const chainOf = (id: string) => chains.find((c) => c.id === id);
   const categoryLabel = (id: string) => meta?.categories.find((c) => c.id === id)?.label ?? id;
@@ -374,11 +385,6 @@ export default function SearchScreen() {
             sort={sort}
             onSort={setSort}
           />
-          {/* Price sorts keep the exact matches first (lib/search-rank); say so,
-              or «16,00 · 18,92 · 5,18» reads as a broken sort (round 5). */}
-          {sort !== 'relevance' && strong && strong.size > 0 && strong.size < results.length ? (
-            <Text style={styles.sortNote}>Πρώτα όσα ταιριάζουν ακριβώς, μετά τα σχετικά</Text>
-          ) : null}
         </View>
       ) : null}
     </View>
@@ -387,7 +393,7 @@ export default function SearchScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <FlatList
-        data={done ? view : []}
+        data={done ? exact : []}
         keyExtractor={(d) => d.id}
         numColumns={2}
         renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
@@ -399,6 +405,22 @@ export default function SearchScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
         ListHeaderComponent={header}
+        ListFooterComponent={
+          done && related.length > 0 && split !== null ? (
+            <View style={styles.related}>
+              <Text style={styles.relatedHead} accessibilityRole="header">
+                Σχετικά με «{searched}»
+              </Text>
+              {related.map((row, i) => (
+                <View key={row[0].id} style={styles.relatedRow}>
+                  {row.map((d, j) => (
+                    <DealCardView key={d.id} deal={d} width={cardWidth} position={split + i * 2 + j} />
+                  ))}
+                </View>
+              ))}
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
           typing ? (
             <SuggestionList
@@ -567,7 +589,9 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     kindsTitle: { ...T.text.bodyStrong, color: C.ink, marginBottom: Space[2] },
     // Wraps (never scrolls sideways) so every kind is visible in large text.
     kindsRow: { flexDirection: 'row', gap: Space[2], paddingRight: Space[4] },
-    sortNote: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[2] },
+    related: { marginTop: Space[6], gap: Space[3] },
+    relatedHead: { ...T.text.title, color: C.ink, fontFamily: T.text.bodyStrong.fontFamily },
+    relatedRow: { flexDirection: 'row', gap: Space[3] },
     skeleton: { marginHorizontal: -Space[4], marginTop: Space[3] },
     state: { alignItems: 'center', paddingVertical: Space[6] },
     stateText: { ...T.text.body, color: C.ink2, textAlign: 'center' },

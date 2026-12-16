@@ -90,14 +90,30 @@ function unitKey(deals: DealCard[]): (d: DealCard) => number | null {
 // strong: the ids the server called full matches. A price sort orders those
 // first and the also-found after (persona test r2: «φετα» by €/κιλό put pies
 // on top, «μπύρα» by €/λίτρο put 0% beers on top).
-export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string> | null): DealCard[] {
-  if (sort === 'relevance') return deals;
-  // Pet food goes last in a price sort unless the results are mostly pet food:
-  // «μοσχαρι» by €/κιλό put dog and cat food first (persona round 4).
+// Two parts at most: the full matches, then «Σχετικά» — the also-found and,
+// unless the results are mostly pet food, pet food («μοσχαρι» by €/κιλό put
+// dog and cat food first, persona round 4). Each part is sorted on its own,
+// so the screen puts a heading where the prices start again (owner
+// 2026-12-16: low → high «does not really work well»: «γάλα» climbed to
+// 7,00 € and dropped back to 0,66 € with nothing to say why).
+function relatedTest(deals: DealCard[], strong?: Set<string> | null): (d: DealCard) => boolean {
   const pets = deals.filter((d) => d.category === 'Είδη Κατοικιδίων').length;
   const petLast = pets > 0 && pets < deals.length / 2;
-  const tier = (d: DealCard) =>
-    (strong && strong.size > 0 && !strong.has(d.id) ? 1 : 0) + (petLast && d.category === 'Είδη Κατοικιδίων' ? 2 : 0);
+  return (d) => (!!strong && strong.size > 0 && !strong.has(d.id)) || (petLast && d.category === 'Είδη Κατοικιδίων');
+}
+
+/** Where «Σχετικά» starts in a sorted list, or null when it is one part. */
+export function relatedFrom(sorted: DealCard[], sort: SortKey, strong?: Set<string> | null): number | null {
+  if (sort === 'relevance') return null;
+  const related = relatedTest(sorted, strong);
+  const at = sorted.findIndex(related);
+  return at > 0 ? at : null;
+}
+
+export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string> | null): DealCard[] {
+  if (sort === 'relevance') return deals;
+  const related = relatedTest(deals, strong);
+  const tier = (d: DealCard) => (related(d) ? 1 : 0);
   // The saving the card prints (published was-price, else the «κανονικά ~»
   // baseline), biggest first — so the key is negated.
   const saving = (d: DealCard) => {

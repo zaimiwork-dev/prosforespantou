@@ -6,6 +6,7 @@ import {
   departmentFacets,
   nextSort,
   sortDeals,
+  relatedFrom,
   splitHighlight,
   toggle,
   nappySize,
@@ -75,6 +76,15 @@ describe('sortDeals', () => {
     expect(sortDeals(list, 'price', strong).map((d) => d.id)).toEqual(['a', 'c', 'e', 'd', 'b']);
     expect(sortDeals(list, 'relevance', strong).map((d) => d.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(sortDeals(list, 'price', new Set()).map((d) => d.id)).toEqual(['d', 'b', 'a', 'c', 'e']);
+  });
+
+  it('says where «Σχετικά» starts, so the screen can put a heading there (owner 12-16)', () => {
+    const strong = new Set(['a', 'c', 'e']);
+    expect(relatedFrom(sortDeals(list, 'price', strong), 'price', strong)).toBe(3);
+    expect(relatedFrom(sortDeals(list, 'price', strong), 'relevance', strong)).toBeNull();
+    expect(relatedFrom(sortDeals(list, 'price', new Set()), 'price', new Set())).toBeNull();
+    // All of them full matches: one part, no heading.
+    expect(relatedFrom(list, 'price', new Set(['a', 'b', 'c', 'd', 'e']))).toBeNull();
   });
 
   it('sorts toilet paper per roll when most results are priced per roll (round 5)', () => {
