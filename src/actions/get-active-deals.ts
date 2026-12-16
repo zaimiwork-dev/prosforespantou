@@ -50,8 +50,16 @@ const orderByFor = (sortBy: SortBy): any => {
   return [{ hotScore: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }];
 };
 
-function dealsWhere(now: Date, supermarketId: string, category: string | string[], preferredSMs?: string[]) {
+// One branch of the «Όλα τα προϊόντα» tree (lib/browse-tree.ts), through the
+// offer's product's place; ids checked by the API (isBrowsePath).
+export type DealPlace = { cat: string; sub?: string; leaf?: string };
+const placeKey = (p?: DealPlace) => (p ? [p.cat, p.sub ?? '', p.leaf ?? ''].join('/') : '');
+
+function dealsWhere(now: Date, supermarketId: string, category: string | string[], preferredSMs?: string[], place?: DealPlace) {
   const where: any = activePublicDealWhere(now);
+  if (place) {
+    where.product = { is: { browseCat: place.cat, ...(place.sub ? { browseSub: place.sub } : {}), ...(place.leaf ? { browseLeaf: place.leaf } : {}) } };
+  }
   if (supermarketId !== 'all') {
     where.supermarket = supermarketId;
   } else if (preferredSMs && preferredSMs.length > 0) {
@@ -75,9 +83,10 @@ function dealsWhere(now: Date, supermarketId: string, category: string | string[
 // ids are cached (~30 B each), well under the 2 MB cache entry limit.
 const MAX_UNIT_SORT_ROWS = 30000;
 const getUnitOrder = unstable_cache(
-  async (supermarketId: string, category: string | string[], preferredSMs: string[]): Promise<string[]> => {
+  async (supermarketId: string, category: string | string[], preferredSMs: string[], place: string): Promise<string[]> => {
+    const [cat, sub, leaf] = place.split('/');
     const rows = await prisma.discount.findMany({
-      where: dealsWhere(new Date(), supermarketId, category, preferredSMs),
+      where: dealsWhere(new Date(), supermarketId, category, preferredSMs, cat ? { cat, sub: sub || undefined, leaf: leaf || undefined } : undefined),
       select: { id: true, productName: true, discountedPrice: true, description: true, category: true, product: { select: { name: true, unitInfo: true } } },
       orderBy: orderByFor('hot'),
       take: MAX_UNIT_SORT_ROWS,
@@ -96,16 +105,17 @@ export async function getActiveDeals(
   // user's declared + learned categories in a single query).
   category: string | string[] = 'all',
   sortBy: SortBy = 'hot',
-  preferredSMs?: string[]
+  preferredSMs?: string[],
+  place?: DealPlace,
 ) {
   return await Sentry.withServerActionInstrumentation('getActiveDeals', { recordResponse: true }, async () => {
     try {
-      if (supermarketId === 'all' && category === 'all' && offset === 0 && sortBy === 'hot' && (!preferredSMs || preferredSMs.length === 0)) {
+      if (!place && supermarketId === 'all' && category === 'all' && offset === 0 && sortBy === 'hot' && (!preferredSMs || preferredSMs.length === 0)) {
         return await getDefaultDeals(limit);
       }
 
       if (sortBy === 'unit_asc') {
-        const order = await getUnitOrder(supermarketId, category, preferredSMs ?? []);
+        const order = await getUnitOrder(supermarketId, category, preferredSMs ?? [], placeKey(place));
         const ids = order.slice(offset, offset + limit);
         const rows = ids.length
           ? await prisma.discount.findMany({ where: { id: { in: ids } }, include: { store: true, leaflet: true, product: true } })
@@ -115,7 +125,7 @@ export async function getActiveDeals(
       }
 
       const now = new Date();
-      const where = dealsWhere(now, supermarketId, category, preferredSMs);
+      const where = dealsWhere(now, supermarketId, category, preferredSMs, place);
 
       const [deals, total] = await Promise.all([
         prisma.discount.findMany({

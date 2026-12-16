@@ -1,6 +1,9 @@
 // GET /api/v1/deals — one ranked page of active offers.
 //
 //   ?limit=24 (1–60) &offset=0 &chain=ab[,lidl…] &category=<id>[,<id>…] &sort=hot (or unit_asc: «ανά κιλό»)
+//   &cat=<group>[&sub=<id>[&leaf=<id>]]: one branch of the «Όλα τα προϊόντα» tree
+//   (lib/browse-tree.ts; added 2026-12-16), by the offer's product's place.
+//   With cat, category is ignored. Counts per branch: GET /api/v1/deals/tree.
 //
 // Several chains («Τα καταστήματά μου» in the app) are one ranked query, so
 // paging and order stay right — merging per-chain pages on the phone could not.
@@ -14,6 +17,9 @@ import { z } from 'zod';
 import { getActiveDeals } from '@/actions/get-active-deals';
 import { toDealCard } from '@/lib/api/deal-card';
 import { ok, fail, param } from '@/lib/api/respond';
+import { isBrowsePath } from '@/lib/browse-tree';
+
+const id = z.string().regex(/^[a-z]{2,20}$/).optional();
 
 const Query = z.object({
   limit: z.coerce.number().int().min(1).max(60).default(24),
@@ -21,6 +27,9 @@ const Query = z.object({
   chain: z.string().regex(/^[a-z]{2,20}(,[a-z]{2,20}){0,9}$/).optional(),
   category: z.string().max(400).optional(),
   sort: z.enum(['hot', 'expiring', 'discount', 'newest', 'price_asc', 'price_desc', 'unit_asc']).default('hot'),
+  cat: id,
+  sub: id,
+  leaf: id,
 });
 
 export async function GET(req: Request) {
@@ -31,9 +40,15 @@ export async function GET(req: Request) {
     chain: param(url, 'chain'),
     category: param(url, 'category'),
     sort: param(url, 'sort'),
+    cat: param(url, 'cat'),
+    sub: param(url, 'sub'),
+    leaf: param(url, 'leaf'),
   });
   if (!parsed.success) return fail(400, 'invalid query');
   const q = parsed.data;
+  if ((q.sub || q.leaf) && !q.cat) return fail(400, 'invalid query');
+  if (q.cat && !isBrowsePath(q.cat, q.sub ?? null, q.leaf ?? null)) return fail(400, 'invalid query');
+  const place = q.cat ? { cat: q.cat, sub: q.sub, leaf: q.leaf } : undefined;
   const categories = q.category ? q.category.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8) : [];
   const chains = q.chain ? [...new Set(q.chain.split(','))] : [];
 
@@ -42,9 +57,10 @@ export async function GET(req: Request) {
       q.limit,
       q.offset,
       chains.length === 1 ? chains[0] : 'all',
-      categories.length === 0 ? 'all' : categories.length === 1 ? categories[0] : categories,
+      place || categories.length === 0 ? 'all' : categories.length === 1 ? categories[0] : categories,
       q.sort,
       chains.length > 1 ? chains : undefined,
+      place,
     );
     const next = q.offset + deals.length;
     return ok({
