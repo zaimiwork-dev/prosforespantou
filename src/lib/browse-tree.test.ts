@@ -72,6 +72,7 @@ describe('browsePlace', () => {
     expect(at('Saltseties Αλμυρά Sticks 250gr', SNACKS)).toBe('snacks/salty');
     expect(at('ΓΙΩΤΗΣ Κρέμα Ζαχαροπλαστικής με γεύση Σοκολάτα Στιγμής 200g', SNACKS)).toBe('cooking/baking');
     expect(at('Bruggen Sunny Muesli Snack Με Σοκολάτα 8x25gr', SNACKS)).toBe('bakery/cereal');
+    expect(at('Art & Deco Κερασάκι Ζαχαροπλαστικής 150gr', 'Άλλο')).toBe('cooking/baking');
   });
 
   it('places by the product word, not its flavour', () => {
