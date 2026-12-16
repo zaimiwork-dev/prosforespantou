@@ -28,6 +28,7 @@ import {
   capPerCategory,
   displayedSaving,
   HOME_V2_TITLES,
+  interleave,
   markSeen,
   pickRail,
   popularIsMeaningful,
@@ -182,14 +183,20 @@ async function cardsFor(picked: { id: string }[]): Promise<Row[]> {
 /**
  * The page behind «Τα πιο δημοφιλή» → «Όλες» (GET /api/v1/popular): the same
  * ranking as the home rail, more of it — at most two per brand and ten per
- * aisle, so one aisle cannot fill the page.
+ * aisle, the aisles taken in turn (best first) so nappies, say, do not bunch
+ * at the top just because every store stocks them.
  */
 export async function getPopular(input: { chains?: string[]; limit?: number } = {}) {
   return await Sentry.withServerActionInstrumentation('getPopular', { recordResponse: false }, async () => {
     try {
       const chains = [...new Set(input.chains ?? [])].slice(0, 10);
       const ranked = await popularRanked(chains.length > 0 ? new Set(chains) : null);
-      const picked = capPerCategory(capPerFamily(dedupeDeals(ranked, { crossChain: true }), 2), 10).slice(0, input.limit ?? 60);
+      const byAisle = new Map<string, PopularRow[]>();
+      for (const r of capPerCategory(capPerFamily(dedupeDeals(ranked, { crossChain: true }), 2), 10)) {
+        const k = r.category ?? '';
+        byAisle.set(k, [...(byAisle.get(k) ?? []), r]);
+      }
+      const picked = interleave([...byAisle.values()]).slice(0, input.limit ?? 60);
       return await cardsFor(picked);
     } catch (error) {
       Sentry.captureException(error);
