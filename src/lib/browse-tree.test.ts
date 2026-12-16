@@ -137,6 +137,16 @@ describe('browsePlace', () => {
     expect(at('Nescafe Gold Blend 200g', 'Πρωινό & Ροφήματα')).toBe('drinks/coffee/instant');
   });
 
+  it('sends nut butters to spreads, nut drinks to milk and snack-aisle ice cream to the freezer', () => {
+    expect(at('ΑΦΟΙ ΧΑΪΤΟΓΛΟΥ Φιστικοβούτυρο Απαλό Vegan 350g', 'Σνακ & Γλυκά')).toBe('bakery/spreads');
+    expect(at('HEALTHY HABITS Βούτυρο Αμυγδάλου 180g', 'Σνακ & Γλυκά')).toBe('bakery/spreads');
+    expect(at('Όλυμπος Καρπός Ρόφημα Φιστίκι 1lt', 'Σνακ & Γλυκά')).toBe('dairy/milk/plant');
+    expect(at('Το Μάννα Biscotti Με Αμύγδαλο 110gr', 'Σνακ & Γλυκά')).toBe('snacks/biscuits');
+    expect(at('Μagic Ξυλάκι Double Chocolate 85ml', 'Σνακ & Γλυκά')).toBe('frozen/icecream');
+    expect(at('Fanta USA Banana Chocolate 500ml', 'Σνακ & Γλυκά')).toBe('drinks/soft');
+    expect(at('Ice Dream Παγωτά Χωνάκια Βανίλια/Σοκολάτα 130ml x6', 'Σνακ & Γλυκά')).toBe('frozen/icecream');
+  });
+
   it('keeps a scent or flavour word from pulling goods out of a non-food aisle', () => {
     expect(at('Dove Σαπούνι Αμυγδάλου 90γρ', 'Προσωπική Φροντίδα')).toBe('care/body/soap');
     expect(at('Αμυγδαλόψιχα Ψημένη & Ανάλατη Θεσσαλίας 200g', 'Κάβα')).toBe('snacks/nuts');

@@ -85,12 +85,12 @@ export const BROWSE_TREE: BrowseGroup[] = [
       { id: 'butter', label: 'Βούτυρο & μαργαρίνη', terms: ['βουτυρ', 'μαργαριν', 'flora', 'becel', 'vitam', 'butter', 'lurpak'] },
       { id: 'desserts', label: 'Επιδόρπια ψυγείου', terms: ['ρυζογαλ', 'πουτιγκ', 'pudding', 'επιδορπ', 'κρεμ καραμελ', 'creme caramel', 'μους', 'mousse', 'ζελε', 'dessert', 'κρεμα', 'μπουγατσ'] },
       { id: 'milk', label: 'Γάλα', terms: [
-        '=γαλα=', 'milk', 'ροφημα βρωμ', 'ροφημα αμυγδ', 'ροφημα σογι', 'ροφημα γαλακτ', 'ροφημα καρυδ', 'ροφημα ρυζ',
+        '=γαλα=', 'milk', 'ροφημα βρωμ', 'ροφημα αμυγδ', 'ροφημα φιστικ', 'ροφημα φυστικ', 'ροφημα καρποσ', 'drink eat', 'ροφημα σογι', 'ροφημα γαλακτ', 'ροφημα καρυδ', 'ροφημα ρυζ',
         'ροφημα καρπ', 'ροφημα κασιου', 'ροφημα φουντουκ', 'καρυδα ροφημα', 'φυτικο ροφημα', 'εβαπορε', 'εβαπ', 'συμπυκνωμ', 'ζαχαρουχο', 'σοκολατουχ', 'oatly', 'alpro', '=καρποσ', 'γαλακτοσ αγελ',
         'γαλα αγελαδ', 'κατσικισιο γαλα', 'αριανι', 'ξινογαλ', 'βουτυρογαλ'], other: 'Άλλα γάλατα', leaves: [
-        { id: 'plant', label: 'Φυτικά ροφήματα', terms: ['ροφημα κασιου', 'ροφημα φουντουκ', 'καρυδα ροφημα', 'φυτικο ροφημα', 'ροφημα βρωμ', 'ροφημα αμυγδ', 'ροφημα σογι', 'ροφημα καρυδ', 'ροφημα ρυζ', 'ροφημα καρπ', 'ροφημα φυστικ', 'ροφημα φουντουκ', 'oatly', 'alpro', 'φυτικο ροφημα', 'φυτικο γαλα',
+        { id: 'plant', label: 'Φυτικά ροφήματα', terms: ['ροφημα φιστικ', 'ροφημα φυστικ', 'ροφημα καρποσ', 'drink eat', 'ροφημα κασιου', 'ροφημα φουντουκ', 'καρυδα ροφημα', 'φυτικο ροφημα', 'ροφημα βρωμ', 'ροφημα αμυγδ', 'ροφημα σογι', 'ροφημα καρυδ', 'ροφημα ρυζ', 'ροφημα καρπ', 'ροφημα φυστικ', 'ροφημα φουντουκ', 'oatly', 'alpro', 'φυτικο ροφημα', 'φυτικο γαλα',
           'γαλα καρυδ', 'coconut milk', 'γαλα αμυγδαλ', 'γαλα βρωμ', 'γαλα σογι', 'γαλα ρυζ'] },
-        { id: 'chocolate', label: 'Σοκολατούχο', terms: ['σοκολατουχ', 'γαλα κακαο', 'γαλα με κακαο', 'ροφημα σοκολατ', 'chocolate milk'] },
+        { id: 'chocolate', label: 'Σοκολατούχο', terms: ['σοκολατουχ', 'γαλα κακαο', 'γαλα με κακαο', 'ροφημα σοκολατ', 'chocolate milk', 'choco milk', 'chocomilk', 'milko'] },
         { id: 'evaporated', label: 'Εβαπορέ & ζαχαρούχο', terms: ['εβαπορε', 'εβαπ', 'συμπυκνωμ', 'ζαχαρουχο'] },
         { id: 'lactosefree', label: 'Χωρίς λακτόζη', terms: ['λακτοζ', 'lactose'] },
         { id: 'goat', label: 'Κατσικίσιο', terms: ['κατσικισι'] },
@@ -132,7 +132,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
   },
   {
     id: 'bakery', label: 'Αρτοποιείο & Πρωινό', subs: [
-      { id: 'spreads', label: 'Μαρμελάδα, μέλι & άλειμμα', terms: ['μαρμελαδ', '=μελι=', '=μελι ', 'honey', 'πραλιν', 'nutella', 'merenda', 'αλειμμα', 'φυστικοβουτ', 'ταχιν', 'jam', 'πετιμεζ', 'κομποστ', 'κρεμα φουντουκ', 'κρ.φουντουκ', 'κρ. φουντουκ', 'spread', 'επαλειμ', 'επαλλειμ', 'γλυκα εδεσσ', 'γλυκο κουταλ', 'γλυκα κουταλ', 'γλ.κουτ', 'γλ. κουτ'] },
+      { id: 'spreads', label: 'Μαρμελάδα, μέλι & άλειμμα', terms: ['μαρμελαδ', '=μελι=', '=μελι ', 'honey', 'πραλιν', 'nutella', 'merenda', 'αλειμμα', 'φυστικοβουτ', 'φιστικοβουτ', 'αμυγδαλοβουτ', 'φουντουκοβουτ', 'κασιουβουτ', 'βουτυρο φυστικ', 'βουτυρο φιστικ', 'βουτυρο αμυγδ', 'βουτυρο φουντουκ', 'βουτυρο κασιου', 'αμυγδαλοπαστ', 'παστα αμυγδ', 'παστα φουντουκ', 'παστα φυστικ', 'ταχιν', 'jam', 'πετιμεζ', 'κομποστ', 'κρεμα φουντουκ', 'κρ.φουντουκ', 'κρ. φουντουκ', 'spread', 'επαλειμ', 'επαλλειμ', 'γλυκα εδεσσ', 'γλυκο κουταλ', 'γλυκα κουταλ', 'γλ.κουτ', 'γλ. κουτ'] },
       { id: 'cereal', label: 'Δημητριακά', terms: ['δημητριακ', 'flakes', 'μουσλι', 'musli', 'muesli', 'granola', 'γκρανολ', 'βρωμ', 'νιφαδ', 'cereal', 'kellogg', 'fitness', 'cheerios', 'coco pops', 'chocapic', 'nesquik'] },
       { id: 'bars', label: 'Μπάρες', terms: ['μπαρα', 'μπαρες', '=bar=', 'bars'] },
       { id: 'rusks', label: 'Φρυγανιές & παξιμάδια', terms: ['φρυγαν', 'παξιμαδ', 'ντακακ', 'μπουκιτσ', 'κριθιν', 'κρουτον', 'τριμμα', 'friganie'] },
@@ -206,8 +206,8 @@ export const BROWSE_TREE: BrowseGroup[] = [
       { id: 'crackers', label: 'Κριτσίνια & crackers', terms: ['κριτσιν', 'cracker', 'κρακερ', 'ρυζογκοφρετ', 'ρυζοκεικ', 'rice cake', 'καλαμποκογκοφρ', 'καλαμπογκοφρ', 'grissini', 'κριτσ'] },
       { id: 'candy', label: 'Καραμέλες, τσίχλες & παραδοσιακά', terms: ['καραμελ', 'τσιχλ', 'τσικλ', 'orbit', '=gum', 'ζελεδ', 'haribo', 'λουκουμ', 'χαλβα', 'παστελ', 'μαντολατ', 'lollipop', 'γλειφιτζ', 'mentos', 'stimorol', 'dentyne', 'φουντουνι', 'werther', 'trident', 'airwaves', 'smint', 'tic tac', 'μαστιχ', 'καραμ'] },
       { id: 'wafers', label: 'Γκοφρέτες & σοκολατοειδή', terms: ['γκοφρετ', 'wafer', 'kitkat', 'kit kat', 'κιτ κατ', 'σοκοφρετ', 'bueno', 'twix', 'mars', 'snickers', 'bounty', 'kinder', 'πασχαλ', 'αυγο σοκολ', 'σοκολατακ', 'τρουφ', 'bonbon', 'πραλιν', 'πουρακ'] },
-      { id: 'chocolate', label: 'Σοκολάτες', terms: ['σοκολατ', 'chocolate', '=choco', 'smarties', 'm&m', 'κουφετ', 'lacta', '=ion ', '=ιον ', 'milka', 'merci', 'ferrero', 'lindt', 'toblerone', 'cadbury', 'κουβερτουρ'] },
-      { id: 'biscuits', label: 'Μπισκότα', terms: ['μπισκοτ', 'cookie', 'biscuit', 'πτι μπερ', 'oreo', 'digestive', 'κουλουρακ', 'παπαδοπουλ', 'μιραντα', 'caprice', 'savoiardi', 'σαβαγιαρ'] },
+      { id: 'chocolate', label: 'Σοκολάτες', terms: ['σοκολατ', 'σοκολ.', 'chocolate', '=choco', 'feastables', 'smarties', 'm&m', 'κουφετ', '=lacta=', '=ion ', '=ιον ', 'milka', 'merci', 'ferrero', 'lindt', 'toblerone', 'cadbury', 'κουβερτουρ'] },
+      { id: 'biscuits', label: 'Μπισκότα', terms: ['μπισκοτ', 'cookie', 'biscuit', 'biscott', 'cantucc', 'πτι μπερ', 'oreo', 'digestive', 'κουλουρακ', 'παπαδοπουλ', 'μιραντα', 'caprice', 'savoiardi', 'σαβαγιαρ'] },
       { id: 'nuts', label: 'Ξηροί καρποί & αποξηραμένα', terms: [
         '~ξηροι καρπ', '~ξηρων καρπ', '~ξηρουσ καρπ', '~φυστικ', '~φιστικ', '~αμυγδαλ', '~κασιου', '~cashew', '~καρυδι', '~καρυδοψ', '~=καρυδα', '~ινδοκαρυδ', '~ινδικη καρυδ', '~φουντουκ',
         '~σταφιδ', '~πασατεμπ', '~ηλιοσπορ', '~κολοκυθοσπορ', '~σποροι', '~σπορων', '~ωμων καρπ', '~στραγαλ', '~nuts', '~macadamia',
@@ -270,7 +270,8 @@ export const BROWSE_TREE: BrowseGroup[] = [
         { id: 'wash', label: 'Αφρόλουτρα', terms: [] },
       ] },
       { id: 'shave', label: 'Ξύρισμα & ανδρική φροντίδα', terms: ['ξυρ', 'gillette', 'razor', 'after shave', 'aftershave', 'shave', 'bic', 'wilkinson', 'ανδρ', '=men', 'for men', '=γενει'] },
-      { id: OTHER, label: 'Άλλα', terms: [] },
+      // Adult incontinence (stores file it under baby goods; baby excludes it).
+      { id: OTHER, label: 'Άλλα', terms: ['πανεσ ενηλικ', 'πανα ενηλικ', 'ενηλικων', 'ακρατει', '=tena'] },
     ], fallback: OTHER,
   },
   {
@@ -358,12 +359,12 @@ const SPLITS: { depts: string[]; to: string; terms: string[] }[] = [
   { depts: ['Είδη Παντοπωλείου'], to: 'canned', terms: ['πουρε', 'puree', 'κονσερβ', 'ντολμαδ', 'γιαπρακ', 'ετοιμο φαγ', 'ετοιμο γευμ'] },
   { depts: ['Σνακ & Γλυκά'], to: 'snacks', terms: ['μπαρα σοκολατ', 'μπαρα μαυρησ σοκολατ', 'μπαρα λευκησ σοκολατ', 'μπαρα γαλακτοσ'] },
   { depts: ['Είδη Παντοπωλείου', 'Σνακ & Γλυκά'], to: 'bakery', terms: [
-    'μαρμελαδ', '=μελι=', '=μελι ', 'honey', 'πραλιν', 'nutella', 'merenda', 'φυστικοβουτ', 'ταχιν', 'πετιμεζ', 'κομποστ',
+    'μαρμελαδ', '=μελι=', '=μελι ', 'honey', 'πραλιν', 'nutella', 'merenda', 'φυστικοβουτ', 'φιστικοβουτ', 'αμυγδαλοβουτ', 'φουντουκοβουτ', 'κασιουβουτ', 'βουτυρο φυστικ', 'βουτυρο φιστικ', 'βουτυρο αμυγδ', 'βουτυρο φουντουκ', 'βουτυρο κασιου', 'αμυγδαλοπαστ', 'παστα αμυγδ', 'παστα φουντουκ', 'παστα φυστικ', 'ταχιν', 'πετιμεζ', 'κομποστ',
     'δημητριακ', 'corn flakes', 'μουσλι', 'granola', 'νιφαδ', 'βρωμ', 'κρουασαν', 'croissant', 'κεικ', 'cake', 'τσουρεκ',
     'βουτημ', 'φρυγαν', 'παξιμαδ', 'μπαρα', 'μπαρες', '=bar=', 'κεκακ', 'μαφιν', 'muffin', 'donut', 'τουρτ', 'stollen', 'panettone', 'πανετον', 'κουραμπι', 'μελομακαρ', 'strudel', 'στρουντελ'] },
   // A nut word with a cooking word is an ingredient («Αλεύρι αμυγδάλου»,
   // «Λάδι καρύδας»), with a drink word a plant drink («Ρόφημα αμυγδάλου»).
-  { depts: ['Είδη Παντοπωλείου', 'Σνακ & Γλυκά', 'Πρωινό & Ροφήματα'], to: 'dairy', terms: ['ροφημα αμυγδ', 'ροφημα καρυδ', 'ροφημα κασιου', 'ροφημα φουντουκ', 'ροφημα βρωμ', 'ροφημα σογι', 'ροφημα ρυζ', 'φυτικο ροφημα', 'καρυδα ροφημα', 'γαλα καρυδ', 'coconut milk'] },
+  { depts: ['Είδη Παντοπωλείου', 'Σνακ & Γλυκά', 'Πρωινό & Ροφήματα'], to: 'dairy', terms: ['σοκολατουχ', 'γαλα κακαο', 'choco milk', 'chocomilk', 'milko', 'pudding', 'πουτιγκ', 'ροφημα αμυγδ', 'ροφημα φιστικ', 'ροφημα φυστικ', 'ροφημα καρποσ', 'drink eat', 'ροφημα καρυδ', 'ροφημα κασιου', 'ροφημα φουντουκ', 'ροφημα βρωμ', 'ροφημα σογι', 'ροφημα ρυζ', 'φυτικο ροφημα', 'καρυδα ροφημα', 'γαλα καρυδ', 'coconut milk'] },
   { depts: ['Είδη Παντοπωλείου'], to: 'cooking', terms: ['αλευρ', '=λαδι', 'ελαιο', '=oil', 'ζαχαρ', 'sugar', 'κρεμα καρυδ', 'μοσχοκαρυδ'] },
   { depts: ['Είδη Παντοπωλείου'], to: 'snacks', terms: ['κρακερ', 'cracker', 'κριτσιν', 'ξηροι καρπ', 'φυστικ', 'αμυγδαλ', 'κασιου', 'καρυδι', 'τσιπς', 'chips', 'πατατακ', 'σοκολατ', 'μπισκοτ', 'καραμελ', 'χαλβα'] },
   // Tomato tins are cooking basics (PosoKanei: Προϊόντα τομάτας).
@@ -439,18 +440,24 @@ function pickIn<T extends { id: string; terms: string[] }>(key: string, list: T[
 // product word: it is in the freezer, whatever aisle it is filed under (not
 // «κατάψυξης», which is freezer bags; not «μείγμα για παγωτό» or cones).
 // Brands that only sell frozen goods count too («Χρυσή Ζύμη Τρίγωνα»).
-const FROZEN_WORD = /κατεψυγμ|\sκτψ[\s.]|χρυση ζυμη|mccain|ecofrost/;
-const ICE_CREAM = /παγωτ|γρανιτ[αε]|σορμπε|sorbet|algida|cornetto|calippo|magnum/;
-const NOT_ICE_CREAM = /μειγμα|μιγμα|χωνακια|γευσ/;
+const FROZEN_WORD = /κατεψυγμ|\sκτψ[\s.]|χρυση ζυμη|mccain|ecofrost|τυροκροκετ|ψαροκροκετ|πατατοκροκετ/;
+const ICE_CREAM = /παγωτ|γρανιτ[αε]|σορμπε|sorbet|algida|cornetto|calippo|magnum|ξυλακι.*(βανιλ|κακαο|σοκολ)/;
+const NOT_ICE_CREAM = /μειγμα|μιγμα|χωνακια για|για παγωτ|γευσ/;
+// Stores file ice cream under «Σνακ & Γλυκά» too: a sweet sold by volume
+// there («Magic Ξυλάκι Double Chocolate 85ml») that is not a drink.
+const SWEET = /βανιλ|σοκολ|choco|καραμελ|cookie|μπισκοτ|κακαο|φραουλ|φουντουκ|hazelnut|oreo|bueno|kinder|snickers|bounty|ξυλακ|κυπελ|χωνακ/;
+const NOT_SWEET_ICE = /ροφημ|drink|(^|\s)γαλα(\s|$)|milk|protein|πρωτειν|ποτο|χυμ|καφε|coffee|latte|shake|pudding|πουτιγκ|σιροπ|εκχυλισμ|γλυκαντικ|βαλσαμ|(^|\s)υγρο|σαντιγ|κρεμα γαλακτ|(^|\s)(fanta|cola|coca|pepsi|sprite|soda)|αναψυκτ/;
 function isFrozen(dept: string | null | undefined, head: string, full: string): boolean {
-  return FROZEN_WORD.test(full) || (!!dept && FROZEN_WORD.test(` ${norm(dept)} `)) || (ICE_CREAM.test(head) && !NOT_ICE_CREAM.test(head));
+  return FROZEN_WORD.test(full) || (!!dept && FROZEN_WORD.test(` ${norm(dept)} `)) || (ICE_CREAM.test(head) && !NOT_ICE_CREAM.test(head))
+    || (dept === 'Σνακ & Γλυκά' && ML.test(full) && SWEET.test(full) && !NOT_SWEET_ICE.test(full));
 }
 
 const GROUP_BY_ID = new Map(BROWSE_TREE.map((g) => [g.id, g]));
 
 function excluded(g: BrowseGroup, full: string): boolean {
   if (g.exclude && hits(`${g.id}!`, g.exclude, full) && !(g.unless && hits(`${g.id}+`, g.unless, full))) return true;
-  return g.id === 'fresh' && ML.test(full);
+  // Nothing sold by volume is produce or a snack («Ρόφημα Φιστίκι 1lt»).
+  return (g.id === 'fresh' || g.id === 'snacks') && ML.test(full);
 }
 
 // Fruit and vegetables: only what IS the fruit. A store's fresh aisle may name
@@ -510,7 +517,7 @@ export function browsePlace(name: string | null | undefined, dept: string | null
       const sub = pickIn(own.id, own.subs, text, true) ?? pickIn(own.id, own.subs, text);
       if (sub) return place(own, sub, head, full);
     }
-    if (own?.locked) continue;
+    if (own?.locked && !excluded(own, full)) continue;
     // Flavour words of another group never pull a product out of a non-food
     // aisle («Σαπούνι αμυγδάλου» stays in care); fruit has its own stricter
     // test (freshAllowed).
@@ -527,7 +534,7 @@ export function browsePlace(name: string | null | undefined, dept: string | null
   // 3. The department's catch-all, where it has one; a frozen product sold by
   //    volume («Bounty 6 τεμ 301ml») is ice cream.
   if (own?.id === 'frozen' && ML.test(full)) return place(own, own.subs.find((x) => x.id === 'icecream')!, head, full);
-  if (own?.fallback) {
+  if (own?.fallback && !excluded(own, full)) {
     const sub = own.subs.find((x) => x.id === own.fallback)!;
     return place(own, sub, head, full);
   }
