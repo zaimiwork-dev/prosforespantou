@@ -18,6 +18,10 @@ import { DEPARTMENTS } from '@/lib/categories';
 import { CATEGORIES } from '@/lib/constants';
 import { getPersonalPool, getWeeklyEssentials } from '@/actions/get-active-deals';
 import { isStaple } from '@/lib/hotness';
+import { POPULAR_MIN_STORES, rankPopular, type PopularCandidate } from '@/lib/popular';
+import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
+import { capPerFamily } from '@/lib/deal-family';
+import { dedupeDeals } from '@/lib/dedupe-deals';
 import {
   aisleOrder,
   balanceByChain,
@@ -28,10 +32,18 @@ import {
   pickRail,
   popularIsMeaningful,
   POPULAR_MIN_PER_DEAL,
+  RAIL_MIN,
   savingRank,
   type FeedSection,
   type RailRow,
 } from '@/lib/feed-sections';
+
+// «Τα πιο δημοφιλή» ranks light rows (lib/popular); the cards are fetched by
+// id for the few that are shown.
+const POPULAR_SELECT = {
+  id: true, productId: true, supermarket: true, discountedPrice: true, productName: true, hotScore: true, category: true,
+} as const;
+type PopularRow = PopularCandidate & RailRow & { category: string | null };
 
 // Exactly the columns toDealCard reads (lib/api/deal-card Row) — about a third
 // of a full row, which keeps a cached pool far below the 2 MB entry limit.
@@ -101,27 +113,8 @@ const getFeedPools = unstable_cache(
       prisma.discount.count({ where: activePublicDealWhere(now) }),
     ]);
 
-    // «Δημοφιλή τώρα»: offers that several DIFFERENT shoppers clicked or added
-    // to a list. Counted per session, so one person tapping ten times is one.
-    const since = new Date(now.getTime() - POPULAR_DAYS * 86_400_000);
-    const [{ sessions }] = await prisma.$queryRaw<{ sessions: number }[]>`
-      select count(distinct "sessionId")::int as sessions from click_events
-      where "eventType" in ('deal_click', 'list_add') and "sessionId" is not null and "createdAt" > ${since}`;
-    let popular: Row[] = [];
-    if (popularIsMeaningful(sessions)) {
-      const ranked = await prisma.$queryRaw<{ id: string; n: number }[]>`
-        select "discountId" as id, count(distinct "sessionId")::int as n from click_events
-        where "eventType" in ('deal_click', 'list_add') and "discountId" is not null
-          and "sessionId" is not null and "createdAt" > ${since}
-        group by 1 having count(distinct "sessionId") >= ${POPULAR_MIN_PER_DEAL}
-        order by n desc limit 80`;
-      const rows = (await find({ id: { in: ranked.map((r) => r.id) } }, HOT, 80)) as Row[];
-      const rank = new Map(ranked.map((r, i) => [r.id, i]));
-      popular = rows.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
-    }
-
     return {
-      published, implied, ending, popular, total,
+      published, implied, ending, total,
       hot: balanceByChain((hot as Row[]).filter(staple), 20),
       cheapest: balanceByChain(cheapest as Row[], 12),
       fresh: balanceByChain(fresh as Row[], 15),
@@ -130,6 +123,81 @@ const getFeedPools = unstable_cache(
   ['feed:pools:v3'],
   { tags: ['deals:default'], revalidate: 300 },
 );
+
+// «Τα πιο δημοφιλή» (lib/popular): every live offer on a product that 5+ of
+// the stores we follow sell, how many stores sell each, and — once enough
+// different shoppers used the app (popularIsMeaningful) — how many of them
+// clicked or listed each product. Shared by every shopper, cached like the
+// other pools; ~5k light rows.
+const getPopularPool = unstable_cache(
+  async () => {
+    const now = new Date();
+    const retired = [...RETIRED_SUPERMARKET_IDS];
+    const counted = await prisma.$queryRaw<{ id: string; n: number }[]>`
+      select product_id::text as id, count(distinct supermarket)::int as n from chain_product_mappings
+      where not (supermarket = any(${retired}))
+      group by 1 having count(distinct supermarket) >= ${POPULAR_MIN_STORES}`;
+    const since = new Date(now.getTime() - POPULAR_DAYS * 86_400_000);
+    const [{ sessions }] = await prisma.$queryRaw<{ sessions: number }[]>`
+      select count(distinct "sessionId")::int as sessions from click_events
+      where "eventType" in ('deal_click', 'list_add') and "sessionId" is not null and "createdAt" > ${since}`;
+    const picks = popularIsMeaningful(sessions)
+      ? await prisma.$queryRaw<{ id: string; n: number }[]>`
+          select d.product_id::text as id, count(distinct e."sessionId")::int as n
+          from click_events e join discounts d on d.id = e."discountId"
+          where e."eventType" in ('deal_click', 'list_add') and e."sessionId" is not null
+            and e."createdAt" > ${since} and d.product_id is not null
+          group by 1 having count(distinct e."sessionId") >= ${POPULAR_MIN_PER_DEAL}
+          order by n desc limit 200`
+      : [];
+    const wanted = new Set([...counted.map((r) => r.id), ...picks.map((r) => r.id)]);
+    const all = await prisma.discount.findMany({ where: activePublicDealWhere(now), select: POPULAR_SELECT });
+    const rows = (all as PopularRow[]).filter((r) => r.productId != null && wanted.has(r.productId));
+    const counts = new Set(rows.map((r) => r.productId));
+    return {
+      rows,
+      stores: counted.filter((r) => counts.has(r.id)).map((r) => [r.id, r.n] as [string, number]),
+      picks: picks.map((r) => [r.id, r.n] as [string, number]),
+    };
+  },
+  ['feed:popular:v1'],
+  { tags: ['deals:default'], revalidate: 300 },
+);
+
+// The popular offers for these stores (null = every store), best first.
+async function popularRanked(allow: Set<string> | null): Promise<PopularRow[]> {
+  const pool = await getPopularPool();
+  const rows = allow ? pool.rows.filter((r) => r.supermarket != null && allow.has(r.supermarket)) : pool.rows;
+  return rankPopular(rows, new Map(pool.stores), new Map(pool.picks));
+}
+
+// Full cards for the chosen rows, in their order.
+async function cardsFor(picked: { id: string }[]): Promise<Row[]> {
+  if (picked.length === 0) return [];
+  const rows = (await findCards(new Date(), { id: { in: picked.map((r) => r.id) } }, HOT, picked.length)) as Row[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return picked.map((r) => byId.get(r.id)).filter((r): r is Row => r != null);
+}
+
+/**
+ * The page behind «Τα πιο δημοφιλή» → «Όλες» (GET /api/v1/popular): the same
+ * ranking as the home rail, more of it — at most two per brand and ten per
+ * aisle, so one aisle cannot fill the page.
+ */
+export async function getPopular(input: { chains?: string[]; limit?: number } = {}) {
+  return await Sentry.withServerActionInstrumentation('getPopular', { recordResponse: false }, async () => {
+    try {
+      const chains = [...new Set(input.chains ?? [])].slice(0, 10);
+      const ranked = await popularRanked(chains.length > 0 ? new Set(chains) : null);
+      const picked = capPerCategory(capPerFamily(dedupeDeals(ranked, { crossChain: true }), 2), 10).slice(0, input.limit ?? 60);
+      return await cardsFor(picked);
+    } catch (error) {
+      Sentry.captureException(error);
+      console.error('Error building popular:', error);
+      return [] as Row[];
+    }
+  });
+}
 
 // A weekly-shop staple for the first two rails. Personal care is left out:
 // «καφέ» (the colour) made a hair-colour spray a «coffee» (2026-12-10).
@@ -172,6 +240,14 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         if (rows.length > 0) sections.push({ ...s, rows });
       };
 
+      // «Τα πιο δημοφιλή»: two per aisle so the rail is a weekly shop, one per
+      // brand (pickRail); the old staples-by-hot-score rail only if the
+      // ranking finds too few (it should not: thousands qualify).
+      const popularRail = async () => {
+        const rows = await cardsFor(pickRail(capPerCategory(await popularRanked(allow), 2), { limit: RAIL, seen }));
+        return rows.length >= RAIL_MIN ? rows : pickRail(capPerCategory<Row>(keep(pools.hot as Row[]), 2), { limit: RAIL, seen });
+      };
+
       const deptRail = (id: string) =>
         add(
           { id: `dept:${id}`, title: deptTitle(id), subtitle: null, seeAll: { category: id } },
@@ -200,10 +276,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
           add({ id: 'essentials', title: HOME_V2_TITLES.essentials, subtitle: null, seeAll: { screen: 'essentials' } }, ess);
           markSeen(ess, seen);
         }
-        add(
-          { id: 'popular', title: HOME_V2_TITLES.popular, subtitle: null, seeAll: null },
-          pickRail([...keep(pools.popular as Row[]), ...capPerCategory<Row>(keep(pools.hot as Row[]), 2)], { limit: RAIL, seen }),
-        );
+        add({ id: 'popular', title: HOME_V2_TITLES.popular, subtitle: null, seeAll: { screen: 'popular' } }, await popularRail());
         // The biggest real savings on everyday products; all products when the
         // shopper's stores have too few of those this week.
         const staplesDrops = pickRail(capPerCategory<Row>(bySaving(keep(savings).filter(staple), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), 3), { limit: RAIL, seen });
@@ -232,10 +305,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       // 1. The products most households buy, on offer: what several different
       //    shoppers actually clicked first (only with real traffic), then the
       //    staples with the highest hot score (lib/hotness: KVI, brand, mechanic).
-      add(
-        { id: 'popular', title: 'Τα πιο δημοφιλή σε προσφορά', subtitle: 'Όσα αγοράζονται πιο συχνά', seeAll: null },
-        pickRail([...keep(pools.popular as Row[]), ...capPerCategory<Row>(keep(pools.hot as Row[]), 2)], { limit: RAIL, seen }),
-      );
+      add({ id: 'popular', title: 'Τα πιο δημοφιλή σε προσφορά', subtitle: 'Όσα αγοράζονται πιο συχνά', seeAll: null }, await popularRail());
 
       // 2. The biggest real savings — on those same everyday products.
       add(
