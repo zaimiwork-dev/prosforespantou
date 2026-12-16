@@ -24,6 +24,10 @@ import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/c
 type Props = { offerId?: string; chain: string | null; itemCode: string | null; name: string };
 // What the heart teaches the «Για σένα» rail (lib/taste); both optional.
 type Taste = { productId?: string | null; category?: string | null };
+// On a small product card («Όλα τα προϊόντα», 2026-12-16): a small disc in a
+// 44/48 dp touch area, and the same product at its other stores counts as
+// followed (a watch covers every store, whichever item it was saved by).
+type Compact = { compact?: 'card' | 'dense'; also?: { chain: string; code: string | null }[] };
 
 const FOLLOWED: Record<NotificationState, string> = {
   // «Is it free? Do I need an account?» (Κώστας, 67, round 4).
@@ -45,7 +49,7 @@ export async function unfollow(w: WatchView): Promise<void> {
   });
 }
 
-export function FollowHeart({ offerId, chain, itemCode, name, onFollow, productId, category }: Props & Taste & { onFollow?: () => void }) {
+export function FollowHeart({ offerId, chain, itemCode, name, onFollow, productId, category, compact, also }: Props & Taste & Compact & { onFollow?: () => void }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -58,7 +62,8 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow, productI
   useEffect(() => {
     if (!loaded) void refreshWatches().catch(() => {});
   }, [loaded]);
-  const watch = findWatch(watches, chain, itemCode);
+  const watch = findWatch(watches, chain, itemCode)
+    ?? (also ?? []).map((x) => findWatch(watches, x.chain, x.code)).find(Boolean) ?? null;
   const on = pending ?? Boolean(watch);
 
   const press = async () => {
@@ -95,14 +100,24 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow, productI
       <AlertSheet offerId={offerId} chain={chain ?? null} itemCode={itemCode ?? null} name={name} watch={watch} onClose={() => setSheet(false)} />
     ) : null}
     <Pressable
-      style={[styles.heart, on && styles.heartOn]}
+      style={({ pressed }) => (compact
+        ? [compact === 'dense' ? styles.hitDense : styles.hit, pressed && styles.pressed]
+        : [styles.heart, on && styles.heartOn])}
       onPress={press}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       accessibilityLabel={on ? `Στα αγαπημένα: ${name}. Πάτησε για αφαίρεση` : `Πρόσθεσε στα αγαπημένα και ειδοποίησέ με: ${name}`}>
-      <Svg width={26} height={26} viewBox="0 0 24 24" fill={on ? C.accent : 'none'} stroke={on ? C.accent : C.ink2} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-        <Path d={HEART_PATH} />
-      </Svg>
+      {compact ? (
+        <View style={[styles.disc, compact === 'dense' && styles.discDense, on && styles.heartOn]}>
+          <Svg width={compact === 'dense' ? 16 : 19} height={compact === 'dense' ? 16 : 19} viewBox="0 0 24 24" fill={on ? C.accent : 'none'} stroke={on ? C.accent : C.ink2} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+            <Path d={HEART_PATH} />
+          </Svg>
+        </View>
+      ) : (
+        <Svg width={26} height={26} viewBox="0 0 24 24" fill={on ? C.accent : 'none'} stroke={on ? C.accent : C.ink2} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <Path d={HEART_PATH} />
+        </Svg>
+      )}
     </Pressable>
     </>
   );
@@ -230,6 +245,11 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       borderRadius: 28, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface,
     },
     heartOn: { borderColor: C.accent, backgroundColor: C.discountBg },
+    hit: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+    hitDense: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    pressed: { opacity: 0.8 },
+    disc: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
+    discDense: { width: 28, height: 28, borderRadius: 14 },
     backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
     sheet: {
       backgroundColor: C.surface, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg,

@@ -1,112 +1,195 @@
-// «Όλα τα προϊόντα» for a search: the whole catalogue, on offer or not (owner
-// 2026-12-02: «the whole catalog exists so that people can check the items
-// they want even if they are not on a sale, and they can get notifications …
-// and of course for price comparison»). Opened from the search screen with
-// ?q=. GET /api/v1/products, 24 a page; each row opens the store item.
-// Or one branch of «Όλα τα προϊόντα» (app/browse.tsx, 2026-12-11):
-// ?cat=drinks&sub=coffee&leaf=greek&title=Ελληνικός — offers first.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+// «Όλα τα προϊόντα» v2 (owner 2026-12-16: «it will take me years to find the
+// coffee I want … I want it like a grid … at least 6 or 8 at the main screen …
+// a filter, like instant coffee, maybe espresso, maybe Greek coffee … and the
+// brand»). Opened from the search screen with ?q=, or for one branch of
+// «Όλα τα προϊόντα» (app/browse.tsx): ?cat=drinks&sub=coffee&leaf=greek&title=….
+// One request brings every product with every store's price today
+// (GET /api/v1/products?v=2); the chips — kind, brand, «Σε προσφορά», «Στα
+// καταστήματά μου», the order — work on the phone (lib/product-list-view).
+// The chip rows name themselves («Όλα τα είδη», «Όλες οι μάρκες») instead of
+// headings, so two full rows of cards show under them on a phone.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { api, ApiError, type ProductRow } from '@/lib/api';
-import { getSettings } from '@/lib/settings';
-import { ProductRowView } from '@/components/product-row';
-import { Fonts, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
+import { api, ApiError, type ListProduct, type ProductListResponse } from '@/lib/api';
+import { useSettings } from '@/lib/settings';
+import { useShoppingList, type ListItem } from '@/lib/shopping-list';
+import { commonWords, viewList, type ListSort } from '@/lib/product-list-view';
+import { Chip } from '@/components/chip';
+import { ProductCard, ProductCardSkeleton } from '@/components/product-card';
+import { gapFor, pagedCardWidth } from '@/components/home/rail-paged';
+import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 type Status = 'loading' | 'done' | 'error';
+
+const SORTS: { id: ListSort; label: (unit: string | null) => string }[] = [
+  { id: 'relevance', label: () => 'Πιο σχετικά' },
+  { id: 'unit', label: (u) => `Φθηνότερο ανά ${u ?? 'κιλό'}` },
+  { id: 'cheapest', label: () => 'Φθηνότερο' },
+  { id: 'discount', label: () => 'Μεγαλύτερη έκπτωση' },
+];
+// A row of brands is for finding one, not for reading 70.
+const MAX_BRANDS = 30;
+
+// Three across on a phone (two with large text), more on a tablet.
+const columnsFor = (width: number, large: boolean) =>
+  large ? (width >= 700 ? 3 : 2) : width >= 900 ? 5 : width >= 600 ? 4 : 3;
 
 export default function ProductsScreen() {
   const { q = '', cat, sub, leaf, title } = useLocalSearchParams<{ q?: string; cat?: string; sub?: string; leaf?: string; title?: string }>();
   const T = useType();
   const C = T.c;
-  const styles = useMemo(() => makeStyles(T), [T]);
-  const [rows, setRows] = useState<ProductRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [next, setNext] = useState<number | null>(0);
+  const s = useMemo(() => makeStyles(T), [T]);
+  const { width } = useWindowDimensions();
+  const { textSize, myChains, onlyMine } = useSettings();
+  const cols = columnsFor(width, textSize === 'large');
+  const cardW = pagedCardWidth(width, cols);
+  const gap = gapFor(cols);
+  const query = q.trim();
+
+  const [data, setData] = useState<ProductListResponse | null>(null);
   const [status, setStatus] = useState<Status>('loading');
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
-  const busy = useRef(false);
-
-  const load = useCallback(async (offset: number) => {
-    if (busy.current || (!cat && q.trim().length < 2)) return;
-    busy.current = true;
-    if (offset === 0) setStatus('loading');
-    try {
-      const st = getSettings();
-      const mine = st.onlyMine && st.myChains.length > 0 ? st.myChains : undefined;
-      const res = cat
-        ? await api.productsIn({ cat, sub: sub || undefined, leaf: leaf || undefined }, offset, undefined, mine)
-        : await api.products(q.trim(), offset, undefined, mine);
-      setRows((prev) => {
-        const merged = offset === 0 ? res.products : [...prev, ...res.products];
-        const seen = new Set<string>();
-        return merged.filter((r) => (seen.has(r.productId) ? false : (seen.add(r.productId), true)));
-      });
-      setTotal(res.total);
-      setNext(res.nextOffset);
-      setStatus('done');
-    } catch (e) {
-      setErrorStatus(e instanceof ApiError ? e.status : null);
-      if (offset === 0) setStatus('error');
-    } finally {
-      busy.current = false;
-    }
-  }, [q, cat, sub, leaf]);
+  const [attempt, setAttempt] = useState(0);
+  const [kind, setKind] = useState<string | null>(null);
+  const [brand, setBrand] = useState<string | null>(null);
+  const [onOffer, setOnOffer] = useState(false);
+  // «Μόνο τα καταστήματά μου» in Settings starts the list on the shopper's stores.
+  const [mine, setMine] = useState(onlyMine && myChains.length > 0);
+  const [sort, setSort] = useState<ListSort>('relevance');
+  const [sortOpen, setSortOpen] = useState(false);
 
   useEffect(() => {
-    setRows([]);
-    setNext(0);
-    void load(0);
-  }, [load]);
+    if (!cat && query.length < 2) return;
+    const c = new AbortController();
+    // Deferred one tick so no state is set synchronously inside the effect.
+    const start = setTimeout(() => {
+      setStatus('loading');
+      api.productList(cat ? { cat, sub: sub || undefined, leaf: leaf || undefined } : { q: query }, c.signal)
+        .then((res) => {
+          if (c.signal.aborted) return;
+          setData(res);
+          setStatus('done');
+        })
+        .catch((e) => {
+          if (c.signal.aborted) return;
+          setErrorStatus(e instanceof ApiError ? e.status : null);
+          setStatus('error');
+        });
+    }, 0);
+    return () => { clearTimeout(start); c.abort(); };
+  }, [query, cat, sub, leaf, attempt]);
 
-  const header = (
-    <View style={styles.head}>
-      {status === 'done' && rows.length > 0 ? (
-        <Text style={styles.count} accessibilityLiveRegion="polite">
-          {total.toLocaleString('el-GR')} {total === 1 ? 'προϊόν' : 'προϊόντα'}{cat ? '' : ` για «${q}»`}
-        </Text>
+  const chains = mine && myChains.length > 0 ? myChains : null;
+  const view = useMemo(
+    () => (data ? viewList(data.products, data.types, data.brands, { kind, brand, onOffer, chains }, sort) : null),
+    [data, kind, brand, onOffer, chains, sort],
+  );
+
+  // Which products are already in the list (any store's line for it).
+  const { items } = useShoppingList();
+  const inListBy = useMemo(() => {
+    const m = new Map<string, ListItem>();
+    for (const i of items) if (i.productId && !m.has(i.productId)) m.set(i.productId, i);
+    return m;
+  }, [items]);
+
+  const showUnit = sort === 'unit';
+  // Over the whole answer, not the chips: a card's name does not change while filtering.
+  const common = useMemo(() => commonWords(data?.products ?? []), [data]);
+  // A branch's own name works like a search word («Καφές» on every coffee).
+  const searched = cat ? title ?? null : query;
+  const renderItem = useCallback(
+    ({ item }: { item: ListProduct }) => <ProductCard p={item} width={cardW} inList={inListBy.get(item.id) ?? null} showUnit={showUnit} searched={searched} common={common} />,
+    [cardW, inListBy, showUnit, searched, common],
+  );
+
+  const clearFilters = () => { setKind(null); setBrand(null); setOnOffer(false); setMine(false); };
+  const n = view?.products.length ?? 0;
+  const sortLabel = SORTS.find((x) => x.id === sort)!.label(view?.unit ?? null);
+
+  const header = status === 'done' && data && view && data.products.length > 0 ? (
+    <View style={s.head}>
+      <Text style={s.count} accessibilityLiveRegion="polite">
+        {n.toLocaleString('el-GR')} {n === 1 ? 'προϊόν' : 'προϊόντα'}{cat ? '' : ` για «${query}»`}
+      </Text>
+      {view.kinds.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+          <Chip label="Όλα τα είδη" selected={kind === null} onPress={() => { setKind(null); setBrand(null); }} />
+          {view.kinds.map((k) => (
+            <Chip key={k.key} label={`${k.label} (${k.count})`} selected={kind === k.key} onPress={() => { setKind(kind === k.key ? null : k.key); setBrand(null); }} />
+          ))}
+        </ScrollView>
       ) : null}
-      <Text style={styles.lead}>
-        {cat ? 'Πρώτα όσα είναι σε προσφορά.' : 'Και όσα δεν είναι σε προσφορά.'} Πάτησε ένα για τις τιμές σε κάθε κατάστημα. Με την καρδιά σε ειδοποιούμε όταν μπει σε προσφορά.
+      {view.brands.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+          <Chip label="Όλες οι μάρκες" selected={brand === null} onPress={() => setBrand(null)} />
+          {view.brands.slice(0, MAX_BRANDS).map((b) => (
+            <Chip key={b.key} label={`${b.label} (${b.count})`} selected={brand === b.key} onPress={() => setBrand(brand === b.key ? null : b.key)} />
+          ))}
+        </ScrollView>
+      ) : null}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+        <Chip label="Σε προσφορά" selected={onOffer} onPress={() => setOnOffer((v) => !v)} />
+        {myChains.length > 0 ? <Chip label="Στα καταστήματά μου" selected={mine} onPress={() => setMine((v) => !v)} /> : null}
+        <Chip label={`Σειρά: ${sortLabel}`} selected={sortOpen} onPress={() => setSortOpen((v) => !v)} />
+      </ScrollView>
+      {sortOpen ? (
+        <View style={s.sortBox}>
+          {SORTS.map((o) => (
+            <Pressable key={o.id} onPress={() => { setSort(o.id); setSortOpen(false); }} accessibilityRole="radio" accessibilityState={{ checked: sort === o.id }} style={s.sortItem}>
+              <Text style={[s.sortText, sort === o.id && s.sortOn]}>{o.label(view.unit)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  ) : null;
+
+  const empty = status === 'loading' ? (
+    <View style={[s.skeleton, { gap }]}>
+      {Array.from({ length: cols * 2 }, (_, i) => <ProductCardSkeleton key={i} width={cardW} />)}
+    </View>
+  ) : status === 'error' ? (
+    <View style={s.state}>
+      <Text style={s.stateText}>
+        {errorStatus === 429 ? 'Πολλές αναζητήσεις μαζί. Δοκίμασε ξανά σε λίγο.' : 'Δεν φορτώθηκαν τα προϊόντα. Έλεγξε τη σύνδεσή σου.'}
+      </Text>
+      <Pressable style={s.button} onPress={() => setAttempt((a) => a + 1)} accessibilityRole="button">
+        <Text style={s.buttonText}>Δοκίμασε ξανά</Text>
+      </Pressable>
+    </View>
+  ) : data && data.products.length > 0 ? (
+    <View style={s.state}>
+      <Text style={s.stateText}>Κανένα προϊόν με αυτά τα φίλτρα.</Text>
+      <Pressable style={s.button} onPress={clearFilters} accessibilityRole="button">
+        <Text style={s.buttonText}>Καθάρισε τα φίλτρα</Text>
+      </Pressable>
+    </View>
+  ) : (
+    <View style={s.state}>
+      <Text style={s.stateText}>
+        {cat ? 'Δεν υπάρχουν προϊόντα εδώ σήμερα.' : `Δεν βρήκαμε προϊόν για «${query}». Δοκίμασε μια πιο γενική λέξη.`}
       </Text>
     </View>
   );
 
   return (
-    <View style={styles.screen}>
+    <View style={s.screen}>
       <Stack.Screen options={{ title: title || 'Όλα τα προϊόντα', headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink } }} />
       <FlatList
-        data={status === 'done' ? rows : []}
-        keyExtractor={(r) => r.productId}
-        renderItem={({ item }) => <ProductRowView p={item} />}
-        ItemSeparatorComponent={() => <View style={{ height: Space[2] }} />}
-        contentContainerStyle={styles.content}
-        ListHeaderComponent={header}
-        onEndReachedThreshold={0.6}
-        onEndReached={() => { if (next != null && next > 0) void load(next); }}
-        ListFooterComponent={status === 'done' && next != null && next > 0 ? (
-          <ActivityIndicator style={styles.more} color={C.brandText} />
-        ) : undefined}
-        ListEmptyComponent={
-          status === 'loading' ? (
-            <ActivityIndicator style={styles.more} size="large" color={C.brandText} />
-          ) : status === 'error' ? (
-            <View style={styles.state}>
-              <Text style={styles.stateText}>
-                {errorStatus === 429 ? 'Πολλές αναζητήσεις μαζί. Δοκίμασε ξανά σε λίγο.' : 'Δεν φορτώθηκαν τα προϊόντα. Έλεγξε τη σύνδεσή σου.'}
-              </Text>
-              <Pressable style={styles.retry} onPress={() => void load(0)} accessibilityRole="button">
-                <Text style={styles.retryText}>Δοκίμασε ξανά</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.state}>
-              <Text style={styles.stateText}>
-                {cat ? 'Δεν υπάρχουν προϊόντα εδώ σήμερα στα καταστήματα που διάλεξες.' : `Δεν βρήκαμε προϊόν για «${q}». Δοκίμασε μια πιο γενική λέξη.`}
-              </Text>
-            </View>
-          )
-        }
+        key={`cols-${cols}`}
+        data={status === 'done' && view ? view.products : []}
+        keyExtractor={(p) => p.id}
+        numColumns={cols}
+        columnWrapperStyle={{ gap }}
+        ItemSeparatorComponent={() => <View style={{ height: gap }} />}
+        contentContainerStyle={s.content}
+        ListHeaderComponent={header ?? undefined}
+        ListEmptyComponent={empty}
+        renderItem={renderItem}
+        initialNumToRender={cols * 4}
+        windowSize={7}
       />
     </View>
   );
@@ -116,12 +199,16 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: C.bg },
     content: { padding: Space[4], paddingBottom: Space[7] },
-    head: { marginBottom: Space[3], gap: Space[1] },
+    head: { marginBottom: Space[3], gap: Space[2] },
     count: { ...T.text.bodyStrong, color: C.ink },
-    lead: { ...T.text.secondary, color: C.ink2 },
-    more: { marginVertical: Space[5] },
+    chips: { flexDirection: 'row', gap: Space[2], paddingRight: Space[4] },
+    sortBox: { backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
+    sortItem: { minHeight: 48, justifyContent: 'center', paddingHorizontal: Space[4], borderBottomWidth: 1, borderBottomColor: C.line },
+    sortText: { ...T.text.body, color: C.ink },
+    sortOn: { fontFamily: Fonts.sans700, color: C.brandText },
+    skeleton: { flexDirection: 'row', flexWrap: 'wrap' },
     state: { alignItems: 'center', paddingVertical: Space[6], gap: Space[3] },
     stateText: { ...T.text.body, color: C.ink2, textAlign: 'center' },
-    retry: { minHeight: 48, justifyContent: 'center', paddingHorizontal: Space[5], borderRadius: 999, backgroundColor: C.brand },
-    retryText: { ...T.text.button, color: C.brandInk },
+    button: { minHeight: 48, justifyContent: 'center', paddingHorizontal: Space[5], borderRadius: Radius.pill, backgroundColor: C.brand },
+    buttonText: { ...T.text.button, color: C.brandInk },
   });

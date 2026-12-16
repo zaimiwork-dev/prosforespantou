@@ -6,6 +6,8 @@ const at = (name: string, dept: string | null) => {
   return p ? [p.cat, p.sub, p.leaf].filter(Boolean).join('/') : null;
 };
 
+const HOME = 'Είδη Καθαρισμού & Σπιτιού';
+
 describe('browsePlace', () => {
   it('puts fresh produce in fruit or vegetables, not flavoured goods', () => {
     expect(at('Μήλα Στάρκιν Πύργων Κοζάνης Α΄ Ποιότητα', 'Φρούτα & Λαχανικά')).toBe('fresh/fruit');
@@ -120,6 +122,22 @@ describe('milk and cheese kinds', () => {
     expect(at('Alpiland Τυρί Edam Φέτες 500gr', CHEESE)).toBe('cheese/yellow/edam');
     expect(at('Τυρί DIROLLO Classic σε φέτες 350g', CHEESE)).toBe('cheese/yellow/sliced');
     expect(at('Arla Τυρί Κρέμα Φρέσκο Χωρίς Γλουτένη 300γρ.', CHEESE)).toBe('cheese/spread');
+  });
+  it('tells detergents apart (owner 12-16: «απορρυπαντικό» needs kinds)', () => {
+    expect(at('Skip Υγρό Απορρυπαντικό Πλυντηρίου Ultimate 32μεζ 1,44lt', HOME)).toBe('home/laundry/liquid');
+    expect(at('Yγρό Πλυντηρίου Ρούχων Cajoline 34 Μεζούρες', HOME)).toBe('home/laundry/liquid');
+    expect(at('Dixan Απορρυπαντικό Πλυντηρίου Ρούχων Σκόνη Φρεσκάδα Ωκεανού 68mez. 3,4kg.', HOME)).toBe('home/laundry/powder');
+    expect(at('Ariel All In 1 Pods Extra Clean Απορρυπαντικό Πλυντηρίου Ρούχων 12τεμ.', HOME)).toBe('home/laundry/capsules');
+    expect(at('Soupline Μαλακτικό Συμπυκνωμένο Μανόλια-Λεβάντα 80μεζ 1,6L', HOME)).toBe('home/laundry/softener');
+    expect(at('Vanish Oxi Action Ενισχυτικό Πλύσης Σκόνη Pink 500γρ.', HOME)).toBe('home/laundry/stains');
+    expect(at('CALGON Αποσκληρυντικό Νερού Πλυντηρίου Ρούχων Ταμπλέτες 30 Τεμάχια', HOME)).toBe('home/laundry/machine');
+    // Dishwasher products are not «Ρούχα», even though they are «απορρυπαντικό».
+    expect(at('FINISH Powerball Quantum All in 1 Απορρυπαντικό Πλυντηρίου Πιάτων Ταμπλέτες Λεμόνι 120τεμ', HOME)).toBe('home/kitchen/dishwasher');
+    expect(at('DROLIO Απορρυπαντικό Πιάτων Υγρό με άρωμα Λεμόνι 500ml', HOME)).toBe('home/kitchen/dishes');
+    expect(at('PALMOLIVE ΠΙΑΤΩΝ ORGINAL 500ML', HOME)).toBe('home/kitchen/dishes');
+    expect(at('MrGrand Συρματάκι Πιάτων', HOME)).toBe('home/kitchen/sponges');
+    expect(at('MrGrand Μεμβράνη Διαφανής 50Mx30cm.', HOME)).toBe('home/kitchen/wrap');
+    expect(at('Ελληνικό λάχανο άσπρο', 'Φρούτα & Λαχανικά')).not.toMatch(/^home\//);
   });
   it('names the kinds and the «other» of a subgroup', () => {
     expect(browseType({ cat: 'dairy', sub: 'milk', leaf: 'uht' })).toEqual({ key: 'dairy/milk/uht', label: 'Υψηλής παστερίωσης' });

@@ -6,9 +6,10 @@ import type { PriceTimeline } from '@shared/price-timeline';
 import type { ItemPrices } from '@shared/list-basket';
 import type { PricePoint, WatchView } from '@shared/watch-alerts';
 import type { ProductRow } from '@shared/api/product-row';
+import type { ListPrice, ListProduct, ProductListResponse } from '@shared/product-list';
 import type { ForYouItem } from './taste';
 
-export type { DealCard, PriceTimeline, PricePoint, ProductRow, WatchView };
+export type { DealCard, PriceTimeline, PricePoint, ProductRow, WatchView, ListPrice, ListProduct, ProductListResponse };
 
 // EXPO_PUBLIC_API_URL points a dev build at a preview deployment or a local
 // server (e.g. http://192.168.1.20:3000); production builds use the live site.
@@ -256,6 +257,13 @@ export const api = {
   // One branch of the tree: offers first, then the rest A→Z.
   productsIn: (b: BrowseBranch, offset = 0, signal?: AbortSignal, chains?: string[]) =>
     get<ProductsResponse>(`/products${query({ cat: b.cat, sub: b.sub, leaf: b.leaf, offset: offset || undefined, chains: chains && chains.length > 0 ? chains.join(',') : undefined })}`, signal),
+  // «Όλα τα προϊόντα» v2 (2026-12-16): every product of a search or a branch at
+  // once, each with every store's price today, its kind and brand; the screen
+  // filters and sorts on the phone (lib/product-list-view).
+  productList: (target: { q: string } | BrowseBranch, signal?: AbortSignal) =>
+    get<ProductListResponse>(`/products${query('q' in target
+      ? { v: 2, q: target.q }
+      : { v: 2, cat: target.cat, sub: target.sub, leaf: target.leaf })}`, signal),
   // «Λάθος τιμή ή στοιχείο; Πες μας» (POST /api/v1/reports, added 2026-12-02).
   report: (body: { offerId?: string; chain?: string; code?: string; reason: 'price' | 'ended' | 'details' | 'other'; note?: string; name?: string; price?: number }) =>
     send<{ ok: true }>('POST', '/reports', body),

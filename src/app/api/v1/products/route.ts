@@ -4,9 +4,14 @@
 // /api/v1/items/:chain/:code. Searches hit the database, so rate-limited.
 // Or a branch of the «Όλα τα προϊόντα» tree instead of a search (2026-12-11):
 // ?cat=drinks&sub=coffee&leaf=greek — offers first, then the rest A→Z.
+// v=2 (2026-12-16, actions/get-product-list): the whole list in one answer —
+// every product with each store's price today, its kind and brand — so the app
+// filters and sorts on the phone. `offset` and `chains` are ignored there (the
+// app scopes to its stores itself). Without v, older apps get the pages above.
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { getCatalogProducts } from '@/actions/get-catalog-products';
+import { getProductList } from '@/actions/get-product-list';
 import { toProductRow, type ProductRow } from '@/lib/api/product-row';
 import { ok, fail, param, rateLimited, timed } from '@/lib/api/respond';
 import { isBrowsePath } from '@/lib/browse-tree';
@@ -21,13 +26,14 @@ const Query = z.object({
   offset: z.coerce.number().int().min(0).max(10000).default(0),
   // «Μόνο τα καταστήματά μου»: ab,sklavenitis (2026-12-03).
   chains: z.string().regex(/^[a-z]{2,20}(,[a-z]{2,20}){0,9}$/).optional(),
+  v: z.enum(['2']).optional(),
 });
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const parsed = Query.safeParse({
     q: param(url, 'q'), cat: param(url, 'cat'), sub: param(url, 'sub'), leaf: param(url, 'leaf'),
-    offset: param(url, 'offset') ?? undefined, chains: param(url, 'chains'),
+    offset: param(url, 'offset') ?? undefined, chains: param(url, 'chains'), v: param(url, 'v'),
   });
   if (!parsed.success) return fail(400, 'invalid query');
   const { cat, sub, leaf } = parsed.data;
@@ -37,6 +43,11 @@ export async function GET(req: Request) {
 
   try {
     const t0 = performance.now();
+    if (parsed.data.v === '2') {
+      const r = await getProductList(parsed.data.q ? { q: parsed.data.q } : { browse: { cat: cat!, sub, leaf } });
+      if (!r.success || !r.data) return fail(400, r.error ?? 'invalid query');
+      return timed(ok(r.data), { db: performance.now() - t0 });
+    }
     const { q, offset } = parsed.data;
     const chains = parsed.data.chains?.split(',');
     // scope 'all': every product, photo or not («every single item they sell»).
