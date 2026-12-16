@@ -54,6 +54,26 @@ describe('browsePlace', () => {
   // Owner 12-16: «ΙΟΝ Σοκοφρέτα φουντουκιού» was in «Πατατάκια, ξηροί καρποί»,
   // «Γιώτης Φαρίνα πορτοκάλι», BCAA «φράουλα ακτινίδιο» and «κέικ λεμόνι» in
   // fruit, «Elite κράκερ πατάτα & θυμάρι» in vegetables.
+  // Live check 2026-12-16: «~στικ» read inside «πλαστικό» (dustpans and
+  // pegs in Πατατάκια), «Μπισκότα … Σοκολάτα» sat in Σοκολάτες.
+  it('lets the first product word pick the snack shelf, brands only when none', () => {
+    const SNACKS = 'Σνακ & Γλυκά';
+    expect(at('Παπαδοπούλου Μπισκότα Διπλογεμιστά Σοκολάτα 230γρ', SNACKS)).toBe('snacks/biscuits');
+    expect(at('MC VITIES Μπισκότα Digestive Σοκολάτα Γάλακτος 167g', SNACKS)).toBe('snacks/biscuits');
+    expect(at('Μπισκότα Βουτύρου Καραμέλα 250g', SNACKS)).toBe('snacks/biscuits');
+    expect(at('3Bit Σοκολάτα Γάλακτος Κρέμα Μπισκότο 4X65G', SNACKS)).toBe('snacks/chocolate');
+    expect(at('Χαλβάς Δραπετσώνας Μπισκότο και Κακάο 450g', SNACKS)).toBe('snacks/candy');
+    expect(at('ION Break Σοκολάτα Γάλακτος με γέμιση Μπισκότο Speculoos 100g', SNACKS)).toBe('snacks/chocolate');
+    expect(at('Kinder Bueno 43g', SNACKS)).toBe('snacks/wafers');
+    expect(at('Φαράσι Πλαστικό με Λάστιχο', 'Άλλο')).toBeNull();
+    expect(at('Μανταλάκια Πλαστικά 24 Τεμάχια', 'Άλλο')).toBeNull();
+    expect(at('Νέκταρ Καρέκλα Πλαστική Απλή Χωρίς Μπράτσα Μπεζ Πράσινη', 'Πρωινό & Ροφήματα')).toBeNull();
+    expect(at('Κυκλωψ Παγοθήκη Πλαστική Giga', 'Κατεψυγμένα')).toBeNull();
+    expect(at('Saltseties Αλμυρά Sticks 250gr', SNACKS)).toBe('snacks/salty');
+    expect(at('ΓΙΩΤΗΣ Κρέμα Ζαχαροπλαστικής με γεύση Σοκολάτα Στιγμής 200g', SNACKS)).toBe('cooking/baking');
+    expect(at('Bruggen Sunny Muesli Snack Με Σοκολάτα 8x25gr', SNACKS)).toBe('bakery/cereal');
+  });
+
   it('places by the product word, not its flavour', () => {
     const SNACKS = 'Σνακ & Γλυκά';
     expect(at('ΙΟΝ ΣΟΚΟΦΡΕΤΑ ΜΑΧΙ ΦΟΥΝΤΟΥΚΙ 52ΓΡ.', SNACKS)).toBe('snacks/wafers');

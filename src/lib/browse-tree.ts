@@ -32,7 +32,12 @@ export type BrowseSub = { id: string; label: string; terms: string[]; leaves?: B
 // weak: every word of the group is a flavour word.
 // unless: words that cancel exclude («Σολομός καπνιστός» is still fish).
 // locked: a product of this group's department never leaves it (pet food is not «meat»).
-export type BrowseGroup = { id: string; label: string; subs: BrowseSub[]; fallback?: string; exclude?: string[]; unless?: string[]; weak?: boolean; locked?: boolean };
+// byWord: between this group's shelves the product word that comes first in
+// the name wins, not the list order («Μπισκότα … Σοκολάτα» is biscuits,
+// «Σοκολάτα … Μπισκότο» chocolate). Brand terms there carry '@' and count only
+// when no product word is found («ΙΟΝ Σοκοφρέτα» is a wafer, «ΙΟΝ 100g» a
+// chocolate). Not in dairy, where brands are not marked («Φάγε Κρέμα» is cream).
+export type BrowseGroup = { id: string; label: string; subs: BrowseSub[]; fallback?: string; exclude?: string[]; unless?: string[]; weak?: boolean; locked?: boolean; byWord?: boolean };
 export type BrowsePlace = { cat: string; sub: string; leaf: string | null };
 
 const OTHER = 'other';
@@ -201,20 +206,21 @@ export const BROWSE_TREE: BrowseGroup[] = [
     ], fallback: 'veg',
   },
   {
-    id: 'snacks', label: 'Σνακ & Γλυκά', subs: [
-      // Sweets before nuts and crisps: a chocolate with hazelnuts is a chocolate.
+    id: 'snacks', label: 'Σνακ & Γλυκά', byWord: true, subs: [
+      // Sweets before nuts and crisps: a chocolate with hazelnuts is a chocolate
+      // (nut words are flavour words, so a sweet's product word wins first).
       { id: 'crackers', label: 'Κριτσίνια & crackers', terms: ['κριτσιν', 'cracker', 'κρακερ', 'ρυζογκοφρετ', 'ρυζοκεικ', 'rice cake', 'καλαμποκογκοφρ', 'καλαμπογκοφρ', 'grissini', 'κριτσ'] },
-      { id: 'candy', label: 'Καραμέλες, τσίχλες & παραδοσιακά', terms: ['καραμελ', 'τσιχλ', 'τσικλ', 'orbit', '=gum', 'ζελεδ', 'haribo', 'λουκουμ', 'χαλβα', 'παστελ', 'μαντολατ', 'lollipop', 'γλειφιτζ', 'mentos', 'stimorol', 'dentyne', 'φουντουνι', 'werther', 'trident', 'airwaves', 'smint', 'tic tac', 'μαστιχ', 'καραμ'] },
-      { id: 'wafers', label: 'Γκοφρέτες & σοκολατοειδή', terms: ['γκοφρετ', 'wafer', 'kitkat', 'kit kat', 'κιτ κατ', 'σοκοφρετ', 'bueno', 'twix', 'mars', 'snickers', 'bounty', 'kinder', 'πασχαλ', 'αυγο σοκολ', 'σοκολατακ', 'τρουφ', 'bonbon', 'πραλιν', 'πουρακ'] },
-      { id: 'chocolate', label: 'Σοκολάτες', terms: ['σοκολατ', 'σοκολ.', 'chocolate', '=choco', 'feastables', 'smarties', 'm&m', 'κουφετ', '=lacta=', '=ion ', '=ιον ', 'milka', 'merci', 'ferrero', 'lindt', 'toblerone', 'cadbury', 'κουβερτουρ'] },
-      { id: 'biscuits', label: 'Μπισκότα', terms: ['μπισκοτ', 'cookie', 'biscuit', 'biscott', 'cantucc', 'πτι μπερ', 'oreo', 'digestive', 'κουλουρακ', 'παπαδοπουλ', 'μιραντα', 'caprice', 'savoiardi', 'σαβαγιαρ'] },
+      { id: 'candy', label: 'Καραμέλες, τσίχλες & παραδοσιακά', terms: ['καραμελ', 'τσιχλ', 'τσικλ', '@orbit', '=gum', 'ζελεδ', '@haribo', 'λουκουμ', 'χαλβα', 'παστελ', 'μαντολατ', 'lollipop', 'γλειφιτζ', '@mentos', '@stimorol', '@dentyne', 'φουντουνι', '@werther', '@trident', '@airwaves', '@smint', '@tic tac', 'μαστιχ', 'καραμ'] },
+      { id: 'wafers', label: 'Γκοφρέτες & σοκολατοειδή', terms: ['γκοφρετ', 'wafer', 'kitkat', 'kit kat', 'κιτ κατ', 'σοκοφρετ', 'bueno', 'twix', 'mars', 'snickers', 'bounty', '@kinder', 'πασχαλ', 'αυγο σοκολ', 'σοκολατακ', 'τρουφ', 'bonbon', 'πραλιν', 'πουρακ'] },
+      { id: 'chocolate', label: 'Σοκολάτες', terms: ['σοκολατ', 'σοκολ.', 'chocolate', '~=choco', '@feastables', '@smarties', '@m&m', 'κουφετ', '@=lacta=', '@=ion ', '@=ιον ', '@milka', '@merci', '@ferrero', '@lindt', '@toblerone', '@cadbury', 'κουβερτουρ'] },
+      { id: 'biscuits', label: 'Μπισκότα', terms: ['μπισκοτ', 'cookie', 'biscuit', 'biscott', 'cantucc', 'πτι μπερ', '@oreo', 'digestive', 'κουλουρακ', '@παπαδοπουλ', '@μιραντα', '@caprice', 'savoiardi', 'σαβαγιαρ'] },
       { id: 'nuts', label: 'Ξηροί καρποί & αποξηραμένα', terms: [
         '~ξηροι καρπ', '~ξηρων καρπ', '~ξηρουσ καρπ', '~φυστικ', '~φιστικ', '~αμυγδαλ', '~κασιου', '~cashew', '~καρυδι', '~καρυδοψ', '~=καρυδα', '~ινδοκαρυδ', '~ινδικη καρυδ', '~φουντουκ',
         '~σταφιδ', '~πασατεμπ', '~ηλιοσπορ', '~κολοκυθοσπορ', '~σποροι', '~σπορων', '~ωμων καρπ', '~στραγαλ', '~nuts', '~macadamia',
-        '~μακανταμ', '~πεκαν', '~pecan', '~κουκουναρ', '~αποξηραμ', '~απυρην', '~ξηρα συκ', '~ξερα συκ', '~συκα ξηρ', '~συκα καλαμ', '~συκα κυμ', '~χουρμαδ', '~cranberr', '~κρανμπερ', '~goji', '~γκοτζι'] },
+        '~μακανταμ', '~πεκαν', '~pecan', '~κουκουναρ', '~αποξηραμ', '~επανυδατ', '~απυρην', '~ξηρα συκ', '~ξερα συκ', '~συκα ξηρ', '~συκα καλαμ', '~συκα κυμ', '~χουρμαδ', '~cranberr', '~κρανμπερ', '~goji', '~γκοτζι'] },
       { id: 'salty', label: 'Πατατάκια & αλμυρά σνακ', terms: [
-        'τσιπς', 'chips', 'πατατακ', 'γαριδακ', 'γαριδαρ', 'ποπ κορν', 'popcorn', 'nachos', 'πρετσελ', 'pretzel', 'pringles', 'lays', "lay's", 'tyrrell', 'bruschett', 'μπρουσκετ', 'doritos',
-        'cheetos', 'ρουφλ', 'ruffles', 'κροκερ', 'bake rolls', 'tsakiris', 'τσακιρη', 'φυστικομπαλ', '~στικ', '~σνακ', '~snack', '~κρισπ', '~πατατα', '~αλμυρ'] },
+        'τσιπς', 'chips', 'πατατακ', 'γαριδακ', 'γαριδαρ', 'ποπ κορν', 'popcorn', 'nachos', 'πρετσελ', 'pretzel', '@pringles', '@lays', "@lay's", '@tyrrell', 'bruschett', 'μπρουσκετ', '@doritos',
+        '@cheetos', 'ρουφλ', '@ruffles', 'κροκερ', '@bake rolls', '@tsakiris', '@τσακιρη', 'φυστικομπαλ', '~=στικ', '~σνακ', '~snack', '~κρισπ', '~πατατα', '~αλμυρ'] },
       { id: OTHER, label: 'Άλλα γλυκά', terms: [] },
     ], fallback: OTHER,
   },
@@ -360,7 +366,7 @@ const SPLITS: { depts: string[]; to: string; terms: string[] }[] = [
   { depts: ['Σνακ & Γλυκά'], to: 'snacks', terms: ['μπαρα σοκολατ', 'μπαρα μαυρησ σοκολατ', 'μπαρα λευκησ σοκολατ', 'μπαρα γαλακτοσ'] },
   { depts: ['Είδη Παντοπωλείου', 'Σνακ & Γλυκά'], to: 'bakery', terms: [
     'μαρμελαδ', '=μελι=', '=μελι ', 'honey', 'πραλιν', 'nutella', 'merenda', 'φυστικοβουτ', 'φιστικοβουτ', 'αμυγδαλοβουτ', 'φουντουκοβουτ', 'κασιουβουτ', 'βουτυρο φυστικ', 'βουτυρο φιστικ', 'βουτυρο αμυγδ', 'βουτυρο φουντουκ', 'βουτυρο κασιου', 'αμυγδαλοπαστ', 'παστα αμυγδ', 'παστα φουντουκ', 'παστα φυστικ', 'ταχιν', 'πετιμεζ', 'κομποστ',
-    'δημητριακ', 'corn flakes', 'μουσλι', 'granola', 'νιφαδ', 'βρωμ', 'κρουασαν', 'croissant', 'κεικ', 'cake', 'τσουρεκ',
+    'δημητριακ', 'corn flakes', 'μουσλι', 'muesli', 'musli', 'granola', 'νιφαδ', 'βρωμ', 'κρουασαν', 'croissant', 'κεικ', 'cake', 'τσουρεκ',
     'βουτημ', 'φρυγαν', 'παξιμαδ', 'μπαρα', 'μπαρες', '=bar=', 'κεκακ', 'μαφιν', 'muffin', 'donut', 'τουρτ', 'stollen', 'panettone', 'πανετον', 'κουραμπι', 'μελομακαρ', 'strudel', 'στρουντελ'] },
   // A nut word with a cooking word is an ingredient («Αλεύρι αμυγδάλου»,
   // «Λάδι καρύδας»), with a drink word a plant drink («Ρόφημα αμυγδάλου»).
@@ -369,6 +375,10 @@ const SPLITS: { depts: string[]; to: string; terms: string[] }[] = [
   { depts: ['Είδη Παντοπωλείου'], to: 'snacks', terms: ['κρακερ', 'cracker', 'κριτσιν', 'ξηροι καρπ', 'φυστικ', 'αμυγδαλ', 'κασιου', 'καρυδι', 'τσιπς', 'chips', 'πατατακ', 'σοκολατ', 'μπισκοτ', 'καραμελ', 'χαλβα'] },
   // Tomato tins are cooking basics (PosoKanei: Προϊόντα τομάτας).
   { depts: ['Κονσέρβες'], to: 'cooking', terms: ['τοματ', 'πελτ', 'πασσατ', 'passata', 'σαλτσ', 'sauce'] },
+  // Coffee capsules and drinking chocolate filed with the sweets are drinks.
+  { depts: ['Σνακ & Γλυκά'], to: 'drinks', terms: ['καψουλ', 'capsul', 'dolce gusto', 'nespresso', 'ροφημα', 'κακαο σε σκον'] },
+  // Syrups and pastry cream sold beside the sweets are baking goods.
+  { depts: ['Σνακ & Γλυκά'], to: 'cooking', terms: ['σιροπ', 'κρεμα ζαχαροπλαστ'] },
 ];
 
 // Latin letters that look Greek, typed inside a Greek word («Kάψουλες»,
@@ -383,28 +393,41 @@ function norm(s: string | null | undefined): string {
 }
 
 const WORD = 'a-z0-9α-ω';
-function compile(term: string): (text: string) => boolean {
-  let t = norm(term.replace(/^~/, ''));
+// Where the term starts in the text; -1 = not there.
+function compile(term: string): (text: string) => number {
+  let t = norm(term.replace(/^[~@]+/, ''));
   const start = t.startsWith('=');
   const end = t.endsWith('=') && t.length > 1;
   t = t.replace(/^=/, '').replace(/=$/, '');
-  if (!start && !end && !/^[a-z0-9]+$/.test(t)) return (text) => text.includes(t);
+  if (!start && !end && !/^[a-z0-9]+$/.test(t)) return (text) => text.indexOf(t);
   const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Latin words always start a word: 'bar' must not fire inside «μπάρμπεκιου».
-  const re = new RegExp(`${start || /^[a-z0-9]/.test(t) ? `(^|[^${WORD}])` : ''}${esc}${end ? `([^${WORD}]|$)` : ''}`);
-  return (text) => re.test(text);
+  const lead = start || /^[a-z0-9]/.test(t);
+  const re = new RegExp(`${lead ? `(^|[^${WORD}])` : ''}${esc}${end ? `([^${WORD}]|$)` : ''}`);
+  return (text) => { const m = re.exec(text); return m ? m.index + (lead ? m[1].length : 0) : -1; };
 }
 
 // weak: a flavour word ('~'), skipped while product words are tried.
-type Compiled = { test: (text: string) => boolean; weak: boolean };
+// brand: '@', a brand name (byWord groups only; see BrowseGroup).
+type Compiled = { at: (text: string) => number; weak: boolean; brand: boolean };
 const C = new Map<string, Compiled[]>();
 function tests(key: string, terms: string[]): Compiled[] {
   let c = C.get(key);
-  if (!c) { c = terms.map((t) => ({ test: compile(t), weak: t.startsWith('~') })); C.set(key, c); }
+  if (!c) { c = terms.map((t) => ({ at: compile(t), weak: t.startsWith('~'), brand: t.startsWith('@') })); C.set(key, c); }
   return c;
 }
 const hits = (key: string, terms: string[], text: string, strongOnly = false) =>
-  tests(key, terms).some((t) => !(strongOnly && t.weak) && t.test(text));
+  tests(key, terms).some((t) => !(strongOnly && t.weak) && t.at(text) >= 0);
+// The first place any product word (not a brand) starts in the text; -1 = none.
+function firstAt(key: string, terms: string[], text: string, strongOnly: boolean): number {
+  let best = -1;
+  for (const t of tests(key, terms)) {
+    if ((strongOnly && t.weak) || t.brand) continue;
+    const i = t.at(text);
+    if (i >= 0 && (best < 0 || i < best)) best = i;
+  }
+  return best;
+}
 
 const INGREDIENT_SPLIT = /\s+(?:με|γεμιστ\S*)\s+/;
 
@@ -420,7 +443,7 @@ const NON_GROCERY = [
   'ffp2', 'ομπρελ', 'φωτιστ', '=led', 'θερμομετρ', 'πιεσομετρ', 'ζουλιχτ', 'ξυλιν', 'διακοσμ', 'σεντον', 'κουβερτα',
   'παπλωμ', 'μαξιλαροθ', 'μπρελοκ', 'τσαντα', 'κουπα', 'πιατελ', 'μαχαιρ', 'πιρουν', 'κουταλ', 'βουρτσα μαλλ', 'καθρεφτ',
   'ρολοι', 'ηλεκτρικ', 'συσκευη', 'καλωδ', 'φορτιστ', 'ακουστικ', 'βιβλι', 'τετραδ', 'στυλο', 'μαρκαδορ', 'ψαλιδ',
-  'κοσμημ', 'γυαλια', 'φουστ', 'παντελον', 'πιζαμ', 'εσωρουχο γυν', 'σορτσ', '=μαγιο=', '=καπνοσ=', 'τσιγαρ', 'karelia', '=δεντρο', 'μπουφαν', 'παπουτσ', 'σαγιοναρ', 'θυμιαμ', 'λουμιν', 'καρβουν', 'camping', 'γκαζ', 'τραπεζομαντ', 'τραπ/λο', 'σανσεβιερ', 'non-woven',
+  'κοσμημ', 'γυαλια', 'φουστ', 'παντελον', 'πιζαμ', 'εσωρουχο γυν', 'σορτσ', '=μαγιο=', '=καπνοσ=', 'τσιγαρ', 'karelia', '=δεντρο', 'μπουφαν', 'παπουτσ', 'σαγιοναρ', 'θυμιαμ', 'λουμιν', 'καρβουν', 'camping', 'γκαζ', 'τραπεζομαντ', 'τραπ/λο', 'σανσεβιερ', 'non-woven', 'καρεκλ', 'πολυθρον', 'τραπεζακ', 'παγοθηκ',
 ];
 const NON_GROCERY_KEY = 'non-grocery';
 
@@ -431,7 +454,20 @@ const NON_GROCERY_KEY = 'non-grocery';
 const GLOBAL_ORDER = ['baby', 'pets', 'care', 'home', 'drinks', 'canned', 'snacks', 'bakery', 'pasta', 'cooking', 'cheese', 'dairy', 'meat', 'fresh'];
 const ML = /\d\s*(ml|lt|l|λιτ)\b/;
 
-function pickIn<T extends { id: string; terms: string[] }>(key: string, list: T[], text: string, strongOnly = false): T | null {
+function pickIn<T extends { id: string; terms: string[] }>(key: string, list: T[], text: string, strongOnly = false, byWord = false): T | null {
+  // Product words only: flavour words keep the list order («Snack Break
+  // Φουντούκι» is a nut, though «snack» comes first).
+  if (byWord && strongOnly) {
+    let pick: T | null = null;
+    let at = -1;
+    for (const x of list) {
+      if (x.terms.length === 0) continue;
+      const i = firstAt(`${key}/${x.id}`, x.terms, text, strongOnly);
+      if (i >= 0 && (at < 0 || i < at)) { pick = x; at = i; }
+    }
+    if (pick) return pick;
+  }
+  // List order (and, in a byWord group, the brands once no product word hit).
   for (const x of list) if (x.terms.length > 0 && hits(`${key}/${x.id}`, x.terms, text, strongOnly)) return x;
   return null;
 }
@@ -514,7 +550,7 @@ export function browsePlace(name: string | null | undefined, dept: string | null
     // filling («Strudel με γέμιση μήλο» is not fruit).
     const skip = (g: BrowseGroup) => excluded(g, full) || (g.id === 'fresh' && (text !== head || !fresh));
     if (own && !skip(own)) {
-      const sub = pickIn(own.id, own.subs, text, true) ?? pickIn(own.id, own.subs, text);
+      const sub = pickIn(own.id, own.subs, text, true, own.byWord) ?? pickIn(own.id, own.subs, text, false, own.byWord);
       if (sub) return place(own, sub, head, full);
     }
     if (own?.locked && !excluded(own, full)) continue;
@@ -526,7 +562,7 @@ export function browsePlace(name: string | null | undefined, dept: string | null
       for (const id of GLOBAL_ORDER) {
         const g = GROUP_BY_ID.get(id)!;
         if (g === own || skip(g) || (strongOnly && g.weak) || (!strongOnly && keep && g.id !== 'fresh')) continue;
-        const sub = pickIn(g.id, g.subs, text, strongOnly);
+        const sub = pickIn(g.id, g.subs, text, strongOnly, g.byWord);
         if (sub) return place(g, sub, head, full);
       }
     }
