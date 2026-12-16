@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ListPrice, ListProduct } from '@shared/product-list';
-import { commonWords, listTarget, openTarget, pctOf, scopeProducts, shortName, trailingSize, viewList, type ListFilters } from './product-list-view';
+import { commonWords, listTarget, openTarget, pctOf, scopeProducts, shortName, textMatcher, trailingSize, viewList, type ListFilters } from './product-list-view';
 
 const price = (chain: string, value: number, o: Partial<ListPrice> = {}): ListPrice => ({
   chain, price: value, offer: false, was: null, pct: null, offerId: null, until: null, code: `${chain}-1`, ...o,
@@ -117,5 +117,34 @@ describe('trailingSize', () => {
     expect(trailingSize('Jacobs Καφές Cappucino Original 92,8gr')).toBe('92,8gr');
     expect(trailingSize('Lavazza Oro 2x250gr')).toBe('2x250gr');
     expect(trailingSize('Καφές φίλτρου ποικιλία')).toBeNull();
+  });
+});
+
+describe('textMatcher («Αναζήτηση εδώ»)', () => {
+  const shelf = [
+    prod('a', [price('ab', 1)], { name: 'Λουμίδης Παπαγάλος Ελληνικός Καφές 194g', brand: 'LOUMIDIS' }),
+    prod('b', [price('ab', 1)], { name: 'Jacobs Καφές Φίλτρου Εκλεκτός 250γρ', brand: 'JACOBS' }),
+    prod('c', [price('ab', 1)], { name: 'Nescafé Classic Στιγμιαίος 100g' }),
+  ];
+  const ids = (text: string) => shelf.filter(textMatcher(text, BRANDS) ?? (() => true)).map((p) => p.id);
+  it('matches word starts, accents and case aside, any ending', () => {
+    expect(ids('φιλτρου')).toEqual(['b']);
+    expect(ids('ΕΛΛΗΝΙΚΟ')).toEqual(['a']);
+    expect(ids('στιγμιαιου')).toEqual(['c']);
+    expect(ids('nescafe')).toEqual(['c']);
+  });
+  it('needs every word, and finds the brand by its label', () => {
+    expect(ids('καφές φίλτρου')).toEqual(['b']);
+    expect(ids('λουμίδης')).toEqual(['a']);
+    expect(ids('jacobs ελληνικός')).toEqual([]);
+  });
+  it('does not match inside a word, and is off when empty', () => {
+    expect(ids('αφες')).toEqual([]);
+    expect(textMatcher('  ')).toBeNull();
+  });
+  it('filters before the chips are counted', () => {
+    const v = viewList(list, TYPES, BRANDS, { ...NONE, text: 'jacobs' }, 'relevance');
+    expect(v.products.map((p) => p.id)).toEqual(['b', 'c']);
+    expect(v.kinds).toEqual([{ key: 'filter', label: 'Φίλτρου', count: 2 }]);
   });
 });

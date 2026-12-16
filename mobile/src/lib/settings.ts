@@ -30,7 +30,12 @@ export type Settings = {
   // When that card was answered / declined (ms epoch).
   askedAt: number | null;
   declinedAt: number | null;
+  // «Όλα τα προϊόντα» as picture tiles or as rows (owner 2026-12-16: «the
+  // option to make them either rows or grids … default is in grids»).
+  browseView: BrowseView;
 };
+
+export type BrowseView = 'grid' | 'list';
 
 // Chains absorbed by another: a shopper who picked the old one now shops at the
 // new one. Κρητικός → Μασούτης (bought 2026, stores rebranding; retired here
@@ -41,7 +46,7 @@ export function migrateChains(ids: string[]): string[] {
 }
 
 const KEY = 'settings.v1';
-const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: true, onlyMineSet: false, onboarded: false, consent: null, appearance: 'system', firstSeenAt: null, askedAt: null, declinedAt: null };
+const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: true, onlyMineSet: false, onboarded: false, consent: null, appearance: 'system', firstSeenAt: null, askedAt: null, declinedAt: null, browseView: 'grid' };
 
 let state: Settings = DEFAULTS;
 let loaded = false;
@@ -66,6 +71,7 @@ async function load() {
         firstSeenAt: typeof p.firstSeenAt === 'number' ? p.firstSeenAt : null,
         askedAt: typeof p.askedAt === 'number' ? p.askedAt : null,
         declinedAt: typeof p.declinedAt === 'number' ? p.declinedAt : null,
+        browseView: p.browseView === 'list' ? 'list' : 'grid',
       };
     }
   } catch {

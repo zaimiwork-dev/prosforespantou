@@ -8,14 +8,18 @@
 // καταστήματά μου», the order — work on the phone (lib/product-list-view).
 // The chip rows name themselves («Όλα τα είδη», «Όλες οι μάρκες») instead of
 // headings, so two full rows of cards show under them on a phone.
+// A shelf has its own search field over it (owner 2026-12-16: «when I am on
+// this I don't have the option to search for something I want»): it narrows
+// the loaded shelf as you type; ?find= fills it (the browse screen's search).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { api, ApiError, type ListProduct, type ProductListResponse } from '@/lib/api';
 import { useSettings } from '@/lib/settings';
 import { useShoppingList, type ListItem } from '@/lib/shopping-list';
 import { commonWords, viewList, type ListSort } from '@/lib/product-list-view';
 import { Chip } from '@/components/chip';
+import { SearchField } from '@/components/search-field';
 import { ProductCard, ProductCardSkeleton } from '@/components/product-card';
 import { gapFor, pagedCardWidth } from '@/components/home/rail-paged';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
@@ -36,7 +40,7 @@ const columnsFor = (width: number, large: boolean) =>
   large ? (width >= 700 ? 3 : 2) : width >= 900 ? 5 : width >= 600 ? 4 : 3;
 
 export default function ProductsScreen() {
-  const { q = '', cat, sub, leaf, title } = useLocalSearchParams<{ q?: string; cat?: string; sub?: string; leaf?: string; title?: string }>();
+  const { q = '', cat, sub, leaf, title, find } = useLocalSearchParams<{ q?: string; cat?: string; sub?: string; leaf?: string; title?: string; find?: string }>();
   const T = useType();
   const C = T.c;
   const s = useMemo(() => makeStyles(T), [T]);
@@ -58,6 +62,7 @@ export default function ProductsScreen() {
   const [mine, setMine] = useState(onlyMine && myChains.length > 0);
   const [sort, setSort] = useState<ListSort>('relevance');
   const [sortOpen, setSortOpen] = useState(false);
+  const [text, setText] = useState(find ?? '');
 
   useEffect(() => {
     if (!cat && query.length < 2) return;
@@ -82,8 +87,8 @@ export default function ProductsScreen() {
 
   const chains = mine && myChains.length > 0 ? myChains : null;
   const view = useMemo(
-    () => (data ? viewList(data.products, data.types, data.brands, { kind, brand, onOffer, chains }, sort) : null),
-    [data, kind, brand, onOffer, chains, sort],
+    () => (data ? viewList(data.products, data.types, data.brands, { kind, brand, onOffer, chains, text: cat ? text : '' }, sort) : null),
+    [data, kind, brand, onOffer, chains, sort, cat, text],
   );
 
   // Which products are already in the list (any store's line for it).
@@ -104,14 +109,28 @@ export default function ProductsScreen() {
     [cardW, inListBy, showUnit, searched, common],
   );
 
-  const clearFilters = () => { setKind(null); setBrand(null); setOnOffer(false); setMine(false); };
+  const clearFilters = () => { setKind(null); setBrand(null); setOnOffer(false); setMine(false); setText(''); };
+  const typed = cat ? text.trim() : '';
   const n = view?.products.length ?? 0;
   const sortLabel = SORTS.find((x) => x.id === sort)!.label(view?.unit ?? null);
 
-  const header = status === 'done' && data && view && data.products.length > 0 ? (
+  const field = cat ? (
+    <View style={s.field}>
+      <SearchField
+        value={text}
+        onChangeText={setText}
+        label={`Αναζήτηση σε: ${title || 'αυτή την κατηγορία'}`}
+        // Short, so it is never cut; the screen title already names the shelf.
+        placeholder={textSize === 'large' ? 'Ψάξε εδώ' : 'Ψάξε εδώ, π.χ. μάρκα'}
+        returnKeyType="search"
+      />
+    </View>
+  ) : null;
+
+  const chipsHead = status === 'done' && data && view && data.products.length > 0 ? (
     <View style={s.head}>
       <Text style={s.count} accessibilityLiveRegion="polite">
-        {n.toLocaleString('el-GR')} {n === 1 ? 'προϊόν' : 'προϊόντα'}{cat ? '' : ` για «${query}»`}
+        {n.toLocaleString('el-GR')} {n === 1 ? 'προϊόν' : 'προϊόντα'}{cat ? (typed ? ` για «${typed}»` : '') : ` για «${query}»`}
       </Text>
       {view.kinds.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
@@ -145,6 +164,7 @@ export default function ProductsScreen() {
       ) : null}
     </View>
   ) : null;
+  const header = field || chipsHead ? <View>{field}{chipsHead}</View> : null;
 
   const empty = status === 'loading' ? (
     <View style={[s.skeleton, { gap }]}>
@@ -157,6 +177,16 @@ export default function ProductsScreen() {
       </Text>
       <Pressable style={s.button} onPress={() => setAttempt((a) => a + 1)} accessibilityRole="button">
         <Text style={s.buttonText}>Δοκίμασε ξανά</Text>
+      </Pressable>
+    </View>
+  ) : data && data.products.length > 0 && typed ? (
+    <View style={s.state}>
+      <Text style={s.stateText}>Κανένα προϊόν για «{typed}» εδώ.</Text>
+      <Pressable style={s.button} onPress={() => router.push({ pathname: '/products', params: { q: typed } })} accessibilityRole="button">
+        <Text style={s.buttonText}>Ψάξε σε όλα τα προϊόντα</Text>
+      </Pressable>
+      <Pressable style={s.link} onPress={clearFilters} accessibilityRole="button">
+        <Text style={s.linkText}>Καθάρισε τα φίλτρα</Text>
       </Pressable>
     </View>
   ) : data && data.products.length > 0 ? (
@@ -188,6 +218,8 @@ export default function ProductsScreen() {
         ListHeaderComponent={header ?? undefined}
         ListEmptyComponent={empty}
         renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         initialNumToRender={cols * 4}
         windowSize={7}
       />
@@ -200,6 +232,9 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     screen: { flex: 1, backgroundColor: C.bg },
     content: { padding: Space[4], paddingBottom: Space[7] },
     head: { marginBottom: Space[3], gap: Space[2] },
+    field: { marginBottom: Space[3] },
+    link: { minHeight: 48, justifyContent: 'center', paddingHorizontal: Space[4] },
+    linkText: { ...T.text.bodyStrong, color: C.brandText },
     count: { ...T.text.bodyStrong, color: C.ink },
     chips: { flexDirection: 'row', gap: Space[2], paddingRight: Space[4] },
     sortBox: { backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },

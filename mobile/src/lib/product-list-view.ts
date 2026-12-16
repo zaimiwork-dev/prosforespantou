@@ -14,6 +14,8 @@ export type ListFilters = {
   onOffer: boolean;
   /** «Στα καταστήματά μου»: only these stores' prices; null = every store */
   chains: string[] | null;
+  /** «Αναζήτηση εδώ» (owner 2026-12-16): words typed over a shelf; see textMatcher */
+  text?: string;
 };
 
 export type CountedFacet = ListFacet & { count: number };
@@ -65,7 +67,8 @@ const countFacets = (products: ListProduct[], facets: ListFacet[], pick: (p: Lis
  * price per unit — products in the commonest unit first, the rest after.
  */
 export function viewList(all: ListProduct[], types: ListFacet[], brandFacets: ListFacet[], f: ListFilters, sort: ListSort): ListView {
-  const scoped = scopeProducts(all, f);
+  const match = textMatcher(f.text ?? '', brandFacets);
+  const scoped = match ? scopeProducts(all, f).filter(match) : scopeProducts(all, f);
   const kinds = types.length >= 2 ? countFacets(scoped, types, (p) => p.type, f.kind) : [];
   const ofKind = f.kind ? scoped.filter((p) => p.type === f.kind) : scoped;
   const brandsAll = countFacets(ofKind, brandFacets, (p) => p.brand, f.brand).sort((a, b) => b.count - a.count);
@@ -95,6 +98,23 @@ export function viewList(all: ListProduct[], types: ListFacet[], brandFacets: Li
       || byOrder(a, b));
   }
   return { products, kinds, brands, unit };
+}
+
+/**
+ * «Αναζήτηση εδώ» over a loaded shelf, instant (no network): every typed word
+ * must begin a word of the name or the brand, accents and case aside, any
+ * ending («γάλακτος» finds «Γάλα», «καφέ» finds «Καφές»).
+ * Null when nothing is typed.
+ */
+export function textMatcher(text: string, brandFacets: ListFacet[] = []): ((p: ListProduct) => boolean) | null {
+  const stems = text.split(/\s+/).map(foldWord).filter(Boolean)
+    .map((w) => (w.length >= 5 ? w.slice(0, Math.max(3, w.length - 2)) : w));
+  if (stems.length === 0) return null;
+  const brandLabel = new Map(brandFacets.map((b) => [b.key, b.label]));
+  return (p) => {
+    const words = `${p.name} ${p.brand ? brandLabel.get(p.brand) ?? p.brand : ''}`.split(/[\s\-/&,.()]+/).map(foldWord).filter(Boolean);
+    return stems.every((st) => words.some((w) => w.startsWith(st)));
+  };
 }
 
 /** The «+» puts the price the card shows in the list: an offer by its id, else the store item. */

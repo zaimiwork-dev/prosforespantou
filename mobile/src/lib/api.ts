@@ -127,7 +127,8 @@ export type ProductsResponse = { query: string; products: ProductRow[]; total: n
 
 // GET /api/v1/browse — the «Όλα τα προϊόντα» tree (added 2026-12-11): groups →
 // subgroups → (some) a third level, with products and today's offers in each.
-export type BrowseNode = { id: string; label: string; products: number; offers: number; subs?: BrowseNode[] };
+// image: the photo of the branch's best-known product (server 2026-12-16; absent from older servers).
+export type BrowseNode = { id: string; label: string; products: number; offers: number; image?: string | null; subs?: BrowseNode[] };
 export type BrowseResponse = { groups: BrowseNode[] };
 export type BrowseBranch = { cat: string; sub?: string; leaf?: string };
 

@@ -30,13 +30,23 @@ export function GroupIcon({ id, size = 26, color }: { id: string; size?: number;
   return <CategoryIcon id={GROUP_ICON[id] ?? 'Άλλο'} size={size} color={color} />;
 }
 
-function GridIcon({ size = 24, color }: { size?: number; color: string }) {
+export function GridIcon({ size = 24, color }: { size?: number; color: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.9} strokeLinejoin="round">
       <Rect x={3.5} y={3.5} width={7} height={7} rx={1.5} />
       <Rect x={13.5} y={3.5} width={7} height={7} rx={1.5} />
       <Rect x={3.5} y={13.5} width={7} height={7} rx={1.5} />
       <Rect x={13.5} y={13.5} width={7} height={7} rx={1.5} />
+    </Svg>
+  );
+}
+
+export function ListIcon({ size = 24, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+      <Rect x={3.5} y={4.5} width={4} height={4} rx={1} />
+      <Rect x={3.5} y={15.5} width={4} height={4} rx={1} />
+      <Path d="M11 6.5h9.5M11 17.5h9.5" />
     </Svg>
   );
 }
