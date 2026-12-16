@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { CategoryIcon } from '@/components/home/icons';
+import { useChains } from '@/lib/chains';
 import { Space, useType } from '@/constants/theme';
 
 // Browse group id (server lib/browse-tree.ts) → the aisle drawing that fits.
@@ -59,21 +60,31 @@ export function Chevron({ color, size = 20 }: { color: string; size?: number }) 
   );
 }
 
-export function BrowseEntry() {
+// The names of store ids, for «σε: Lidl» lines.
+export function useStoreNames(ids: string[] | null | undefined): string {
+  const chains = useChains();
+  return (ids ?? []).map((id) => chains.find((c) => c.id === id)?.name ?? id).join(', ');
+}
+
+// stores: opened from one store's offers (Αρχική → Lidl), the catalogue stays
+// that store's (owner 2026-12-16: it went back to every store's products).
+export function BrowseEntry({ stores }: { stores?: string[] } = {}) {
   const T = useType();
   const C = T.c;
+  const names = useStoreNames(stores);
+  const sub = names ? `Κάθε προϊόν σε: ${names}` : 'Κάθε προϊόν, ανά κατηγορία';
   return (
     <Pressable
-      onPress={() => router.push('/browse')}
+      onPress={() => router.push(stores && stores.length > 0 ? { pathname: '/browse', params: { stores: stores.join(',') } } : '/browse')}
       accessibilityRole="button"
-      accessibilityLabel="Όλα τα προϊόντα: κάθε προϊόν, ανά κατηγορία, σε προσφορά ή όχι"
+      accessibilityLabel={`Όλα τα προϊόντα: ${sub}, σε προσφορά ή όχι`}
       style={({ pressed }) => [styles.row, { backgroundColor: C.surface, borderColor: C.line2 }, pressed && { opacity: 0.85 }]}>
       <View style={[styles.icon, { backgroundColor: C.bgSoft }]}>
         <GridIcon color={C.brandText} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={[T.text.bodyStrong, { color: C.ink }]}>Όλα τα προϊόντα</Text>
-        <Text style={[T.text.secondary, { color: C.ink2 }]}>Κάθε προϊόν, ανά κατηγορία</Text>
+        <Text style={[T.text.secondary, { color: C.ink2 }]}>{sub}</Text>
       </View>
       <Chevron color={C.ink2} />
     </Pressable>

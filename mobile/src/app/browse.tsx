@@ -18,7 +18,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { api, type BrowseNode, type BrowseResponse } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { updateSettings, useSettings, type BrowseView } from '@/lib/settings';
-import { Chevron, GridIcon, GroupIcon, ListIcon } from '@/components/browse-entry';
+import { Chevron, GridIcon, GroupIcon, ListIcon, useStoreNames } from '@/components/browse-entry';
 import { SearchField } from '@/components/search-field';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
@@ -40,7 +40,15 @@ const columnsFor = (width: number, large: boolean) =>
   large ? (width >= 700 ? 3 : 2) : width >= 900 ? 4 : width >= 600 ? 3 : 2;
 
 export default function BrowseScreen() {
-  const { cat, sub } = useLocalSearchParams<{ cat?: string; sub?: string }>();
+  const { cat, sub, stores } = useLocalSearchParams<{ cat?: string; sub?: string; stores?: string }>();
+  // One store's catalogue (from its offers, owner 2026-12-16), kept on every
+  // level below and on the lists; «Όλα τα καταστήματα» drops it.
+  const only = useMemo(() => {
+    const ids = (stores ?? '').split(',').filter((x) => /^[a-z]{2,20}$/.test(x));
+    return ids.length > 0 ? ids : null;
+  }, [stores]);
+  const carry = only ? { stores: only.join(',') } : {};
+  const onlyNames = useStoreNames(only);
   const T = useType();
   const C = T.c;
   const settings = useSettings();
@@ -53,7 +61,7 @@ export default function BrowseScreen() {
   const view = settings.browseView;
   const [text, setText] = useState('');
 
-  const mine = settings.onlyMine && settings.myChains.length > 0 ? settings.myChains : undefined;
+  const mine = only ?? (settings.onlyMine && settings.myChains.length > 0 ? settings.myChains : undefined);
   const mineKey = mine?.join(',') ?? '';
   const { data, error, refresh } = useApi<BrowseResponse>(`browse:${mineKey}`, (signal) =>
     api.browse(mineKey ? mineKey.split(',') : undefined, signal));
@@ -64,10 +72,10 @@ export default function BrowseScreen() {
   const branch = group && sub ? group.subs?.find((x) => x.id === sub) : undefined;
 
   const openList = (title: string, b: { cat: string; sub?: string; leaf?: string }) =>
-    router.push({ pathname: '/products', params: { ...b, title } });
+    router.push({ pathname: '/products', params: { ...carry, ...b, title } });
   const search = () => {
     const t = text.trim();
-    if (t.length >= 2) router.push({ pathname: '/products', params: { q: t } });
+    if (t.length >= 2) router.push({ pathname: '/products', params: { ...carry, q: t } });
   };
 
   const tile = (x: BrowseNode, icon: string, open: () => void): Tile =>
@@ -78,7 +86,7 @@ export default function BrowseScreen() {
   let sections: { title: string | null; tiles: Tile[] }[] = [];
   let total = 0;
   if (!cat) {
-    const t = (g: BrowseNode) => tile(g, g.id, () => router.push({ pathname: '/browse', params: { cat: g.id } }));
+    const t = (g: BrowseNode) => tile(g, g.id, () => router.push({ pathname: '/browse', params: { ...carry, cat: g.id } }));
     sections = [
       { title: 'Τρόφιμα & ποτά', tiles: groups.filter((g) => !HOUSE.has(g.id)).map(t) },
       { title: 'Σπίτι, φροντίδα, μωρό & κατοικίδια', tiles: groups.filter((g) => HOUSE.has(g.id)).map(t) },
@@ -90,7 +98,7 @@ export default function BrowseScreen() {
     sections = [{
       title: null,
       tiles: (group.subs ?? []).map((x) => tile(x, group.id, () => (x.subs && x.subs.length > 0
-        ? router.push({ pathname: '/browse', params: { cat: group.id, sub: x.id } })
+        ? router.push({ pathname: '/browse', params: { ...carry, cat: group.id, sub: x.id } })
         : openList(x.label, { cat: group.id, sub: x.id })))),
     }];
     total = group.products;
@@ -211,10 +219,19 @@ export default function BrowseScreen() {
         />
         <View style={s.bar2}>
           <Text style={s.total} accessibilityLiveRegion="polite">
-            {status === 'done' ? `${count(total)}${mine ? ' στα καταστήματά σου' : ''}` : ' '}
+            {status === 'done' ? `${count(total)}${only ? ` σε: ${onlyNames}` : mine ? ' στα καταστήματά σου' : ''}` : ' '}
           </Text>
           {toggle}
         </View>
+        {only ? (
+          <Pressable
+            onPress={() => router.replace({ pathname: '/browse', params: { ...(cat ? { cat } : {}), ...(sub ? { sub } : {}) } })}
+            accessibilityRole="button"
+            hitSlop={8}
+            style={s.allStores}>
+            <Text style={s.allStoresText}>Δες όλα τα καταστήματα</Text>
+          </Pressable>
+        ) : null}
 
         {status === 'done' && all ? (
           <Pressable
@@ -263,6 +280,8 @@ export default function BrowseScreen() {
 
 const makeStyles = (T: TypeScale, large: boolean, C: Palette = T.c) =>
   StyleSheet.create({
+    allStores: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+    allStoresText: { ...T.text.body, color: C.brandText, fontFamily: Fonts.sans700, textDecorationLine: 'underline' },
     screen: { flex: 1, backgroundColor: C.bg },
     content: { padding: Space[4], paddingBottom: Space[7] },
     pressed: { opacity: 0.85 },

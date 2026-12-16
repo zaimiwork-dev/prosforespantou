@@ -3,6 +3,7 @@
 // a bottom sheet; pages of 24 load as the list nears its end. Several chains
 // are ONE request (chain=ab,lidl), so ranking and paging stay correct.
 import { BrowseEntry } from '@/components/browse-entry';
+import { SearchField } from '@/components/search-field';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -62,6 +63,8 @@ function initialFilters(chain?: string, category?: string, sort?: DealSort): Fil
 const linkPlace = (cat?: string, sub?: string, leaf?: string, category?: string): BrowseBranch | null =>
   placeFromParams(cat, sub, leaf) ?? (cat ? null : placeForDept(category));
 
+const NO_STORES: string[] = [];
+
 // A stable empty list, so a missing /meta does not hand the filter sheet a new array every render.
 const NO_CATEGORIES: { id: string; label: string; full: string; offers: number }[] = [];
 
@@ -92,6 +95,20 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const [place, setPlace] = useState<BrowseBranch | null>(linked);
   const placeK = placeKey(place);
   const [tree, setTree] = useState<OfferTreeNode[] | null>(null);
+  // Search inside the picked store(s) (owner 2026-12-16: «I tap Lidl on Αρχική
+  // … and I can't search; I must be able to search there too»). Live from two
+  // letters, through GET /api/v1/search?chain=…; it replaces the list while on.
+  const stores = filters.mine ? NO_STORES : filters.chains;
+  const storesKey = stores.join(',');
+  const [text, setText] = useState('');
+  const [seenStores, setSeenStores] = useState(storesKey);
+  if (seenStores !== storesKey) {
+    setSeenStores(storesKey);
+    setText('');
+  }
+  const typed = text.trim();
+  const findKey = stores.length > 0 && typed.length >= 2 ? `${storesKey}|${typed}` : '';
+  const [found, setFound] = useState<{ key: string; deals: DealCard[]; failed?: true } | null>(null);
   const [sheet, setSheet] = useState<null | 'filters' | 'sort'>(null);
   const mineKey = myChains.join(',');
   const chainKey = useMemo(() => effectiveChains(filters, mineKey ? mineKey.split(',') : []).join(','), [filters, mineKey]);
@@ -164,6 +181,29 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
       });
     return () => ctrl.abort();
   }, [chainKey, reloadKey]);
+
+  useEffect(() => {
+    if (!findKey) return;
+    const [where, q] = [findKey.slice(0, findKey.indexOf('|')), findKey.slice(findKey.indexOf('|') + 1)];
+    const ctrl = new AbortController();
+    const t = setTimeout(() => {
+      api
+        .search(q, where, ctrl.signal)
+        .then((res) => {
+          setFound({ key: findKey, deals: res.deals });
+          track('search', { page: 'deals', query: q, resultCount: res.deals.length, supermarket: where.includes(',') ? undefined : where });
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setFound({ key: findKey, deals: [], failed: true });
+        });
+    }, 350);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [findKey]);
+  const finding = findKey !== '';
+  const results = finding && found?.key === findKey ? found : null;
 
   // First page for the current filters. State changes only when the request
   // settles; the handlers put the screen into «loading» beforehand.
@@ -297,7 +337,15 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
           </Pressable>
         ) : null}
         {asPage ? null : <Text style={styles.h2}>{place && placeName ? placeName : 'Προσφορές'}</Text>}
-        {total !== null ? <Text style={styles.sub}>{total.toLocaleString('el-GR')} προσφορές</Text> : null}
+        {finding ? (
+          results ? (
+            <Text style={styles.sub} accessibilityLiveRegion="polite">
+              {results.deals.length.toLocaleString('el-GR')} {results.deals.length === 1 ? 'αποτέλεσμα' : 'αποτελέσματα'} για «{typed}»
+            </Text>
+          ) : null
+        ) : total !== null ? (
+          <Text style={styles.sub}>{total.toLocaleString('el-GR')} προσφορές</Text>
+        ) : null}
         {applied ? (
           <View style={styles.appliedRow}>
             <Text style={styles.applied}>{applied}</Text>
@@ -309,15 +357,31 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
           </View>
         ) : null}
       </View>
-      {/* Right under the title: a category's sub-categories belong to it. */}
-      <OfferCategories tree={tree} place={place} onPick={pickPlace} />
-      {/* The whole catalogue by category, on offer or not (owner 2026-12-11). */}
-      {place ? null : (
-        <View style={{ marginBottom: Space[3] }}>
-          <BrowseEntry />
+      {stores.length > 0 ? (
+        <View style={styles.find}>
+          <SearchField
+            value={text}
+            onChangeText={setText}
+            label={`Αναζήτηση σε: ${applied}`}
+            placeholder={T.body > 16 ? 'Ψάξε εδώ' : 'Ψάξε εδώ, π.χ. γάλα'}
+            returnKeyType="search"
+          />
         </View>
+      ) : null}
+      {finding ? null : (
+        <>
+          {/* Right under the title: a category's sub-categories belong to it. */}
+          <OfferCategories tree={tree} place={place} onPick={pickPlace} />
+          {/* The whole catalogue by category, on offer or not (owner 2026-12-11);
+              from a store's offers, that store's catalogue (owner 2026-12-16). */}
+          {place ? null : (
+            <View style={{ marginBottom: Space[3] }}>
+              <BrowseEntry stores={stores} />
+            </View>
+          )}
+        </>
       )}
-      <View style={styles.pillRow}>
+      <View style={[styles.pillRow, finding && { display: 'none' }]}>
         <Pressable
           onPress={() => setSheet('filters')}
           accessibilityRole="button"
@@ -352,7 +416,18 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   );
 
   let empty: React.ReactNode = null;
-  if (status === 'loading') {
+  if (finding) {
+    empty = !results ? (
+      <View style={styles.state}>
+        <ActivityIndicator size="large" color={C.brandText} />
+      </View>
+    ) : (
+      <View style={styles.state}>
+        <Text style={styles.stateTitle}>{results.failed ? 'Η αναζήτηση δεν έγινε' : `Δεν βρέθηκε «${typed}» σε: ${applied}`}</Text>
+        <Text style={styles.stateText}>{results.failed ? 'Έλεγξε τη σύνδεσή σου στο ίντερνετ.' : 'Δοκίμασε άλλη λέξη.'}</Text>
+      </View>
+    );
+  } else if (status === 'loading') {
     empty = (
       <View style={styles.state}>
         <ActivityIndicator size="large" color={C.brandText} />
@@ -383,7 +458,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     <SafeAreaView style={styles.screen} edges={asPage ? [] : ['top']}>
       <FlatList
         ref={listRef}
-        data={status === 'ready' ? arranged : []}
+        data={finding ? (results?.deals ?? []) : status === 'ready' ? arranged : []}
         keyExtractor={(d) => d.id}
         numColumns={2}
         renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
@@ -393,7 +468,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         ListFooterComponent={
           <View style={styles.footer}>{loadingMore ? <ActivityIndicator color={C.brandText} /> : null}</View>
         }
-        onEndReached={loadMore}
+        onEndReached={finding ? undefined : loadMore}
         onEndReachedThreshold={0.6}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.brandText} colors={[C.brandText]} />}
         contentContainerStyle={styles.content}
@@ -418,6 +493,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     content: { paddingBottom: Space[7] },
     titleBlock: { paddingHorizontal: Space[4], paddingTop: Space[4], paddingBottom: Space[3] },
     h2: { ...T.text.h2, color: C.ink },
+    find: { paddingHorizontal: Space[4], marginBottom: Space[3] },
     back: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, alignSelf: 'flex-start' },
     backText: { ...T.text.body, color: C.brandText, fontFamily: Fonts.sans700 },
     sub: { ...T.text.body, color: C.ink3Text, marginTop: 2 },

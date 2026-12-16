@@ -20,6 +20,7 @@ import { useShoppingList, type ListItem } from '@/lib/shopping-list';
 import { commonWords, viewList, type ListSort } from '@/lib/product-list-view';
 import { Chip } from '@/components/chip';
 import { SearchField } from '@/components/search-field';
+import { useStoreNames } from '@/components/browse-entry';
 import { ProductCard, ProductCardSkeleton } from '@/components/product-card';
 import { gapFor, pagedCardWidth } from '@/components/home/rail-paged';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
@@ -40,7 +41,15 @@ const columnsFor = (width: number, large: boolean) =>
   large ? (width >= 700 ? 3 : 2) : width >= 900 ? 5 : width >= 600 ? 4 : 3;
 
 export default function ProductsScreen() {
-  const { q = '', cat, sub, leaf, title, find } = useLocalSearchParams<{ q?: string; cat?: string; sub?: string; leaf?: string; title?: string; find?: string }>();
+  const { q = '', cat, sub, leaf, title, find, stores } = useLocalSearchParams<{ q?: string; cat?: string; sub?: string; leaf?: string; title?: string; find?: string; stores?: string }>();
+  // One store's catalogue (Αρχική → Lidl → «Όλα τα προϊόντα», owner
+  // 2026-12-16): only its products and prices, until «Μόνο σε: Lidl» is undone.
+  const only = useMemo(() => {
+    const ids = (stores ?? '').split(',').filter((x) => /^[a-z]{2,20}$/.test(x));
+    return ids.length > 0 ? ids : null;
+  }, [stores]);
+  const onlyNames = useStoreNames(only);
+  const [onlyOn, setOnlyOn] = useState(true);
   const T = useType();
   const C = T.c;
   const s = useMemo(() => makeStyles(T), [T]);
@@ -85,7 +94,7 @@ export default function ProductsScreen() {
     return () => { clearTimeout(start); c.abort(); };
   }, [query, cat, sub, leaf, attempt]);
 
-  const chains = mine && myChains.length > 0 ? myChains : null;
+  const chains = only && onlyOn ? only : mine && myChains.length > 0 ? myChains : null;
   const view = useMemo(
     () => (data ? viewList(data.products, data.types, data.brands, { kind, brand, onOffer, chains, text: cat ? text : '' }, sort) : null),
     [data, kind, brand, onOffer, chains, sort, cat, text],
@@ -150,7 +159,11 @@ export default function ProductsScreen() {
       ) : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
         <Chip label="Σε προσφορά" selected={onOffer} onPress={() => setOnOffer((v) => !v)} />
-        {myChains.length > 0 ? <Chip label="Στα καταστήματά μου" selected={mine} onPress={() => setMine((v) => !v)} /> : null}
+        {only ? (
+          <Chip label={`Μόνο σε: ${onlyNames}`} selected={onlyOn} onPress={() => setOnlyOn((v) => !v)} />
+        ) : myChains.length > 0 ? (
+          <Chip label="Στα καταστήματά μου" selected={mine} onPress={() => setMine((v) => !v)} />
+        ) : null}
         <Chip label={`Σειρά: ${sortLabel}`} selected={sortOpen} onPress={() => setSortOpen((v) => !v)} />
       </ScrollView>
       {sortOpen ? (
