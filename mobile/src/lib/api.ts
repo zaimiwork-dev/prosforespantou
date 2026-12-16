@@ -111,6 +111,9 @@ export type DealsQuery = {
   chain?: string | string[];
   categories?: string[];
   sort?: DealSort;
+  // One branch of the «Όλα τα προϊόντα» tree (server 2026-12-16; an older
+  // server ignores it). With it, `categories` is ignored.
+  place?: BrowseBranch;
 };
 
 export type DealsResponse = { deals: DealCard[]; total: number; nextOffset: number | null };
@@ -131,6 +134,10 @@ export type ProductsResponse = { query: string; products: ProductRow[]; total: n
 export type BrowseNode = { id: string; label: string; products: number; offers: number; image?: string | null; subs?: BrowseNode[] };
 export type BrowseResponse = { groups: BrowseNode[] };
 export type BrowseBranch = { cat: string; sub?: string; leaf?: string };
+// GET /api/v1/deals/tree — the same tree for Προσφορές (server 2026-12-16):
+// offers per branch, the number GET /api/v1/deals?cat=… then lists.
+export type OfferTreeNode = { id: string; label: string; offers: number; image: string | null; subs?: OfferTreeNode[] };
+export type OfferTreeResponse = { groups: OfferTreeNode[] };
 
 // GET /api/v1/items/:chain/:code — one store item, on offer or not: every
 // price we can prove today (cheapest first; 'offer' rows carry the offer id)
@@ -242,11 +249,16 @@ export const api = {
         limit: q.limit,
         offset: q.offset,
         chain: Array.isArray(q.chain) ? q.chain.join(',') || undefined : q.chain,
-        category: q.categories?.length ? q.categories.join(',') : undefined,
+        category: q.place ? undefined : q.categories?.length ? q.categories.join(',') : undefined,
         sort: q.sort,
+        cat: q.place?.cat,
+        sub: q.place?.sub,
+        leaf: q.place?.leaf,
       })}`,
       signal,
     ),
+  dealsTree: (chains?: string[], signal?: AbortSignal) =>
+    get<OfferTreeResponse>(`/deals/tree${query({ chain: chains && chains.length > 0 ? chains.join(',') : undefined })}`, signal),
   // chain: one id or several, comma-separated («Μόνο τα καταστήματά μου»).
   // prefer: the shopper's stores, ranked a little higher (not a filter).
   search: (text: string, chain?: string, signal?: AbortSignal, prefer?: string[], type?: string) =>

@@ -83,7 +83,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
     ],
   },
   {
-    id: 'dairy', label: 'Γάλα, Γιαούρτι & Αυγά', exclude: ['πρ. γαλα', 'πρ.γαλα', 'προελευση γαλ', 'πεκοριν', '=τυρ', 'κασερ', 'γραβιερ', 'κεφαλοτ', '=φετα', 'μυζηθρ'], subs: [
+    id: 'dairy', label: 'Γάλα, Γιαούρτι & Αυγά', exclude: ['νηπιακ', 'ηλικια', 'sanilac', 'γαλα παιδικ', 'πρ. γαλα', 'πρ.γαλα', 'προελευση γαλ', 'πεκοριν', '=τυρ', 'κασερ', 'γραβιερ', 'κεφαλοτ', '=φετα', 'μυζηθρ'], subs: [
       { id: 'eggs', label: 'Αυγά', terms: ['=αυγα', '=αυγο', 'eggs'] },
       { id: 'cream', label: 'Κρέμα γάλακτος', terms: ['κρεμα γαλακτ', 'κρεμα μαγειρ', 'cooking cream', 'μαγειρικησ', 'σαντιγ', 'κρεμα για μαγειρ', 'κρεμα γαλ'] },
       { id: 'yogurt', label: 'Γιαούρτι', terms: ['γιαουρτ', 'yogurt', 'yoghurt', 'skyr', 'κεφιρ', 'kefir', 'activia', 'danone', 'total 2', 'fage', 'φαγε', 'fruyo', 'κρι κρι'] },
@@ -312,7 +312,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
       { id: 'wipes', label: 'Μωρομάντηλα', terms: ['μωρομαντ', 'wipes', 'υγρα μαντηλ', 'μαντηλακ'] },
       { id: 'nappies', label: 'Πάνες', terms: ['=πανα', '=πανες', 'pampers', 'babylino', 'huggies', 'pants', 'βρακακ', 'nappies', 'diaper'] },
       { id: 'food', label: 'Βρεφικές τροφές', terms: [
-        'βρεφικ', 'νηπιακ', 'γαλα 1', 'γαλα 2', 'γαλα 3', 'φρουτοκρεμ', 'φρουτοπουρ', 'παιδικη τροφ', 'babyfood', 'baby food', '=nan', 'almiron',
+        'βρεφικ', 'νηπιακ', 'sanilac', 'γαλα παιδικ', 'γαλα 1', 'γαλα 2', 'γαλα 3', 'φρουτοκρεμ', 'φρουτοπουρ', 'παιδικη τροφ', 'babyfood', 'baby food', '=nan', 'almiron',
         'frezylac', 'humana', 'bledina', 'hipp', 'gerber', 'φαριν λακτε', 'nutricia', 'aptamil', 'novalac', 'similac', 'optipro', 'κρεμα για μωρ', 'για βρεφ'] },
       { id: 'care', label: 'Βρεφική φροντίδα', terms: [
         'βρεφ', 'baby', 'μωρου', 'chicco', 'πιπιλ', 'μπιμπερο', 'κρεμα αλλαγ', 'συγκαμα', 'sudocrem', 'mustela', 'bebe'] },

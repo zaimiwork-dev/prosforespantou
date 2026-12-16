@@ -274,4 +274,13 @@ describe('milk and cheese kinds', () => {
     expect(browseType({ cat: 'dairy', sub: 'yogurt', leaf: null })).toEqual({ key: 'dairy/yogurt', label: 'Γιαούρτι' });
     expect(browseType({ cat: 'x', sub: 'y', leaf: null })).toBeNull();
   });
+
+  it('keeps baby formula out of «Γάλα» (seen on Προσφορές 12-16)', () => {
+    expect(browsePlace('ΓΙΩΤΗΣ Sanilac 2 Γάλα 2ης Βρεφικής Ηλικίας σε Σκόνη 400g', 'Γαλακτοκομικά & Είδη Ψυγείου')).toMatchObject({ cat: 'baby', sub: 'food' });
+    expect(browsePlace('ΝΟΥΝΟΥ Γάλα Υψηλής Παστερίωσης 1lt', 'Γαλακτοκομικά & Είδη Ψυγείου')).toMatchObject({ cat: 'dairy', sub: 'milk' });
+    expect(browsePlace('NAN Γάλα Νηπιακό Σκόνη Optipro Νο4 2+ Ετών 800gr', 'Βρεφικά Είδη')).toMatchObject({ cat: 'baby', sub: 'food' });
+    expect(browsePlace('Sanilac 2 Γάλα Παιδικό 400 g', 'Γαλακτοκομικά & Είδη Ψυγείου')).toMatchObject({ cat: 'baby', sub: 'food' });
+    // Baby yoghurt stays with the yoghurts, in the fridge aisle.
+    expect(browsePlace('ΚΡΙ ΚΡΙ Βρεφικό Γιαούρτι 2 X 140 gr', 'Γαλακτοκομικά & Είδη Ψυγείου')).toMatchObject({ cat: 'dairy', sub: 'yogurt' });
+  });
 });

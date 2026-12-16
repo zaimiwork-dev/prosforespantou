@@ -143,6 +143,11 @@ export function DealCardView({
   const badgeSize = badge ? fitFontSize(badge, stripWidth - 12, T.text.badge.fontSize, 'black') : T.text.badge.fontSize;
   const badgeFit = badgeSize === T.text.badge.fontSize ? null
     : { fontSize: badgeSize, lineHeight: Math.round((T.text.badge.lineHeight * badgeSize) / T.text.badge.fontSize) };
+  // The store's name the same way: «Σκλαβενίτης» broke into «Σκλαβενίτ / ς»
+  // in two columns with large text (12-16). Room = card − padding − logo − gap.
+  const chainSize = width ? fitFontSize(chainName, width - 2 * Space[3] - 30 - 8, T.text.bodyStrong.fontSize, 'bold') : T.text.bodyStrong.fontSize;
+  const chainFit = chainSize === T.text.bodyStrong.fontSize ? null
+    : { fontSize: chainSize, lineHeight: Math.round((T.text.bodyStrong.lineHeight * chainSize) / T.text.bodyStrong.fontSize) };
   const tag = tagFor(deal);
   const diet = dietLabels(deal.name);
 
@@ -186,7 +191,7 @@ export function DealCardView({
               <View style={[styles.chainDot, { backgroundColor: chain?.color ?? C.ink3 }]} />
             )}
             {/* Two lines: large text cut it to «ΑΒ Βασιλόπο…» (round 4). */}
-            <Text style={[styles.chainText, { color: readableOn(chain?.color, C.surface, C.ink2) }]} numberOfLines={2}>
+            <Text style={[styles.chainText, chainFit, { color: readableOn(chain?.color, C.surface, C.ink2) }]} numberOfLines={2}>
               {chainName}
             </Text>
           </View>

@@ -17,8 +17,10 @@ import {
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { api, type DealCard, type DealSort } from '@/lib/api';
+import { api, type BrowseBranch, type DealCard, type DealSort, type OfferTreeNode } from '@/lib/api';
 import { useMeta } from '@/lib/chains';
+import { nodesFor, placeForDept, placeFromParams, placeKey } from '@/lib/offer-tree';
+import { OfferCategories } from '@/components/filters/offer-categories';
 import { arrangeDeals } from '@/lib/lists';
 import { DealCardView } from '@/components/deal-card';
 import { track } from '@/lib/analytics';
@@ -55,6 +57,11 @@ function initialFilters(chain?: string, category?: string, sort?: DealSort): Fil
   return { ...NO_FILTERS, mine: st.onlyMine && st.myChains.length > 0, sort: lastSort ?? NO_FILTERS.sort };
 }
 
+// The tree branch a link names: ?cat=&sub=&leaf=, or an old aisle (?category=)
+// that has one tree group (lib/offer-tree). Null = all categories.
+const linkPlace = (cat?: string, sub?: string, leaf?: string, category?: string): BrowseBranch | null =>
+  placeFromParams(cat, sub, leaf) ?? (cat ? null : placeForDept(category));
+
 // A stable empty list, so a missing /meta does not hand the filter sheet a new array every render.
 const NO_CATEGORIES: { id: string; label: string; full: string; offers: number }[] = [];
 
@@ -69,13 +76,22 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const { myChains, onlyMine } = useSettings();
   const categories = useMeta().meta?.categories ?? NO_CATEGORIES;
   const listRef = useRef<FlatList<DealCard>>(null);
-  const params = useLocalSearchParams<{ chain?: string; category?: string; sort?: string }>();
+  const params = useLocalSearchParams<{ chain?: string; category?: string; sort?: string; cat?: string; sub?: string; leaf?: string }>();
   const pChain = one(params.chain);
-  const pCategory = one(params.category);
+  const pCat = one(params.cat);
+  const pSub = one(params.sub);
+  const pLeaf = one(params.leaf);
+  const linked = linkPlace(pCat, pSub, pLeaf, one(params.category));
+  // An old aisle with no one tree group keeps the old filter («Πρωινό & Ροφήματα»).
+  const pCategory = linked ? undefined : one(params.category);
   // «Όλες» on the home screen's «Τελειώνουν σύντομα» rail sends ?sort=expiring.
   const pSort = asSort(one(params.sort));
 
   const [filters, setFilters] = useState<Filters>(() => initialFilters(pChain, pCategory, pSort));
+  // The category (owner 2026-12-16: sub-categories on Προσφορές too).
+  const [place, setPlace] = useState<BrowseBranch | null>(linked);
+  const placeK = placeKey(place);
+  const [tree, setTree] = useState<OfferTreeNode[] | null>(null);
   const [sheet, setSheet] = useState<null | 'filters' | 'sort'>(null);
   const mineKey = myChains.join(',');
   const chainKey = useMemo(() => effectiveChains(filters, mineKey ? mineKey.split(',') : []).join(','), [filters, mineKey]);
@@ -117,11 +133,12 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     setFilters((f) => ({ ...f, chains: [], mine: onlyMine && myChains.length > 0 }));
   }
 
-  const paramKey = `${pChain ?? ''}|${pCategory ?? ''}|${pSort ?? ''}`;
+  const paramKey = `${pChain ?? ''}|${pCategory ?? ''}|${pSort ?? ''}|${placeKey(linked)}`;
   const [seenParams, setSeenParams] = useState(paramKey);
   if (seenParams !== paramKey) {
     setSeenParams(paramKey);
-    if (pChain || pCategory || pSort) {
+    if (pChain || pCategory || pSort || linked) {
+      setPlace(linked);
       // An aisle or sort link keeps the stores already picked here: they were
       // lost on an aisle from Αναζήτηση (Κατερίνα, round 7). A store link wins.
       setFilters((f) => {
@@ -135,6 +152,19 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     }
   }
 
+  // Categories with today's offers for the stores shown. An older server has
+  // no tree: the row just does not appear.
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api
+      .dealsTree(chainKey ? chainKey.split(',') : undefined, ctrl.signal)
+      .then((res) => setTree(res.groups))
+      .catch(() => {
+        if (!ctrl.signal.aborted) setTree(null);
+      });
+    return () => ctrl.abort();
+  }, [chainKey, reloadKey]);
+
   // First page for the current filters. State changes only when the request
   // settles; the handlers put the screen into «loading» beforehand.
   useEffect(() => {
@@ -143,7 +173,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     moreBusy.current = false;
     api
       .deals(
-        { limit: PAGE, offset: 0, chain: chainKey ? chainKey.split(',') : undefined, categories: catKey ? catKey.split(',') : undefined, sort },
+        { limit: PAGE, offset: 0, chain: chainKey ? chainKey.split(',') : undefined, categories: catKey ? catKey.split(',') : undefined, sort, place: place ?? undefined },
         ctrl.signal,
       )
       .then((res) => {
@@ -163,7 +193,9 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         setRefreshing(false);
       });
     return () => ctrl.abort();
-  }, [chainKey, catKey, sort, reloadKey]);
+    // place is read through placeK (a new object for the same branch must not reload).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chainKey, catKey, sort, placeK, reloadKey]);
 
   // Apply from the sheet: analytics per changed dimension, with the chosen values.
   const applyFilters = (f: Filters) => {
@@ -179,8 +211,15 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     setFilters(f);
     if (changed) startReload();
   };
+  const pickPlace = (p: BrowseBranch | null) => {
+    if (placeKey(p) === placeK) return;
+    track('filter', { page: 'deals', category: p ? `tree:${placeKey(p)}` : 'all' });
+    setPlace(p);
+    startReload();
+  };
   const clearFilters = () => {
     setFilters({ ...NO_FILTERS });
+    setPlace(null);
     setReloadKey((k) => k + 1);
     startReload();
   };
@@ -205,7 +244,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     setLoadingMore(true);
     api
       .deals(
-        { limit: PAGE, offset: nextOffset, chain: chainKey ? chainKey.split(',') : undefined, categories: catKey ? catKey.split(',') : undefined, sort },
+        { limit: PAGE, offset: nextOffset, chain: chainKey ? chainKey.split(',') : undefined, categories: catKey ? catKey.split(',') : undefined, sort, place: place ?? undefined },
         ctrl.signal,
       )
       .then((res) => {
@@ -243,10 +282,21 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const sortLabel = sortPick?.label ?? 'Δημοφιλή';
   const sortShort = sortPick?.short ?? sortLabel;
 
+  // The title names what the list shows: «Γάλα» (136), not its group (619).
+  const at = nodesFor(tree, place);
+  const placeName = (at.leaf ?? at.sub ?? at.group)?.label;
   const header = (
     <View>
       <View style={styles.titleBlock}>
-        {asPage ? null : <Text style={styles.h2}>Προσφορές</Text>}
+        {place ? (
+          <Pressable onPress={() => pickPlace(null)} accessibilityRole="button" hitSlop={8} style={styles.back}>
+            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={C.brandText} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+              <Path d="M15 6l-6 6 6 6" />
+            </Svg>
+            <Text style={styles.backText}>Όλες οι κατηγορίες</Text>
+          </Pressable>
+        ) : null}
+        {asPage ? null : <Text style={styles.h2}>{place && placeName ? placeName : 'Προσφορές'}</Text>}
         {total !== null ? <Text style={styles.sub}>{total.toLocaleString('el-GR')} προσφορές</Text> : null}
         {applied ? (
           <View style={styles.appliedRow}>
@@ -259,10 +309,14 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
           </View>
         ) : null}
       </View>
+      {/* Right under the title: a category's sub-categories belong to it. */}
+      <OfferCategories tree={tree} place={place} onPick={pickPlace} />
       {/* The whole catalogue by category, on offer or not (owner 2026-12-11). */}
-      <View style={{ marginBottom: Space[3] }}>
-        <BrowseEntry />
-      </View>
+      {place ? null : (
+        <View style={{ marginBottom: Space[3] }}>
+          <BrowseEntry />
+        </View>
+      )}
       <View style={styles.pillRow}>
         <Pressable
           onPress={() => setSheet('filters')}
@@ -349,7 +403,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         focus={sheet ?? 'filters'}
         value={filters}
         chains={chains}
-        categories={categories}
+        place={place}
         myChains={myChains}
         onClose={() => setSheet(null)}
         onApply={applyFilters}
@@ -364,6 +418,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     content: { paddingBottom: Space[7] },
     titleBlock: { paddingHorizontal: Space[4], paddingTop: Space[4], paddingBottom: Space[3] },
     h2: { ...T.text.h2, color: C.ink },
+    back: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, alignSelf: 'flex-start' },
+    backText: { ...T.text.body, color: C.brandText, fontFamily: Fonts.sans700 },
     sub: { ...T.text.body, color: C.ink3Text, marginTop: 2 },
     appliedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: Space[3], rowGap: 2, marginTop: 2 },
     applied: { ...T.text.body, color: C.ink, flexShrink: 1 },

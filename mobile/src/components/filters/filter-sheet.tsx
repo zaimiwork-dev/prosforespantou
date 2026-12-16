@@ -1,14 +1,16 @@
-// Bottom sheet for the offers screen: chains, departments and sort. The
+// Bottom sheet for the offers screen: chains and sort. The categories moved
+// onto the screen itself, as the «Όλα τα προϊόντα» tree (owner 2026-12-16);
+// the sheet's count follows the picked one (`place`). The
 // choices are a DRAFT until «Δες N προσφορές» is pressed; N comes from the
 // API (limit=1) for the draft, so the shopper sees what they will get.
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Dimensions, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { api, type Chain, type DealSort, type MetaResponse } from '@/lib/api';
+import { api, type BrowseBranch, type Chain, type DealSort } from '@/lib/api';
 import { ChainTile, TileGrid } from '@/components/chain-tile';
 import { Chip } from '@/components/chip';
-import { Fonts, Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
+import { Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
 
 // `short`: the one-line pill on the offers tab, when the full label would be cut.
 export const SORTS: { id: DealSort; label: string; short?: string }[] = [
@@ -51,7 +53,7 @@ export function FilterSheet({
   focus,
   value,
   chains,
-  categories,
+  place,
   myChains,
   onClose,
   onApply,
@@ -60,14 +62,14 @@ export function FilterSheet({
   focus: 'filters' | 'sort';
   value: Filters;
   chains: Chain[];
-  categories: MetaResponse['categories'];
+  place: BrowseBranch | null;
   myChains: string[];
   onClose: () => void;
   onApply: (f: Filters) => void;
 }) {
   // The body mounts on open, so its draft always starts from the applied filters.
   return visible ? (
-    <SheetBody focus={focus} initial={value} chains={chains} categories={categories} myChains={myChains} onClose={onClose} onApply={onApply} />
+    <SheetBody focus={focus} initial={value} chains={chains} place={place} myChains={myChains} onClose={onClose} onApply={onApply} />
   ) : null;
 }
 
@@ -75,7 +77,7 @@ function SheetBody({
   focus,
   initial,
   chains,
-  categories,
+  place,
   myChains,
   onClose,
   onApply,
@@ -83,7 +85,7 @@ function SheetBody({
   focus: 'filters' | 'sort';
   initial: Filters;
   chains: Chain[];
-  categories: MetaResponse['categories'];
+  place: BrowseBranch | null;
   myChains: string[];
   onClose: () => void;
   onApply: (f: Filters) => void;
@@ -114,14 +116,13 @@ function SheetBody({
   // Pending total for the draft. Only the settled request writes state, and
   // «loading» is derived by comparing keys, so no setState runs in the effect body.
   const ids = useMemo(() => effectiveChains(draft, myChains), [draft, myChains]);
-  const storeScoped = ids.length > 0;
-  const key = `${ids.join(',')}|${draft.categories.join(',')}|${draft.sort}`;
+  const key = `${ids.join(',')}|${draft.categories.join(',')}|${draft.sort}|${place ? [place.cat, place.sub, place.leaf].join('/') : ''}`;
   const [count, setCount] = useState<{ key: string; n: number | null }>({ key: '', n: null });
   useEffect(() => {
     const ctrl = new AbortController();
     const t = setTimeout(() => {
       api
-        .deals({ limit: 1, chain: ids, categories: draft.categories, sort: draft.sort }, ctrl.signal)
+        .deals({ limit: 1, chain: ids, categories: draft.categories, sort: draft.sort, place: place ?? undefined }, ctrl.signal)
         .then((r) => setCount({ key, n: r.total }))
         .catch(() => {
           if (!ctrl.signal.aborted) setCount({ key, n: null });
@@ -131,7 +132,7 @@ function SheetBody({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [key, ids, draft.categories, draft.sort]);
+  }, [key, ids, draft.categories, draft.sort, place]);
   const settled = count.key === key;
   const total = settled ? count.n : null;
 
@@ -182,29 +183,6 @@ function SheetBody({
               <Text style={[T.text.bodyStrong, styles.section]}>Καταστήματα</Text>
               {chains.length ? <TileGrid>{tiles}</TileGrid> : <Text style={[T.text.body, { color: C.ink3Text }]}>Φόρτωση καταστημάτων…</Text>}
 
-              <Text style={[T.text.bodyStrong, styles.section]}>Κατηγορίες</Text>
-              <TileGrid>
-                {categories.map((c) => {
-                  const on = draft.categories.includes(c.id);
-                  return (
-                    <Pressable
-                      key={c.id}
-                      onPress={() => setDraft({ ...draft, categories: toggle(draft.categories, c.id) })}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      accessibilityLabel={`${c.full}, ${c.offers} προσφορές`}
-                      style={[styles.cat, on && styles.catOn]}>
-                      <Text style={[T.text.chip, { color: C.ink, flex: 1 }, on && { fontFamily: Fonts.sans700 }]} numberOfLines={2}>
-                        {c.label}
-                      </Text>
-                      {/* All-store counts: hidden once stores are chosen, where they
-                          would exceed the total shown (round 2, 2026-12-03). */}
-                      {storeScoped ? null : <Text style={[T.text.caption, { color: C.ink3Text }]}>{c.offers.toLocaleString('el-GR')}</Text>}
-                    </Pressable>
-                  );
-                })}
-              </TileGrid>
-
               <View onLayout={(e) => (sortY.current = e.nativeEvent.layout.y)}>
                 <Text style={[T.text.bodyStrong, styles.section]}>Σειρά</Text>
                 <View style={styles.sorts}>
@@ -250,20 +228,6 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   closeBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   body: { paddingHorizontal: Space[4], paddingBottom: Space[5] },
   section: { color: C.ink, marginTop: Space[5], marginBottom: Space[3] },
-  cat: {
-    flex: 1,
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space[2],
-    paddingHorizontal: Space[3],
-    paddingVertical: Space[2],
-    borderRadius: Radius.md,
-    borderWidth: 1.5,
-    borderColor: C.line,
-    backgroundColor: C.surface,
-  },
-  catOn: { borderColor: C.brandText, backgroundColor: C.bgSoft },
   sorts: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2] },
   footer: { flexDirection: 'row', gap: Space[3], padding: Space[4], borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.surface },
   clear: { minHeight: 52, paddingHorizontal: Space[4], borderRadius: Radius.pill, borderWidth: 1.5, borderColor: C.brandText, alignItems: 'center', justifyContent: 'center' },
