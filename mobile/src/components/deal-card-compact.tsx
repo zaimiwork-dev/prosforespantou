@@ -10,6 +10,7 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { ProductPhoto } from '@/components/product-photo';
 import Svg, { Path } from 'react-native-svg';
 import type { DealCard as Deal } from '@/lib/api';
 import { useChains } from '@/lib/chains';
@@ -73,11 +74,7 @@ export function DealCardCompact({
         accessibilityLabel={`${deal.title || deal.name}, ${formatPrice(deal.price)}, ${chain?.name ?? deal.chain ?? ''}`}
         style={({ pressed }) => [s.body, pressed && s.pressed]}>
         <View style={s.photo}>
-          {deal.imageUrl ? (
-            <Image source={{ uri: deal.imageUrl }} style={[s.image, wide && s.imageWide]} contentFit="contain" transition={150} />
-          ) : (
-            <View style={[s.image, wide && s.imageWide, s.noImage]} />
-          )}
+          <ProductPhoto uri={deal.imageUrl} style={[s.image, wide && s.imageWide]} emptyStyle={s.noImage} />
           {badge ? (
             <View style={s.badge} pointerEvents="none">
               {/* Three across: a long store sticker («SUPER ΤΙΜΗ») wraps, never «…». */}

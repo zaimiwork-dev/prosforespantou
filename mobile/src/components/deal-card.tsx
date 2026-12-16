@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { ProductPhoto } from '@/components/product-photo';
 import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import { expiryInfo } from '@shared/expiry-label';
@@ -163,11 +164,7 @@ export function DealCardView({
         accessibilityLabel={`${deal.name}, ${formatPrice(deal.price)}, ${chain?.name ?? deal.chain ?? ''}`}
         style={({ pressed }) => pressed && styles.pressed}>
         <View style={styles.imageWrap}>
-          {deal.imageUrl ? (
-            <Image source={{ uri: deal.imageUrl }} style={styles.image} contentFit="contain" transition={150} />
-          ) : (
-            <View style={[styles.image, styles.noImage]} />
-          )}
+          <ProductPhoto uri={deal.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
           <View style={styles.strip} pointerEvents="none" onLayout={(e) => setStripWidth(e.nativeEvent.layout.width)}>
             {badge ? (
               <View style={styles.badge}>

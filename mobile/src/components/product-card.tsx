@@ -8,6 +8,7 @@
 import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { ProductPhoto } from '@/components/product-photo';
 import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import type { ListProduct } from '@/lib/api';
@@ -97,11 +98,7 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
     <View style={[s.card, { width }]}>
       <Pressable onPress={open} disabled={!target} style={({ pressed }) => [s.body, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={label}>
         <View style={s.photo}>
-          {p.image ? (
-            <Image source={{ uri: p.image }} style={[s.image, width >= 150 && s.imageWide]} contentFit="contain" transition={150} accessible={false} />
-          ) : (
-            <View style={[s.image, width >= 150 && s.imageWide, s.noImage]} />
-          )}
+          <ProductPhoto uri={p.image} style={[s.image, width >= 150 && s.imageWide]} emptyStyle={s.noImage} />
           {pct > 0 ? (
             <View style={s.badge} pointerEvents="none"><Text style={s.badgeText}>−{pct}%</Text></View>
           ) : null}
