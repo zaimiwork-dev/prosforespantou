@@ -36,6 +36,8 @@ describe('fitFontSize', () => {
 
   it('reads the weight from the font family', () => {
     expect(weightOf('Inter_900Black')).toBe('black');
+    expect(weightOf('Commissioner_900Black')).toBe('black');
+    expect(weightOf('Commissioner_700Bold')).toBe('bold');
     expect(weightOf('Inter_700Bold')).toBe('bold');
     expect(weightOf('Inter_500Medium')).toBe('regular');
   });

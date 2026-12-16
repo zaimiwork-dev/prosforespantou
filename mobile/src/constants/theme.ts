@@ -128,14 +128,20 @@ export const Space = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 7: 32 } as const;
 // Font family names exactly as registered by useFonts() in the root layout.
 // On Android every weight is its own family, so a weight is chosen by family
 // name and fontWeight is never set next to it (it would fake-bold the file).
+// One family, Commissioner (owner 2026-12-16: «the font has to change»): by
+// the Greek type designer Kostas Bartsokas, so the Greek letters are drawn
+// first, not added; warm, open and easy to read at every size. It replaced
+// Inter + the hairline Noto Serif Display titles, a pairing that read as a
+// template and the thin serif as hard to read. `serif` / `serifItalic` keep
+// their names for the title roles; they are now Commissioner Bold.
 export const Fonts = {
-  sans400: 'Inter_400Regular',
-  sans500: 'Inter_500Medium',
-  sans600: 'Inter_600SemiBold',
-  sans700: 'Inter_700Bold',
-  sans900: 'Inter_900Black',
-  serif: 'NotoSerifDisplay_400Regular',
-  serifItalic: 'NotoSerifDisplay_400Regular_Italic',
+  sans400: 'Commissioner_400Regular',
+  sans500: 'Commissioner_500Medium',
+  sans600: 'Commissioner_600SemiBold',
+  sans700: 'Commissioner_700Bold',
+  sans900: 'Commissioner_900Black',
+  serif: 'Commissioner_700Bold',
+  serifItalic: 'Commissioner_700Bold',
 } as const;
 
 // Legacy numeric sizes. Screens written before the redesign still read these

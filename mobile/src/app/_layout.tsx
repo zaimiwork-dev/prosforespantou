@@ -7,8 +7,7 @@ import * as SystemUI from 'expo-system-ui';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
-import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_900Black } from '@expo-google-fonts/inter';
-import { NotoSerifDisplay_400Regular, NotoSerifDisplay_400Regular_Italic } from '@expo-google-fonts/noto-serif-display';
+import { Commissioner_400Regular, Commissioner_500Medium, Commissioner_600SemiBold, Commissioner_700Bold, Commissioner_900Black } from '@expo-google-fonts/commissioner';
 import { useType } from '@/constants/theme';
 import { ToastHost } from '@/components/ui/toast';
 import { NotificationRouter } from '@/components/notification-router';
@@ -22,8 +21,7 @@ export default function RootLayout() {
   const settingsLoaded = useSettingsLoaded();
   // Family keys must match Fonts in constants/theme.ts.
   const [fontsLoaded, fontError] = useFonts({
-    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_900Black,
-    NotoSerifDisplay_400Regular, NotoSerifDisplay_400Regular_Italic,
+    Commissioner_400Regular, Commissioner_500Medium, Commissioner_600SemiBold, Commissioner_700Bold, Commissioner_900Black,
   });
   // A font failure must not leave the shopper on a splash forever: fall back to system text.
   const loaded = settingsLoaded && (fontsLoaded || !!fontError);

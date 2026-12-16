@@ -5,7 +5,8 @@
 // split over two lines counts as «fits». This estimate works on every platform:
 // Inter's glyph widths as measured in the app (canvas measureText, 12-07:
 // Greek lower-case is wider than Latin — «Μασούτης» is 5.08 em in Medium), with
-// a small margin on top.
+// a small margin on top. Still right for Commissioner (the app's font since
+// 12-16): measured from the font files, its letters are 93–101 % of Inter's.
 
 const EM: Record<'regular' | 'bold' | 'black', { grUpper: number; grLower: number; upper: number; lower: number; digit: number; other: number }> = {
   regular: { grUpper: 0.72, grLower: 0.62, upper: 0.7, lower: 0.55, digit: 0.61, other: 0.38 },
