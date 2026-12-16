@@ -187,7 +187,7 @@ export type FeedSection = {
   id: string;
   title: string;
   subtitle: string | null;
-  seeAll: { chain?: string; category?: string; sort?: DealSort; screen?: 'essentials' | 'for-you' } | null;
+  seeAll: { chain?: string; category?: string; sort?: DealSort; screen?: 'essentials' | 'for-you' | 'popular' } | null;
   deals: DealCard[];
 };
 export type FeedResponse = { total: number; sections: FeedSection[] };
@@ -231,6 +231,9 @@ export const api = {
     get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined, only: q.only ? '1' : undefined, v: 2 })}`, signal),
   essentials: (q: { chains?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
     get<EssentialsResponse>(`/essentials${query({ chains: q.only && q.chains?.length ? q.chains.join(',') : undefined, only: q.only && q.chains?.length ? '1' : undefined })}`, signal),
+  // GET /api/v1/popular — «Τα πιο δημοφιλή», the page behind the home rail.
+  popular: (q: { chains?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
+    get<EssentialsResponse>(`/popular${query({ chains: q.only && q.chains?.length ? q.chains.join(',') : undefined, only: q.only && q.chains?.length ? '1' : undefined })}`, signal),
   forYou: (body: ForYouRequest) => send<ForYouResponse>('POST', '/for-you', body),
   meta: (signal?: AbortSignal) => get<MetaResponse>('/meta', signal),
   deals: (q: DealsQuery = {}, signal?: AbortSignal) =>

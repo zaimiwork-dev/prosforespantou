@@ -26,6 +26,11 @@ export function openSeeAll(seeAll: NonNullable<FeedSection['seeAll']>) {
     router.push('/for-you');
     return;
   }
+  // «Τα πιο δημοφιλή» → «Όλες» (owner 2026-12-16).
+  if (seeAll.screen === 'popular') {
+    router.push('/popular');
+    return;
+  }
   const params: Record<string, string> = {};
   if (seeAll.chain) params.chain = seeAll.chain;
   if (seeAll.category) params.category = seeAll.category;
