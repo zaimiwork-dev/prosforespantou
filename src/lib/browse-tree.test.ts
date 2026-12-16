@@ -50,6 +50,97 @@ describe('browsePlace', () => {
     expect(at('Hellmann\'s Μαγιονέζα 650ml.', 'Άλλο')).toBe('cooking/sauces');
     expect(at('', 'Κάβα')).toBeNull();
   });
+
+  // Owner 12-16: «ΙΟΝ Σοκοφρέτα φουντουκιού» was in «Πατατάκια, ξηροί καρποί»,
+  // «Γιώτης Φαρίνα πορτοκάλι», BCAA «φράουλα ακτινίδιο» and «κέικ λεμόνι» in
+  // fruit, «Elite κράκερ πατάτα & θυμάρι» in vegetables.
+  it('places by the product word, not its flavour', () => {
+    const SNACKS = 'Σνακ & Γλυκά';
+    expect(at('ΙΟΝ ΣΟΚΟΦΡΕΤΑ ΜΑΧΙ ΦΟΥΝΤΟΥΚΙ 52ΓΡ.', SNACKS)).toBe('snacks/wafers');
+    expect(at('ΙΟΝ Σοκολάτα Αμυγδάλου 100gr', SNACKS)).toBe('snacks/chocolate');
+    expect(at('Σοκολάτα Γάλακτος Φουντούκι 300g', SNACKS)).toBe('snacks/chocolate');
+    expect(at('Lacta Γκοφρέτα Wafer Φουντούκι 31γρ.', SNACKS)).toBe('snacks/wafers');
+    expect(at('Orama Μπισκότα Αμυγδάλου Χειροποίητα', SNACKS)).toBe('snacks/biscuits');
+    expect(at('Όλυμπος Χαλβάς Αμύγδαλο Χωρίς Γλουτένη 350γρ.', SNACKS)).toBe('snacks/candy');
+    expect(at('Γιώτης Φαρίνα Πορτοκάλι 500gr', 'Είδη Παντοπωλείου')).toBe('cooking/flour');
+    expect(at('Gecchele Kεικ Λεμόνι 400gr', SNACKS)).toBe('bakery/pastry');
+    expect(at('ON Αμινοξέα Gold Standard BCAA Strawberry & Kiwi 266g', 'Άλλο')).toBeNull();
+    expect(at('Elite Crackers Μεσογειακά Πατάτα & Θυμάρι 105gr', 'Φρούτα & Λαχανικά')).toBe('snacks/crackers');
+    expect(at('ELITE Κράκερς Μεσογειακά Ρίγανη και Φέτα 3x105g', 'Τυριά & Αλλαντικά')).toBe('snacks/crackers');
+    expect(at('Delser Crackers Αλατισμένα 500gr', 'Είδη Παντοπωλείου')).toBe('snacks/crackers');
+    expect(at('Νιόκι Πατάτας 500g', 'Φρούτα & Λαχανικά')).toBe('pasta/pasta');
+    expect(at('ΔΕΛΤΑ Ρόφημα Αμυγδάλου 1 lt', SNACKS)).toBe('dairy/milk/plant');
+    expect(at('Evergreen Αλεύρι Αμυγδάλου Bio 250gr', 'Είδη Παντοπωλείου')).toBe('cooking/flour');
+    expect(at('Μοσχοκάρυδο Τριμμένο 40g', 'Είδη Παντοπωλείου')).toBe('cooking/spices');
+    expect(at('Πάπρικα Καπνιστή 40 gr', 'Άλλο')).toBe('cooking/spices');
+  });
+
+  it('gives nuts and dried fruit their own shelf', () => {
+    expect(at('Alesto Selection Αμύγδαλα XXL', 'Σνακ & Γλυκά')).toBe('snacks/nuts');
+    expect(at('ΣΚΛΑΒΕΝΙΤΗΣ Ανάμικτοι Ξηροί Καρποί Ωμοί Εισαγωγής 200g', 'Σνακ & Γλυκά')).toBe('snacks/nuts');
+    expect(at('Sunsweet Δαμάσκηνα Απύρηνα 250gr', 'Σνακ & Γλυκά')).toBe('snacks/nuts');
+    expect(at('Χρυσή Γη Σύκα Ξηρά Εύβοιας 500γρ.', 'Άλλο')).toBe('snacks/nuts');
+    expect(at('Pringles Sour Cream & Onion 165gr', 'Σνακ & Γλυκά')).toBe('snacks/salty');
+  });
+
+  it('keeps fruit and vegetables to the produce itself', () => {
+    expect(at('Αχλάδια Κρυστάλια Ελληνικά Α΄ Ποιότητα', 'Είδη Παντοπωλείου')).toBe('fresh/fruit');
+    expect(at('Ελληνικοί λωτοί', 'Άλλο')).toBe('fresh/fruit');
+    expect(at('Κινέζικο Λάχανο Τιμή Κιλού', 'Άλλο')).toBe('fresh/veg');
+    expect(at('Πιπεριές Φλωρίνης Εγχώριες', 'Φρούτα & Λαχανικά')).toBe('fresh/veg');
+    expect(at('Μάνγκο ARDO 450g', 'Κατεψυγμένα')).not.toMatch(/^fresh/);
+    expect(at('Κουλτουράκι Λεμόνι 180gr', 'Σνακ & Γλυκά')).not.toMatch(/^fresh/);
+    expect(at('Myprotein Clear Whey Orange & Mango 260γρ.', 'Άλλο')).toBeNull();
+  });
+
+  it('reads Latin look-alike letters inside Greek words', () => {
+    expect(at('Skip Kάψουλες Active Clean 30τεμ', 'Είδη Καθαρισμού & Σπιτιού')).toBe('home/laundry/capsules');
+    expect(at('ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Nερό Επιτραπέζιο 6x1,5lt', 'Άλλο')).toBe('drinks/water');
+  });
+
+  it('keeps pet food with pets', () => {
+    expect(at('Ξηρά Τροφή Purina One Sterilcat Βοδινό και σιτάρι 1,5kg', 'Είδη Κατοικιδίων')).toMatch(/^pets\//);
+    expect(at('Vitakraft Τροφή Για Χρυσόψαρα 100ml', 'Είδη Κατοικιδίων')).toMatch(/^pets\//);
+    expect(at('Delser Crackers Catering 12g (μερίδα)', 'Άλλο')).toBe('snacks/crackers');
+  });
+
+  it('does not read a word inside another word', () => {
+    expect(at('Οικογένεια Στεργίου Strudel Μήλο & Κανέλα 125gr', 'Σνακ & Γλυκά')).toBe('bakery/pastry');
+    expect(at('BARILLA Σάλτσα Pesto Basilico Limone 190g', 'Είδη Παντοπωλείου')).toBe('cooking/sauces');
+    expect(at('3αλφα Φαγόπυρο Βιολογικό 450g', 'Άλλο')).toBe('pasta/pasta');
+    expect(at('Κρι Κρι Scooby Doo Μπανάνα 3x150gr', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('dairy/yogurt');
+    expect(at('Πατάτες Κάτω Νευροκοπίου Π.Γ.Ε Χύμα', 'Φρούτα & Λαχανικά')).toBe('fresh/veg');
+    expect(at('Evergreen Λιναρόσπορος Κοπανιστός Bio 350gr', 'Είδη Παντοπωλείου')).not.toMatch(/^cheese\//);
+  });
+
+  it('keeps frozen goods in Κατεψυγμένα', () => {
+    expect(at('ΑΒ Κεράσια Κατεψυγμένα 750g', 'Κατεψυγμένα')).toBe('frozen/veg');
+    expect(at('Λαβράκι Φιλέτο Σε Μερίδες Κατεψυγμένο 270gr', 'Κρέας & Ψάρι')).toBe('frozen/fish');
+    expect(at('Ριζότο με Πεπερόνι Ψημένο Κατεψυγμένο 260gr', 'Είδη Παντοπωλείου')).toBe('frozen/veg');
+    expect(at('Μασούτης Τυροπιτάκια Κουρού 800γρ.', 'Κατεψυγμένες Πίτες & Κατεψυγμένες Πίτσες')).toBe('frozen/pies');
+    expect(at('ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Κουλούρι Θεσσαλονίκης κτψ 2Χ100γρ', 'Αρτοποιία')).toBe('frozen/pies');
+    expect(at('Bounty 6 τεμ 234gr 301ml', 'Κατεψυγμένα')).toBe('frozen/icecream');
+    expect(at('Algida Cornetto Classic 125 ml', 'Άλλο')).toBe('frozen/icecream');
+    expect(at('Λαβράκι Ελληνικό Τεμ.', 'Κρέας & Ψάρι')).toBe('meat/fish');
+  });
+
+  it('keeps smoked fish with fish and smoked chops with cold cuts', () => {
+    expect(at('Καπνιστός Σολομός YORK Ατλαντικού 150g', 'Κρέας & Ψάρι')).toBe('meat/fish');
+    expect(at('Ifantis Μπριζόλα Χοιρινή Καπνιστή', 'Κρέας & Ψάρι')).toBe('cheese/deli');
+    expect(at('Νίκας Φιλέτο Γαλοπούλας Καπνιστό', 'Κρέας & Ψάρι')).toBe('cheese/deli');
+  });
+
+  it('lets the product word pick the kind', () => {
+    expect(at('Ultrex Men Σαμπουάν Oil Control Refresh Για Λιπαρά Μαλλιά 360ml', 'Προσωπική Φροντίδα')).toBe('care/hair/shampoo');
+    expect(at('Pantene Pro-V Classic Clean 360ml', 'Προσωπική Φροντίδα')).toBe('care/hair/shampoo');
+    expect(at('JACOBS Στιγμιαίος Καφές Gold 95gr', 'Πρωινό & Ροφήματα')).toBe('drinks/coffee/instant');
+    expect(at('Nescafe Gold Blend 200g', 'Πρωινό & Ροφήματα')).toBe('drinks/coffee/instant');
+  });
+
+  it('keeps a scent or flavour word from pulling goods out of a non-food aisle', () => {
+    expect(at('Dove Σαπούνι Αμυγδάλου 90γρ', 'Προσωπική Φροντίδα')).toBe('care/body/soap');
+    expect(at('Αμυγδαλόψιχα Ψημένη & Ανάλατη Θεσσαλίας 200g', 'Κάβα')).toBe('snacks/nuts');
+  });
 });
 
 describe('tree', () => {
@@ -86,7 +177,7 @@ describe('drinks', () => {
   it('keeps tea, iced tea and cocoa desserts apart', () => {
     expect(at('Τσάι Βουνού Μακεδονίας 10x1.5g', 'Πρωινό & Ροφήματα')).toBe('drinks/tea');
     expect(at('Lipton Κρύο Τσάι Ροδάκινο 330ml', 'Κάβα')).toBe('drinks/soft');
-    expect(at('ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Πασατέμπος Ψημένος Ανάλατοι 80γρ', 'Σνακ & Γλυκά')).toBe('snacks/salty');
+    expect(at('ΜΙΚΡΕΣ ΦΑΡΜΕΣ ΤΟΥ ΒΟΥΝΟΥ Πασατέμπος Ψημένος Ανάλατοι 80γρ', 'Σνακ & Γλυκά')).toBe('snacks/nuts');
     expect(at('My Gusto Χαλβάς Κακάο 400g', 'Σνακ & Γλυκά')).toBe('snacks/candy');
   });
 });

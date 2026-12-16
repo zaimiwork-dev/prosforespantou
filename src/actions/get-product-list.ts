@@ -49,10 +49,15 @@ type Row = {
 
 async function load(q: string | null, cat: string | null, sub: string | null, leaf: string | null): Promise<ProductListResponse> {
   const now = new Date();
-  const select = {
+  const base = {
     id: true, name: true, brand: true, unitInfo: true, imageUrl: true, updatedAt: true,
     browseCat: true, browseSub: true, browseLeaf: true,
-    // The scorer reads the hottest live offer's words (as on the website).
+  };
+  const select = {
+    ...base,
+    // The search scorer reads the hottest live offer's words (as on the
+    // website). A shelf is not scored, so it skips this join (3 s → 0.2 s on
+    // «Προσωπική Φροντίδα»); prices come from the offers query below.
     discounts: {
       where: activePublicDealWhere(now),
       orderBy: [{ hotScore: 'desc' as const }, { discountedPrice: 'asc' as const }],
@@ -71,8 +76,8 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
     const where: Record<string, unknown> = { mergedIntoId: null, browseCat: cat };
     if (sub) where.browseSub = sub;
     if (leaf) where.browseLeaf = leaf;
-    const rows = (await prisma.product.findMany({ where, select, take: 3000 })) as Row[];
-    ranked = rows.map((p) => ({ p, score: 0 }));
+    const rows = await prisma.product.findMany({ where, select: base, take: 3000 });
+    ranked = rows.map((p) => ({ p: { ...p, discounts: [] }, score: 0 }));
   }
   ranked = ranked.slice(0, EXAMINE);
   const ids = ranked.map((r) => r.p.id);

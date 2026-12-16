@@ -873,6 +873,13 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           APPLY: '1'
+      - name: Warm the «Όλα τα προϊόντα» shelves
+        # 2026-12-16 (owner: «it takes so long to load»). The runs above
+        # hard-expire the site's cached lists; open every shelf once so the
+        # first shopper gets a ready answer. Read-only GETs, no secrets.
+        id: warm_shelves
+        continue-on-error: true
+        run: node src/scripts/warm-shelves.mjs
       - name: Prune expired dateless leaflets
         # Moved off the supermarket page view on 2026-09-16 (it was a write on
         # every request and a public server action). See src/lib/leaflet-prune.ts.
