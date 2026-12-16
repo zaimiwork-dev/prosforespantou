@@ -138,6 +138,13 @@ describe('milk and cheese kinds', () => {
     expect(at('MrGrand Συρματάκι Πιάτων', HOME)).toBe('home/kitchen/sponges');
     expect(at('MrGrand Μεμβράνη Διαφανής 50Mx30cm.', HOME)).toBe('home/kitchen/wrap');
     expect(at('Ελληνικό λάχανο άσπρο', 'Φρούτα & Λαχανικά')).not.toMatch(/^home\//);
+    expect(at('NEOMAT Aromatherapy Απορρυπαντικό Πλυντηρίου Ρούχων Υγρό Feel Good Blue Lotus 32 Μεζούρες', HOME)).toBe('home/laundry/liquid');
+    expect(at('Skip Απορρυπαντικό Πλυντηρίου Kάψουλες Cajoline Ultimate 39M 823gr', HOME)).toBe('home/laundry/capsules');
+    expect(at('My Home Απορρυπαντικό Πλυντηρίου Ρούχων Σακούλα Spring 14μεζ 700gr', HOME)).toMatch(/^home\/laundry/);
+    expect(at('Sanitas Σακούλες Απορριμμάτων Με Κορδόνι 45lt', HOME)).toBe('home/kitchen/wrap');
+    expect(at('MrGrand Σακούλα Απορριμμάτων Με Χειρολαβές 52x56cm. 2x30τεμ.', HOME)).toBe('home/kitchen/wrap');
+    // A herb in a small bag is not a bin bag.
+    expect(at('Ρίγανη Σακουλάκι 100g', 'Είδη Παντοπωλείου')).not.toMatch(/^home\//);
   });
   it('names the kinds and the «other» of a subgroup', () => {
     expect(browseType({ cat: 'dairy', sub: 'milk', leaf: 'uht' })).toEqual({ key: 'dairy/milk/uht', label: 'Υψηλής παστερίωσης' });
