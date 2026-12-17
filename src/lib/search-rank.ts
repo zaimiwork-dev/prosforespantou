@@ -367,7 +367,9 @@ function alcoholFreePenalty(query: string, name: string): number {
 // enough to hide it.
 export const UNASKED_VARIANT = 8;
 const VARIANTS: { name: RegExp; asked: RegExp }[] = [
-  { name: /χωρισ λακτοζη|lactose[ -]?free|lacto[ -]?free/, asked: /λακτοζ|lacto/ },
+  // «Freelact» is Όλυμπος' lactose-free line: ΑΒ names it without «χωρίς
+  // λακτόζη» (data check 12-17 flagged the same barcode as an ordinary yoghurt).
+  { name: /χωρισ λακτοζη|lactose[ -]?free|lacto[ -]?free|freelact/, asked: /λακτοζ|lacto/ },
   { name: /χωρισ γλουτενη|gluten[ -]?free/, asked: /γλουτεν|gluten/ },
   { name: /(^|[^a-zα-ω])(light|λαιτ)([^a-zα-ω]|$)/, asked: /light|λαιτ/ },
   { name: /(^|[^a-zα-ω])zero([^a-zα-ω]|$)/, asked: /zero|ζερο|χωρισ ζαχαρη/ },

@@ -195,6 +195,14 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(r).toEqual(['BARILLA Σπαγγέτι Χωρίς Γλουτένη 400g']);
   });
 
+  it('«Freelact» counts as lactose-free (Όλυμπος line, ΑΒ omits the words; 12-17)', () => {
+    const r = rankSearchResults('γιαούρτι χωρίς λακτόζη', [
+      { productName: 'ΟΛΥΜΠΟΣ Γιαούρτι Στραγγιστό 2% Freelact 2x170g', category: 'Γαλακτοκομικά & Είδη Ψυγείου' },
+      { productName: 'ΟΛΥΜΠΟΣ Γιαούρτι Στραγγιστό 2% 3x200g', category: 'Γαλακτοκομικά & Είδη Ψυγείου' },
+    ]).map((d) => d.productName);
+    expect(r).toEqual(['ΟΛΥΜΠΟΣ Γιαούρτι Στραγγιστό 2% Freelact 2x170g']);
+  });
+
   it('English «gluten free» finds «Χωρίς Γλουτένη» (round 4)', () => {
     const r = rankSearchResults('barilla gluten free', [
       { productName: 'BARILLA Πένες Τρικολόρε 500g', category: 'Είδη Παντοπωλείου' },
