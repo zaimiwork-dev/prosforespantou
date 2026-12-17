@@ -19,7 +19,7 @@ export const DISPATCH_REPO = 'zaimiwork-dev/prosforespantou';
 export const DISPATCH_WORKFLOW = 'scrape-chains.yml';
 
 export const DISPATCH_SLOTS: Record<string, string[]> = {
-  h22: ['10 22 * * *', '15 22 * * *'], // AB, Γαλαξίας again — their offers end at midnight Athens
+  h22: ['10 22 * * *', '15 22 * * *', '20 22 * * *'], // AB, Γαλαξίας, Lidl again — their offers end/start at midnight Athens
   h00: ['0 0 * * *', '30 0 * * *'], // My Market offers, barcode lookups
   h01: ['0 1 * * *'], // Σκλαβενίτης offers (no-op without PROXY_URL; the PC runs it)
   h02: ['15 2 * * *', '30 2 * * *', '45 2 * * *'], // Γαλαξίας, Bazaar offers, Market In

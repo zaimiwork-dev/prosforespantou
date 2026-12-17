@@ -1,0 +1,121 @@
+name: Data check
+
+# The nightly «is everything right?» agent (owner 2026-12-17: «see if
+# everything we have is up to date and the prices are correct and the
+# comparison is also correct»). READ ONLY — nothing is matched or written.
+#
+#   capture  every store's adapter reads the store's offers as they are NOW,
+#            in CAPTURE mode (CAPTURE_DIR, see src/scripts/lib/ingest-offers.mjs):
+#            saved to a file, nothing matched, nothing written.
+#   check    src/scripts/check-data-truth.mjs: feeds on time, offers shown
+#            that the store dropped, impossible prices, our price vs the
+#            store's price now, a sample of live offer pages (every comparison
+#            row: same size? true «Φθηνότερο»? same price as the database?),
+#            and the app's counts vs the database.
+#
+# Serious findings turn the run red, so GitHub e-mails the owner. The report is
+# the run's summary page and the `data-check` artifact.
+#
+# Σκλαβενίτης needs the PROXY_URL secret (its site blocks GitHub); without it
+# that one capture fails and the report says it was not re-read.
+
+on:
+  schedule:
+    - cron: '30 9 * * *'  # 09:30 UTC = 11:30 Athens: after the night imports, Lidl (06:15) and Discount Markt (06:20)
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: 'How many live offer pages to check'
+        required: false
+        default: '200'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-check
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - store: ab
+            run: node src/scripts/adapters/ab.mjs
+          - store: lidl
+            run: node src/scripts/adapters/lidl.mjs
+          - store: mymarket
+            run: node src/scripts/adapters/mymarket.mjs
+          - store: masoutis
+            run: node src/scripts/adapters/masoutis.mjs && SOURCE=leaflet node src/scripts/adapters/masoutis.mjs
+          - store: bazaar
+            run: node src/scripts/adapters/bazaar.mjs
+          - store: galaxias
+            run: FEED=web node src/scripts/adapters/galaxias.mjs && FEED=leaflet node src/scripts/adapters/galaxias.mjs
+          - store: marketin
+            run: FEED=web node src/scripts/adapters/marketin.mjs && FEED=leaflet node src/scripts/adapters/marketin.mjs
+          - store: sklavenitis
+            run: node src/scripts/adapters/sklavenitis.mjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Read ${{ matrix.store }} as it is now (no writes)
+        continue-on-error: true
+        run: ${{ matrix.run }}
+        env:
+          DRY_RUN: '1'
+          CAPTURE_DIR: captures
+          GALAXIAS_CACHE: /tmp/galaxias.json
+          REQUIRE_PROXY: ${{ matrix.store == 'sklavenitis' && '1' || '' }}
+          PROXY_URL: ${{ matrix.store == 'sklavenitis' && secrets.PROXY_URL || '' }}
+          PACE_MS: '800'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captures-${{ matrix.store }}
+          path: captures/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  check:
+    needs: capture
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: captures-*
+          path: captures
+          merge-multiple: true
+      - name: Check everything
+        run: node src/scripts/check-data-truth.mjs
+        env:
+          CAPTURE_DIR: captures
+          SAMPLE: ${{ github.event.inputs.sample || '200' }}
+          OUT: data-check.md
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: data-check
+          path: data-check.md
+          retention-days: 30

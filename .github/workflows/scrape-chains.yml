@@ -72,6 +72,7 @@ on:
     - cron: '0 4 * * *'   # daily 04:00 UTC — Combined LLM resolver (all chains)
     - cron: '0 3 * * 4'   # weekly Thu 03:00 UTC — Masoutis leaflet offers (site API)
     - cron: '0 8 * * *'   # daily 08:00 UTC — pipeline-health watchdog (staleness alarm)
+    - cron: '20 22 * * *' # daily 22:20 UTC = 00:20 Athens — Lidl again: its week starts at midnight Greek time (data check 12-17: at 00:03 Athens the site had 12 new offers we lacked and had dropped 18 we still showed, until the 06:15 run)
     - cron: '15 6 * * *'  # daily 06:15 UTC — Lidl offers (e-shop, ~2 min). Was weekly Thu: GitHub skipped the Thu 12-03 run and Lidl showed 0 offers all afternoon; Lidl also starts offers on Mondays
     - cron: '45 3 * * *'  # daily 03:45 UTC — Lidl catalog (e-shop grid)
     - cron: '30 4 * * *'  # daily 04:30 UTC — AB full catalog (CATEGORY walk)
@@ -1418,7 +1419,7 @@ jobs:
     # from lidl-hellas.gr's structured e-shop search API (clean names/prices/dates/
     # photos — no OCR). Discounted items only, each shown with a badge. Runs free
     # and fast (~1–2 min); no Groq needed.
-    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 6 * * *' || github.event.inputs.chain == 'lidl-offers'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 6 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '20 22 * * *' || github.event.inputs.chain == 'lidl-offers'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

@@ -657,6 +657,28 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     report.warnings.push('Adapter marked this run partial — stale offers will NOT be deactivated.');
   }
 
+  // The nightly data check (src/scripts/check-data-truth.mjs) runs adapters
+  // with CAPTURE_DIR set: what the store shows right now is saved to
+  // <dir>/<chain>-<source>.json and NOTHING is matched or written.
+  if (process.env.CAPTURE_DIR) {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    fs.mkdirSync(process.env.CAPTURE_DIR, { recursive: true });
+    const file = path.join(process.env.CAPTURE_DIR, `${chain}-${source}.json`);
+    const pick = (it) => ({
+      chainItemcode: it.chainItemcode == null ? null : String(it.chainItemcode),
+      name: it.name, price: it.price, originalPrice: it.originalPrice ?? null,
+      validFrom: it.validFrom ?? null, validUntil: it.validUntil ?? null,
+    });
+    const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).items : [];
+    fs.writeFileSync(file, JSON.stringify({
+      chain, source, partial, siteTotal, capturedAt: new Date().toISOString(),
+      items: [...prev, ...items.map(pick)],
+    }));
+    report.warnings.push(`CAPTURE — ${items.length} items saved to ${file}; nothing matched or written.`);
+    return report;
+  }
+
   const { default: prisma } = await import('../../lib/prisma.ts');
   const runStart = new Date();
 
