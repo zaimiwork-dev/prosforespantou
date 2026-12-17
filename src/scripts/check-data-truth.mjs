@@ -42,6 +42,15 @@ import { fetchFeedHealth, feedAlarms } from '../lib/pipeline-health.ts';
 
 const { default: prisma } = await import('../lib/prisma.ts');
 
+// Free-from only matters on foods brands sell both ways (the AI judge's rule,
+// comparison-judge-rules.md): milk, yoghurt, cheese, cream, butter, pasta,
+// bread, rusks, biscuits, flour, cereal, breaded fish/chicken. On a food free
+// of it anyway — chocolate, plant drinks/desserts, mayonnaise — the store's
+// «χωρίς γλουτένη/λακτόζη» is only a claim (12-17: Crunch White, Όλυμπος Καρπός).
+const BOTH_WAYS = /γαλα|γιαουρτ|τυρι|κρεμα γαλακτ|βουτυρ|ζυμαρικ|μακαρον|σπαγγετ|πεν(ν)?ε|κριθαρακ|λαζαν|ψωμ|τοστ|φρυγαν|παξιμαδ|μπισκοτ|κρακερ|αλευρ|δημητριακ|κορν ?φλεικσ|πανε|πανερισμ|κροκετ|ψαροκροκετ|σνιτσελ|nuggets/;
+const FREE_ANYWAY = /φυτικ|αμυγδαλ|σογια|βρωμησ|καρυδ|ρυζιου|plant|vegan|σοκολατα/;
+const soldBothWays = (n) => { const t = normalizeSearchText(n ?? ''); return BOTH_WAYS.test(t) && !FREE_ANYWAY.test(t); };
+
 const BASE = (process.env.BASE || 'https://prosforespantou.gr').replace(/\/$/, '');
 const SAMPLE = parseInt(process.env.SAMPLE || '200', 10);
 const OUT = process.env.OUT || 'data-check.md';
@@ -294,7 +303,7 @@ for (let i = 0; i < cards.length; i++) {
     const tag = `«${short(o.name, 38)}» (${o.chain}) vs ${chain} «${short(name, 38)}»`;
     // «Χωρίς λακτόζη» compared with ordinary milk is dangerous, not cosmetic
     // (persona r8 Ελένη: ΟΛΥΜΠΟΣ Μεγαλώνω lactose-free vs Μασούτης' regular one).
-    if (name && (lacksAskedFreeFrom(o.name, normalizeSearchText(name)) || lacksAskedFreeFrom(name, normalizeSearchText(o.name)))) problems.freeFrom.push(tag);
+    if (name && soldBothWays(o.name) && (lacksAskedFreeFrom(o.name, normalizeSearchText(name)) || lacksAskedFreeFrom(name, normalizeSearchText(o.name)))) problems.freeFrom.push(tag);
     if (name) {
       // Both sizes stated: compare the totals (12-17: «3x460g» = «1380g» was
       // reported as a different size). Otherwise the pack/quantity guards.
