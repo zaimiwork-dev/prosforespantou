@@ -39,7 +39,13 @@ export const MAX_GROUP = 16;
 // group (connected components of the 'same' links). Guards that stay per pair:
 // the net-size check, and an explicit 'different' verdict on the pair
 // (lib/comparison-count). A group above MAX_GROUP keeps direct links only.
-export function linkGraph(rows: LinkRow[]): LinkGraph {
+// `open`: items reached but not walked further (loadLinksFor stopped at its size
+// cap). Their group may be bigger than it looks, so it keeps direct links only —
+// as the full graph (loadAllLinks, the nightly count) does for a group over
+// MAX_GROUP. Without this the page trusted a cut-off part of the 24-item L'OR
+// group (Lungo + Ristretto + Barista …) and showed Ristretto prices beside a
+// Lungo whose card said «3 stores» (data check 12-17).
+export function linkGraph(rows: LinkRow[], open: Set<string> = new Set()): LinkGraph {
   const direct: LinkGraph = new Map();
   const add = (from: ItemRef, to: ItemRef) => {
     const k = itemKey(from);
@@ -76,10 +82,11 @@ export function linkGraph(rows: LinkRow[]): LinkGraph {
     const root = find(k);
     members.set(root, [...(members.get(root) ?? []), refOf.get(k) as ItemRef]);
   }
+  const cutOff = new Set([...open].filter((k) => parent.has(k)).map((k) => find(k)));
   const g: LinkGraph = new Map();
   for (const [k] of parent) {
     const group = members.get(find(k)) ?? [];
-    g.set(k, group.length > MAX_GROUP
+    g.set(k, group.length > MAX_GROUP || cutOff.has(find(k))
       ? direct.get(k) ?? []
       : group.filter((m) => itemKey(m) !== k));
   }
@@ -110,7 +117,8 @@ export async function loadLinksFor(prisma: LinkReader, items: { chain: string | 
   const seenRows = new Set<string>();
   const known = new Set(refs.map(itemKey));
   let frontier = refs;
-  for (let depth = 0; depth < 4 && frontier.length > 0 && known.size <= MAX_GROUP * Math.max(1, refs.length); depth++) {
+  // Depth 16: a chain of links inside a small group must not look cut off.
+  for (let depth = 0; depth < 16 && frontier.length > 0 && known.size <= MAX_GROUP * Math.max(1, refs.length); depth++) {
     const got: LinkRow[] = await prisma.comparisonVerdict.findMany({
       where: {
         verdict: 'same',
@@ -135,7 +143,7 @@ export async function loadLinksFor(prisma: LinkReader, items: { chain: string | 
     }
     frontier = next;
   }
-  return linkGraph(rows);
+  return linkGraph(rows, new Set(frontier.map(itemKey)));
 }
 
 /** Every link (the nightly scripts). */

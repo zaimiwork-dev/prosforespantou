@@ -48,3 +48,25 @@ describe('loadLinksFor', () => {
     expect(calls).toHaveLength(before);
   });
 });
+
+describe('a cut-off walk', () => {
+  it('keeps direct links only when the walk stopped before the group ended (L\'OR 12-17)', () => {
+    // a~b~c~d: walked from a, but d was never asked about (open) — the group may go on.
+    const rows = [row('ab', 'a', 'masoutis', 'b'), row('masoutis', 'b', 'mymarket', 'c'), row('mymarket', 'c', 'bazaar', 'd')];
+    const g = linkGraph(rows, new Set(['bazaar#d']));
+    expect(linkedItems(g, { chain: 'ab', code: 'a' })).toEqual([{ chain: 'masoutis', code: 'b' }]);
+    // The same rows, fully walked, form one group.
+    expect(linkedItems(linkGraph(rows), { chain: 'ab', code: 'a' })).toHaveLength(3);
+  });
+
+  it('loadLinksFor marks the items it did not reach as open', async () => {
+    // A chain of 40 links: the walk stops at its size cap, so only direct links remain.
+    const chain = Array.from({ length: 40 }, (_, i) => row(i % 2 ? 'ab' : 'masoutis', String(i), i % 2 ? 'masoutis' : 'ab', String(i + 1)));
+    const prisma = { comparisonVerdict: { findMany: async (args: any) => {
+      const asked = new Set(args.where.OR.map((o: any) => `${o.chainA ?? o.chainB}#${o.codeA ?? o.codeB}`));
+      return chain.filter((r) => asked.has(`${r.chainA}#${r.codeA}`) || asked.has(`${r.chainB}#${r.codeB}`));
+    } } };
+    const g = await loadLinksFor(prisma, [{ chain: 'masoutis', code: '0' }]);
+    expect(linkedItems(g, { chain: 'masoutis', code: '0' })).toEqual([{ chain: 'ab', code: '1' }]);
+  });
+});

@@ -28,7 +28,7 @@ export const DISPATCH_SLOTS: Record<string, string[]> = {
   h05: ['0 4 * * *', '0 5 * * 0'], // resolvers (after all offers), Wolt enrichment (Sun)
   h06: ['0 6 * * *', '15 6 * * *', '20 6 * * *', '30 6 * * *'], // My Market catalog, Lidl offers, Discount Markt, Μασούτης catalog
   h07: ['0 7 * * *', '30 7 * * *'], // Σκλαβενίτης catalog (no-op without PROXY_URL), Bazaar catalog
-  h08: ['0 8 * * *'], // pipeline-health + image-hosts
+  h08: ['0 8 * * *', '30 8 * * *'], // pipeline-health + image-hosts; comparison counts + «Φθηνότερο» after the morning imports
 };
 
 /** The schedule strings due in this slot now: weekly ones only on their UTC weekday. Unknown slot → null. */

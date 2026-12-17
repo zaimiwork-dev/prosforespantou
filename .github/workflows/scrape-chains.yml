@@ -72,6 +72,7 @@ on:
     - cron: '0 4 * * *'   # daily 04:00 UTC — Combined LLM resolver (all chains)
     - cron: '15 3 * * *'  # daily 03:15 UTC — Masoutis leaflet offers (site API). Was weekly Thu: on 12-17 that one run failed (database overloaded) and the leaflet would have kept last week's prices for 7 days
     - cron: '0 8 * * *'   # daily 08:00 UTC — pipeline-health watchdog (staleness alarm)
+    - cron: '30 8 * * *'  # daily 08:30 UTC — comparison counts + «Φθηνότερο» + hotScore again, after the morning catalogue/Lidl imports (12-17: the 04:00 run came before six imports, and failed that night)
     - cron: '20 22 * * *' # daily 22:20 UTC = 00:20 Athens — Lidl again: its week starts at midnight Greek time (data check 12-17: at 00:03 Athens the site had 12 new offers we lacked and had dropped 18 we still showed, until the 06:15 run)
     - cron: '15 6 * * *'  # daily 06:15 UTC — Lidl offers (e-shop, ~2 min). Was weekly Thu: GitHub skipped the Thu 12-03 run and Lidl showed 0 offers all afternoon; Lidl also starts offers on Mondays
     - cron: '45 3 * * *'  # daily 03:45 UTC — Lidl catalog (e-shop grid)
@@ -118,6 +119,7 @@ on:
           - masoutis-offers
           - masoutis-leaflet
           - pipeline-health
+          - comparison-counts
           - lidl-resolver-only
           - mymarket-canonical
           - sklavenitis-canonical
@@ -1363,6 +1365,40 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  comparison-counts:
+    # Daily 08:30 UTC + manual (2026-12-17). The card's «Τιμές σε N
+    # καταστήματα» chip and «Φθηνότερο» badge are precomputed (recompute-
+    # comparison-counts) and were refreshed only in the 04:00 resolvers job —
+    # BEFORE the My Market / Μασούτης / Bazaar catalogues (normal prices) and
+    # Lidl offers of 06:00-07:30, and not at all when that job failed (12-17).
+    # The data check then found «Φθηνότερο» at 2,89 € with the same pack at
+    # 2,88 € elsewhere. hotScore folds in the flag, so it follows.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 8 * * *' || github.event.inputs.chain == 'comparison-counts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Recompute comparison counts and «Φθηνότερο»
+        run: node src/scripts/recompute-comparison-counts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      - name: Recompute hotScore (folds in the cheapest flag)
+        run: node src/scripts/recompute-hotness.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      - name: Refresh the site's cached lists
+        run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('comparison counts'))"
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
 
   pipeline-health:
     # Daily 08:00 UTC + manual. Pings the staleness-watchdog route. Lives here
