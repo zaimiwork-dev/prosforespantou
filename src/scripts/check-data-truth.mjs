@@ -34,6 +34,7 @@ dotenv.config();
 import fs from 'node:fs';
 import path from 'node:path';
 import { samePack } from '../lib/packaging.ts';
+import { netQuantity, sameNetSize } from '../lib/pack-info.ts';
 import { nameSimilarity, variantConflict, quantityConflict } from '../lib/offer-similarity.ts';
 import { withPublicDealVisibility } from '../lib/public-deal-filters.ts';
 import { lacksAskedFreeFrom, normalizeSearchText } from '../lib/search-rank.ts';
@@ -295,7 +296,11 @@ for (let i = 0; i < cards.length; i++) {
     // (persona r8 Ελένη: ΟΛΥΜΠΟΣ Μεγαλώνω lactose-free vs Μασούτης' regular one).
     if (name && (lacksAskedFreeFrom(o.name, normalizeSearchText(name)) || lacksAskedFreeFrom(name, normalizeSearchText(o.name)))) problems.freeFrom.push(tag);
     if (name) {
-      if (!samePack(o.name, name) || quantityConflict(o.name, name)) problems.size.push(tag);
+      // Both sizes stated: compare the totals (12-17: «3x460g» = «1380g» was
+      // reported as a different size). Otherwise the pack/quantity guards.
+      const qa = netQuantity(o.name), qb = netQuantity(name);
+      const sizeDiffers = qa && qb && qa.per === qb.per ? !sameNetSize(o.name, name) : !samePack(o.name, name) || quantityConflict(o.name, name);
+      if (sizeDiffers) problems.size.push(tag);
       else if (variantConflict(o.name, name)) problems.variant.push(tag);
       else if (nameSimilarity(o.name, name) < 0.3) problems.name.push(tag);
     }
