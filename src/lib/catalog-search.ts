@@ -5,6 +5,7 @@
 // from a browser.
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
+import { after } from 'next/server';
 import { expandSearch, makeScorer, normalizeSearchText, lacksAskedFreeFrom } from '@/lib/search-rank';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
@@ -16,6 +17,63 @@ export type RecallOptions = {
   chains?: string[];
   candidateLimit: number;
 };
+
+// ── In-memory recall (2026-12-17) ────────────────────────────────────────────
+// Matching the words with translate(unaccent(lower(name))) LIKE … in SQL read
+// and folded all 90k product names on every search: 0.5–4 s alone, and eight
+// people searching at once made EVERY request on the site take 12–14 s
+// (persona round 8 + a load test). Now each server keeps the folded names in
+// memory — folded by the database itself, so matching is exactly as before —
+// built once and refreshed every 30 minutes in the background. A product
+// added or renamed shows in search within 30 minutes; prices and offers are
+// still read fresh for the rows found. The first search on a fresh server, and
+// any search while the list cannot be loaded, uses the old SQL recall (the list
+// is built after that response, via after()) — never slower than before.
+type IndexRow = { id: string; name: string; brand: string; updated: number; img: boolean; sm: string | null; chains: string[]; barcode: string };
+const INDEX_TTL_MS = 30 * 60 * 1000;
+let memo: { at: number; rows: IndexRow[] } | null = null;
+let pending: Promise<IndexRow[]> | null = null;
+
+async function loadIndex(): Promise<IndexRow[]> {
+  const rows = await prisma.$queryRaw<{ id: string; name: string; brand: string; updated_at: Date; img: boolean; supermarket: string | null; barcode: string | null; chains: string[] | null }[]>`
+    WITH m AS (
+      SELECT product_id, array_agg(DISTINCT supermarket) AS chains
+      FROM chain_product_mappings GROUP BY product_id
+    )
+    SELECT p.id,
+      translate(unaccent(lower(p.name)), 'ς', 'σ') AS name,
+      translate(unaccent(lower(COALESCE(p.brand, ''))), 'ς', 'σ') AS brand,
+      p.updated_at, (p.image_url IS NOT NULL) AS img, p.supermarket, p.barcode, m.chains
+    FROM products p LEFT JOIN m ON m.product_id = p.id
+    WHERE p.merged_into IS NULL
+  `;
+  return rows.map((r) => ({
+    id: r.id, name: r.name, brand: r.brand, updated: new Date(r.updated_at).getTime(),
+    img: r.img, sm: r.supermarket, chains: r.chains ?? [], barcode: r.barcode ?? '',
+  }));
+}
+
+/**
+ * Every listed product's folded name and brand, from this server's memory.
+ * Null while there is none yet (the caller uses SQL); `wait` (scripts) waits.
+ */
+export async function catalogIndex({ wait = false } = {}): Promise<IndexRow[] | null> {
+  // Emergency switch back to the SQL recall, no deploy needed (Vercel env).
+  if (process.env.CATALOG_RECALL === 'sql') return null;
+  if (memo && Date.now() - memo.at < INDEX_TTL_MS) return memo.rows;
+  if (!pending) {
+    const load = loadIndex()
+      .then((rows) => { memo = { at: Date.now(), rows }; return rows; })
+      .finally(() => { pending = null; });
+    pending = load;
+    // Keep this server alive until the list is built, without making the
+    // request that started it wait. Outside a request (scripts) there is no
+    // after(); the promise simply runs.
+    try { after(() => load.catch(() => {})); } catch { /* not in a request */ }
+  }
+  if (memo) return memo.rows; // stale: the old list now, the new one replaces it
+  return wait ? pending.catch(() => null) : null;
+}
 
 /**
  * Recall for a catalogue search: ids of the products whose name or brand has
@@ -45,7 +103,30 @@ export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<
   // Several words, any order (lib/search-query, persona test 2026-12-02):
   // every word somewhere in the name or brand ('all'), or any word as the
   // fallback; a query of only numbers keeps the old one-phrase match.
+  const index = await catalogIndex();
+  const onlyStore = o.mode === 'catalog' && o.supermarket && o.supermarket !== 'all' ? o.supermarket : null;
+  // The same filter and order as the SQL below, over the in-memory list.
+  const findIdsInMemory = (rows: IndexRow[], query: string, parsed: ParsedQuery, how: 'all' | 'any') => {
+    const groups = parsed.words.length > 0
+      ? parsed.words.map((w) => w.variants.slice(0, 12))
+      : [expandSearch(query).slice(0, 12)];
+    const has = (r: IndexRow, vs: string[]) => vs.some((v) => r.name.includes(v) || r.brand.includes(v));
+    const digits = /^\d{6,14}$/.test(q) ? q : null;
+    const head = parsed.words[0]?.text ?? normalizeSearchText(query);
+    const found: { id: string; first: boolean; updated: number }[] = [];
+    for (const r of rows) {
+      if (o.scope === 'withImage' && !r.img) continue;
+      if (onlyStore && r.sm !== onlyStore && !r.chains.includes(onlyStore)) continue;
+      if (o.chains?.length && !r.chains.some((c) => o.chains!.includes(c))) continue;
+      const words = how === 'all' ? groups.every((vs) => has(r, vs)) : groups.some((vs) => has(r, vs));
+      if (!words && !(digits && r.barcode.includes(digits))) continue;
+      found.push({ id: r.id, first: r.name.startsWith(head) || r.name.includes(` ${head}`), updated: r.updated });
+    }
+    found.sort((a, b) => (a.first === b.first ? b.updated - a.updated : a.first ? -1 : 1));
+    return found.slice(0, o.candidateLimit).map((x) => x.id);
+  };
   const findIds = async (query: string, parsed: ParsedQuery, how: 'all' | 'any') => {
+    if (index) return findIdsInMemory(index, query, parsed, how);
     const parts = parsed.words.length > 0
       ? parsed.words.map((w) => Prisma.sql`(${nameNorm} LIKE ANY (${likeAny(w.variants)}::text[]) OR ${brandNorm} LIKE ANY (${likeAny(w.variants)}::text[]))`)
       : [Prisma.sql`(${nameNorm} LIKE ANY (${likeAny(expandSearch(query))}::text[]) OR ${brandNorm} LIKE ANY (${likeAny(expandSearch(query))}::text[]))`];
