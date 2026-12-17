@@ -33,7 +33,12 @@ export default function AdminReports({ showMsg }) {
     else showMsg?.(res.error ?? "Σφάλμα", "err");
   }, [open, showMsg]);
 
-  useEffect(() => { load(); }, [load]);
+  // load() sets its own loading flag, so it runs from a timer rather than
+  // synchronously inside the effect (react-hooks/set-state-in-effect).
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [load]);
 
   const mark = async (id, resolved) => {
     const res = await resolvePriceReport({ id, resolved });
