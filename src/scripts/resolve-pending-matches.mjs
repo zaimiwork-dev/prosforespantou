@@ -32,7 +32,8 @@ dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { samePack } from '../lib/packaging.ts';
 import { sizeConflict } from '../lib/pack-info.ts';
-import { foldHomoglyphs } from '../lib/offer-similarity.ts';
+import { foldHomoglyphs, variantConflict } from '../lib/offer-similarity.ts';
+import { freeFromConflict } from '../lib/free-from.ts';
 
 const CHAIN = process.env.CHAIN;
 const SOURCE = process.env.SOURCE || 'web';
@@ -364,7 +365,7 @@ async function run() {
   );
   console.log(`   candidate pool: ${candidates.length} canonical Products`);
 
-  let resolved = 0, stillPending = 0, errors = 0, brandRejects = 0, hallucinations = 0, lowConf = 0, packRejects = 0, unclaimed = 0;
+  let resolved = 0, stillPending = 0, errors = 0, brandRejects = 0, hallucinations = 0, lowConf = 0, packRejects = 0, variantRejects = 0, unclaimed = 0;
   // Set when the free-tier daily allowance runs out mid-run (see MODEL note).
   let stoppedEarly = null;
   // Measured Groq token consumption — turns the free-tier drain estimate into
@@ -434,6 +435,13 @@ async function run() {
             // only, so «500ml» was matched to «560ml». Same guard as ingest-offers.
             rejectReason = `[size-conflict] size mismatch ('${pm.rawName}' vs '${cand.name}' [${cand.unitInfo ?? ''}])`;
             packRejects++;
+          } else if (variantConflict(pm.rawName, cand.name) || freeFromConflict(pm.rawName, cand.name)) {
+            // Variant guard (mapping audit 2026-12-17): 224 wrong mappings were
+            // another flavour / scent / Light / lactose-free of the same brand
+            // and size (Ariel Alpine on Ariel Color, Arla lactose-free on the
+            // ordinary cream cheese). Unsure → the Review queue, never a guess.
+            rejectReason = `[variant] another variant ('${pm.rawName}' vs '${cand.name}')`;
+            variantRejects++;
           } else {
             chosenProductId = cand.id;
           }
@@ -559,7 +567,7 @@ async function run() {
 
   console.log(`\n🏁 Resolver finished for chain="${CHAIN}" source="${SOURCE}"${DRY_RUN ? ' (DRY_RUN)' : ''}`);
   console.log(`   ✅ resolved:       ${resolved}${unclaimed ? ` (${unclaimed} cached only — offer no longer live, nothing written)` : ''}`);
-  console.log(`   ⚠️  still pending:  ${stillPending} (low-conf=${lowConf} brand-rej=${brandRejects} pack-rej=${packRejects} hallucination=${hallucinations})`);
+  console.log(`   ⚠️  still pending:  ${stillPending} (low-conf=${lowConf} brand-rej=${brandRejects} pack-rej=${packRejects} variant-rej=${variantRejects} hallucination=${hallucinations})`);
   console.log(`   ❌ errors:         ${errors}`);
   if (tokenedCalls > 0) {
     const avg = Math.round(tokensUsed / tokenedCalls);

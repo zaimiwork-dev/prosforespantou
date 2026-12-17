@@ -94,3 +94,6 @@ devserver.log
 
 # Sklavenitis local scheduled-task logs (scripts/windows/run-sklavenitis.ps1)
 /logs/
+
+# audit-mappings scratch outputs (written to the repo root)
+mapping-audit-*.json
