@@ -36,6 +36,7 @@ import path from 'node:path';
 import { samePack } from '../lib/packaging.ts';
 import { nameSimilarity, variantConflict, quantityConflict } from '../lib/offer-similarity.ts';
 import { withPublicDealVisibility } from '../lib/public-deal-filters.ts';
+import { lacksAskedFreeFrom, normalizeSearchText } from '../lib/search-rank.ts';
 import { fetchFeedHealth, feedAlarms } from '../lib/pipeline-health.ts';
 
 const { default: prisma } = await import('../lib/prisma.ts');
@@ -267,7 +268,7 @@ for (const c of chains) {
 const cards = [...pick.values()].slice(0, SAMPLE);
 step(`offer pages: ${cards.length}`);
 const pages = await pool(cards, 4, (c) => getJson(`${BASE}/api/v1/offers/${c.id}`));
-const problems = { cardPage: [], dbPrice: [], size: [], variant: [], name: [], rowPrice: [], rowEnded: [], falseCheapest: [], shelfOld: [], order: [], spread: [], count: [] };
+const problems = { freeFrom: [], cardPage: [], dbPrice: [], size: [], variant: [], name: [], rowPrice: [], rowEnded: [], falseCheapest: [], shelfOld: [], order: [], spread: [], count: [] };
 let compared = 0, rows = 0, failed = 0;
 for (let i = 0; i < cards.length; i++) {
   const card = cards[i];
@@ -290,6 +291,9 @@ for (let i = 0; i < cards.length; i++) {
     const price = r.type === 'offer' ? r.deal?.price : r.price;
     const chain = r.type === 'offer' ? r.deal?.chain : r.chain;
     const tag = `«${short(o.name, 38)}» (${o.chain}) vs ${chain} «${short(name, 38)}»`;
+    // «Χωρίς λακτόζη» compared with ordinary milk is dangerous, not cosmetic
+    // (persona r8 Ελένη: ΟΛΥΜΠΟΣ Μεγαλώνω lactose-free vs Μασούτης' regular one).
+    if (name && (lacksAskedFreeFrom(o.name, normalizeSearchText(name)) || lacksAskedFreeFrom(name, normalizeSearchText(o.name)))) problems.freeFrom.push(tag);
     if (name) {
       if (!samePack(o.name, name) || quantityConflict(o.name, name)) problems.size.push(tag);
       else if (variantConflict(o.name, name)) problems.variant.push(tag);
@@ -317,7 +321,7 @@ for (const k of Object.keys(problems)) problems[k] = uniq(problems[k]);
 out(`Checked **${cards.length}** offer pages (${failed} failed to load); **${compared}** had a comparison, **${rows}** comparison rows.`);
 out();
 const label = {
-  size: 'Different size compared', variant: 'Different variant compared', name: 'Names look like different products',
+  freeFrom: '«Χωρίς λακτόζη / γλουτένη» compared with an ordinary product', size: 'Different size compared', variant: 'Different variant compared', name: 'Names look like different products',
   falseCheapest: '«Φθηνότερο» that is not true', rowEnded: 'Comparison shows an offer that has ended', rowPrice: 'Comparison row price ≠ database',
   cardPage: 'Card price ≠ offer page', dbPrice: 'Offer page ≠ database', count: '«N stores» ≠ rows on the page',
   shelfOld: 'Regular (shelf) price older than 7 days', order: 'Rows not cheapest first', spread: 'Prices 3× apart for the «same» product',
@@ -330,7 +334,7 @@ if (failed > cards.length * 0.1) serious.push(`${failed} of ${cards.length} offe
 // Store names differ a lot for the same item («Υψηλής Παστερίωσης» vs «3,6%
 // Λιπαρά» on one barcode), so a variant or name doubt is something to look at;
 // a different SIZE, a false «Φθηνότερο» or a wrong price is serious.
-const seriousKinds = ['size', 'falseCheapest', 'rowEnded', 'cardPage', 'dbPrice', 'rowPrice'];
+const seriousKinds = ['freeFrom', 'size', 'falseCheapest', 'rowEnded', 'cardPage', 'dbPrice', 'rowPrice'];
 for (const k of seriousKinds) if (problems[k].length) serious.push(`${label[k]}: ${problems[k].length} (e.g. ${problems[k][0]}).`);
 for (const k of ['variant', 'name', 'count', 'shelfOld', 'order', 'spread']) if (problems[k].length) warns.push(`${label[k]}: ${problems[k].length} (e.g. ${problems[k][0]}).`);
 
