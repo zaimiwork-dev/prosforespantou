@@ -5,9 +5,14 @@
 # 2026-07-06 intermittently blocks even this machine's residential IP (blocks
 # have rotated on/off since June). Owner chose the free local path over a paid
 # proxy, so a Windows Scheduled Task runs this wrapper:
-#   - Sklavenitis Offers   daily 02:30 local  -> -Job offers
-#   - Sklavenitis Catalog  daily 03:00 local  -> -Job catalog (catalog + image mirror)
+#   - Sklavenitis Offers   daily 01:30 + catch-up 14:00 local  -> -Job offers
+#   - Sklavenitis Catalog  daily 03:00 + catch-up 14:40 local  -> -Job catalog (catalog + image mirror)
 #     (weekly until 2026-11-23; daily so regular prices are never a week old)
+#   The catch-up runs do nothing when that day's run already succeeded
+#   (logs\sklavenitis\last-ok-<job>.txt). StartWhenAvailable: a laptop that
+#   was asleep/off at the trigger runs it as soon as it is back (2026-12-18).
+#   The laptop only has to be ASLEEP and on the charger at night (wake timers
+#   are enabled on AC power only), not switched on.
 # Registration: scripts\windows\register-sklavenitis-tasks.ps1 (run once).
 #
 # Behavior on a 403 night: the adapter fails fast and this wrapper retries up
@@ -31,7 +36,22 @@ $Node = 'C:\Program Files\nodejs\node.exe'
 Set-Location $Repo
 $logDir = Join-Path $Repo 'logs\sklavenitis'
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Force $logDir | Out-Null }
+
+# Already done today (the night run, or an earlier catch-up)? Then the
+# afternoon catch-up trigger has nothing to do.
+$okFile = Join-Path $logDir ("last-ok-{0}.txt" -f $Job)
+$today = Get-Date -Format 'yyyy-MM-dd'
+if ((Test-Path $okFile) -and ((Get-Content $okFile -TotalCount 1) -eq $today)) { exit 0 }
+
 $log = Join-Path $logDir ("{0}-{1}.log" -f (Get-Date -Format 'yyyyMMdd-HHmm'), $Job)
+
+# Keep Windows awake for the whole run, retry waits included (2026-12-18). A
+# laptop woken by the task's timer goes back to sleep after ~2 idle minutes,
+# so on 12-17 the 60-min wait after a 403 never ended: attempts 2-4 never ran.
+Add-Type -Namespace Prosfores -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+$ES_CONTINUOUS = [uint32]2147483648
+$ES_SYSTEM_REQUIRED = [uint32]1
+[void][Prosfores.Power]::SetThreadExecutionState($ES_CONTINUOUS -bor $ES_SYSTEM_REQUIRED)
 
 # cmd.exe handles the >> redirection so PowerShell 5.1 never wraps the node
 # process's stderr into NativeCommandError records (scrapers log progress there).
@@ -66,7 +86,7 @@ $exit = 0
 for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
   Add-Content -Path $log -Value ("== {0} - attempt {1} of {2} ==" -f (Get-Date -Format 'u'), $attempt, $MaxAttempts)
   $exit = Invoke-Job
-  if ($exit -eq 0) { break }
+  if ($exit -eq 0) { Set-Content -Path $okFile -Value $today; break }
   if ($attempt -lt $MaxAttempts) {
     Add-Content -Path $log -Value ("== {0} - failed (exit {1}), next attempt in {2} min ==" -f (Get-Date -Format 'u'), $exit, $RetryMinutes)
     Start-Sleep -Seconds ($RetryMinutes * 60)
@@ -78,4 +98,5 @@ Get-ChildItem $logDir -Filter '*.log' |
   Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-45) } |
   Remove-Item -Force -ErrorAction SilentlyContinue
 
+[void][Prosfores.Power]::SetThreadExecutionState($ES_CONTINUOUS)
 exit $exit

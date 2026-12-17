@@ -19,9 +19,11 @@ $settings = New-ScheduledTaskSettingsSet `
   -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 15) `
   -ExecutionTimeLimit (New-TimeSpan -Hours 6)
 
+# Night run + afternoon catch-up (2026-12-18; the wrapper skips the catch-up
+# when the day's run already succeeded).
 $defs = @(
-  @{ Name = 'Sklavenitis Offers';  Args = '-Job offers';  Trigger = (New-ScheduledTaskTrigger -Daily -At 02:30) },
-  @{ Name = 'Sklavenitis Catalog'; Args = '-Job catalog'; Trigger = (New-ScheduledTaskTrigger -Daily -At 04:00) }
+  @{ Name = 'Sklavenitis Offers';  Args = '-Job offers';  Trigger = @((New-ScheduledTaskTrigger -Daily -At 01:30), (New-ScheduledTaskTrigger -Daily -At 14:00)) },
+  @{ Name = 'Sklavenitis Catalog'; Args = '-Job catalog'; Trigger = @((New-ScheduledTaskTrigger -Daily -At 03:00), (New-ScheduledTaskTrigger -Daily -At 14:40)) }
 )
 
 foreach ($d in $defs) {
