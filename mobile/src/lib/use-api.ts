@@ -16,6 +16,9 @@ export type ApiState<T> = {
   stale: boolean;
   // When `data` was fetched (ms epoch), for «τελευταία ενημέρωση».
   updatedAt: number | null;
+  // `data` is the fallbackKey's answer (another key's), shown until this key's
+  // own answer arrives.
+  placeholder: boolean;
   // A refresh() is running (pull-to-refresh spinner).
   refreshing: boolean;
   refresh: () => void;
@@ -24,12 +27,19 @@ export type ApiState<T> = {
 export function useApi<T>(
   key: string | null,
   fetcher: (signal: AbortSignal) => Promise<T>,
-  opts: { ttlMs?: number } = {},
+  // fallbackKey: every good answer is also kept there, and when this key has
+  // nothing yet the last one is shown (Home: the last feed, whatever stores or
+  // interests it was for, instead of an empty screen or an error).
+  opts: { ttlMs?: number; fallbackKey?: string } = {},
 ): ApiState<T> {
   const ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
+  const fallbackKey = opts.fallbackKey ?? null;
   const subscribeKey = useCallback((l: () => void) => (key === null ? () => {} : subscribe(key, l)), [key]);
   const getSnapshot = useCallback(() => (key === null ? IDLE : getState(key)), [key]);
   const state = useSyncExternalStore(subscribeKey, getSnapshot, getSnapshot);
+  const subscribeFallback = useCallback((l: () => void) => (fallbackKey === null ? () => {} : subscribe(fallbackKey, l)), [fallbackKey]);
+  const getFallback = useCallback(() => (fallbackKey === null ? IDLE : getState(fallbackKey)), [fallbackKey]);
+  const fallbackState = useSyncExternalStore(subscribeFallback, getFallback, getFallback);
 
   // The latest fetcher, for refresh() and the effect, without re-running the
   // effect each render (screens pass an inline function).
@@ -43,30 +53,34 @@ export function useApi<T>(
     if (key === null) return undefined;
     let cancelled = false;
     const held = releases.current;
+    if (fallbackKey !== null) void hydrate(fallbackKey);
     void hydrate(key).then(() => {
       if (cancelled) return;
       if (isFresh(getState(key).entry, ttlMs, Date.now())) return;
-      held.add(fetchKey(key, (s) => fetcherRef.current(s)));
+      held.add(fetchKey(key, (s) => fetcherRef.current(s), { copyTo: fallbackKey ?? undefined }));
     });
     return () => {
       cancelled = true;
       held.forEach((release) => release());
       held.clear();
     };
-  }, [key, ttlMs]);
+  }, [key, ttlMs, fallbackKey]);
 
   const refresh = useCallback(() => {
     if (key === null) return;
-    releases.current.add(fetchKey(key, (s) => fetcherRef.current(s), { manual: true }));
-  }, [key]);
+    releases.current.add(fetchKey(key, (s) => fetcherRef.current(s), { manual: true, copyTo: fallbackKey ?? undefined }));
+  }, [key, fallbackKey]);
 
-  const entry = state.entry as { data: T; fetchedAt: number } | undefined;
+  const own = state.entry as { data: T; fetchedAt: number } | undefined;
+  const fallback = own || key === null ? undefined : (fallbackState.entry as { data: T; fetchedAt: number } | undefined);
+  const entry = own ?? fallback;
   return {
     data: entry?.data,
     error: state.error,
     loading: key !== null && !entry && !state.error,
     stale: !!entry && state.error,
     updatedAt: entry?.fetchedAt ?? null,
+    placeholder: !own && !!fallback,
     refreshing: state.refreshing,
     refresh,
   };

@@ -63,13 +63,15 @@ export default function HomeScreen() {
   const only = onlyMine && myChains.length > 0;
   // The key carries the lists and the switch so any change refetches.
   const key = `feed:${myChains.join(',')}|${cats.join(',')}|${only ? 'only' : 'all'}`;
-  const feed = useApi(key, (signal) => api.feed({ chains: myChains, cats, only }, signal));
+  // fallbackKey: until this key's feed arrives, the last feed this phone had
+  // (other stores or interests) is shown, never an empty screen (persona r8).
+  const feed = useApi(key, (signal) => api.feed({ chains: myChains, cats, only }, signal), { fallbackKey: 'feed:last' });
   const { refresh } = feed;
   const data = feed.data;
   // «Για σένα»: from this phone's own taste, asked for once the feed is here so
   // it never repeats what the headline rows already show (lib/for-you).
   const shown = useMemo(() => (data ? shownIds(data.sections) : undefined), [data]);
-  const forYou = useForYou({ shown, ready: !!data });
+  const forYou = useForYou({ shown, ready: !!data && !feed.placeholder });
   const { refresh: refreshForYou } = forYou;
   const hidden = useHiddenForYou();
 

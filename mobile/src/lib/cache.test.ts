@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { formatUpdatedAt, isFresh, parseEntry, pickEvictions } from './cache';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RETRY_DELAY_MS, fetchKey, formatUpdatedAt, getState, isFresh, isRetryable, parseEntry, pickEvictions, resetCacheForTests } from './cache';
 
 describe('isFresh', () => {
   it('is fresh inside the ttl and stale after', () => {
@@ -47,5 +47,59 @@ describe('formatUpdatedAt', () => {
     const now = new Date(2026, 10, 11, 15, 0).getTime();
     expect(formatUpdatedAt(new Date(2026, 10, 11, 10, 32).getTime(), now)).toBe('10:32');
     expect(formatUpdatedAt(new Date(2026, 10, 5, 10, 32).getTime(), now)).not.toMatch(/:/);
+  });
+});
+
+// Persona round 8: Home failed on the first open while the server was starting.
+describe('fetchKey: one retry when a slow server leaves the screen empty', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    resetCacheForTests();
+  });
+  const err = (status?: number) => Object.assign(new Error('x'), status === undefined ? {} : { status });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  it('retries a timeout or a server error once, then shows the answer', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockRejectedValueOnce(err(0)).mockResolvedValueOnce({ ok: 1 });
+    fetchKey('k1', fetcher);
+    await settle();
+    expect(getState('k1').error).toBe(false);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(getState('k1').entry?.data).toEqual({ ok: 1 });
+    expect(getState('k1').error).toBe(false);
+  });
+
+  it('gives up after the second failure', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockRejectedValue(err(503));
+    fetchKey('k2', fetcher);
+    await settle();
+    await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(getState('k2').error).toBe(true);
+  });
+
+  it('does not retry no-signal errors or a 4xx', async () => {
+    expect(isRetryable(err())).toBe(false);
+    expect(isRetryable(err(404))).toBe(false);
+    expect(isRetryable(err(0))).toBe(true);
+    expect(isRetryable(err(500))).toBe(true);
+    const fetcher = vi.fn().mockRejectedValue(new TypeError('Network request failed'));
+    fetchKey('k3', fetcher);
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(getState('k3').error).toBe(true);
+  });
+
+  it('keeps a copy of a good answer under copyTo', async () => {
+    fetchKey('feed:ab', vi.fn().mockResolvedValue({ sections: [1] }), { copyTo: 'feed:last' });
+    await settle();
+    expect(getState('feed:last').entry?.data).toEqual({ sections: [1] });
   });
 });

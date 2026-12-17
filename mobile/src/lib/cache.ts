@@ -127,13 +127,26 @@ async function persist(key: string, entry: CacheEntry) {
   }
 }
 
+export const RETRY_DELAY_MS = 1500;
+
+// A slow server (our timeout, status 0) or a server error (5xx) is worth one
+// more try when the screen has nothing to show yet: the first request still
+// wakes the server, so the second usually answers at once (persona round 8:
+// Home failed on the first open while the server was starting). No signal (a
+// network error, no status) is not retried, so that message comes at once.
+export function isRetryable(e: unknown): boolean {
+  const status = (e as { status?: unknown } | null)?.status;
+  return typeof status === 'number' && (status === 0 || status >= 500);
+}
+
 // Starts (or joins) the request for `key`. Several screens asking for the same
 // key share one request; it is cancelled when the last of them lets go.
-// Returns that release function.
+// Returns that release function. `copyTo`: a good answer is also kept under
+// that key (useApi's `fallbackKey`: Home's last feed for any stores/interests).
 export function fetchKey<T>(
   key: string,
   fetcher: (signal: AbortSignal) => Promise<T>,
-  opts: { manual?: boolean } = {},
+  opts: { manual?: boolean; copyTo?: string } = {},
 ): () => void {
   let job = inflight.get(key);
   if (job) {
@@ -146,19 +159,33 @@ export function fetchKey<T>(
     // No entry yet: a failure before was a «no data» error; starting again is
     // a plain loading state. With an entry the banner stays until success.
     setState(key, { fetching: true, refreshing: !!opts.manual, ...(getState(key).entry ? {} : { error: false }) });
-    fetcher(ctrl.signal)
-      .then((data) => {
-        if (inflight.get(key)?.ctrl !== ctrl) return;
-        inflight.delete(key);
-        const entry: CacheEntry = { data, fetchedAt: Date.now() };
-        setState(key, { entry, error: false, fetching: false, refreshing: false });
-        void persist(key, entry);
-      })
-      .catch(() => {
-        if (inflight.get(key)?.ctrl !== ctrl) return;
-        inflight.delete(key);
-        setState(key, { error: true, fetching: false, refreshing: false });
-      });
+    const { copyTo } = opts;
+    const run = (attempt: number) => {
+      fetcher(ctrl.signal)
+        .then((data) => {
+          if (inflight.get(key)?.ctrl !== ctrl) return;
+          inflight.delete(key);
+          const entry: CacheEntry = { data, fetchedAt: Date.now() };
+          setState(key, { entry, error: false, fetching: false, refreshing: false });
+          void persist(key, entry);
+          if (copyTo && copyTo !== key) {
+            setState(copyTo, { entry });
+            void persist(copyTo, entry);
+          }
+        })
+        .catch((e: unknown) => {
+          if (inflight.get(key)?.ctrl !== ctrl) return;
+          if (attempt === 0 && !getState(key).entry && isRetryable(e)) {
+            setTimeout(() => {
+              if (inflight.get(key)?.ctrl === ctrl && !ctrl.signal.aborted) run(1);
+            }, RETRY_DELAY_MS);
+            return;
+          }
+          inflight.delete(key);
+          setState(key, { error: true, fetching: false, refreshing: false });
+        });
+    };
+    run(0);
   }
   const mine = job;
   let released = false;
