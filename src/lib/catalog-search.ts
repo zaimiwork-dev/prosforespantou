@@ -24,13 +24,19 @@ export type RecallOptions = {
 // people searching at once made EVERY request on the site take 12–14 s
 // (persona round 8 + a load test). Now each server keeps the folded names in
 // memory — folded by the database itself, so matching is exactly as before —
-// built once and refreshed every 30 minutes in the background. A product
-// added or renamed shows in search within 30 minutes; prices and offers are
-// still read fresh for the rows found. The first search on a fresh server, and
-// any search while the list cannot be loaded, uses the old SQL recall (the list
-// is built after that response, via after()) — never slower than before.
+// built once and refreshed every 6 hours in the background. A product added
+// or renamed shows in search within 6 hours; prices and offers are still read
+// fresh for the rows found. Only a search when the list cannot be loaded at
+// all uses the old SQL recall.
+//
+// The first search on a fresh server WAITS for the list (12-17). It used to run
+// the SQL recall meanwhile, and so did every search arriving during the 2-25 s
+// load: under a burst of traffic many fresh servers scanned all 90k names at
+// once (pg_stat_statements: 33 such scans averaging 28 s, worst 107 s), the
+// database's connection pool ran dry, and the night's imports could not log
+// in («authentication did not complete within 15000ms», 14 of 19 failed).
 type IndexRow = { id: string; name: string; brand: string; updated: number; img: boolean; sm: string | null; chains: string[]; barcode: string };
-const INDEX_TTL_MS = 30 * 60 * 1000;
+const INDEX_TTL_MS = 6 * 60 * 60 * 1000;
 let memo: { at: number; rows: IndexRow[] } | null = null;
 let pending: Promise<IndexRow[]> | null = null;
 
@@ -55,7 +61,8 @@ async function loadIndex(): Promise<IndexRow[]> {
 
 /**
  * Every listed product's folded name and brand, from this server's memory.
- * Null while there is none yet (the caller uses SQL); `wait` (scripts) waits.
+ * With nothing loaded yet: `wait` waits for the one shared load (searches do —
+ * see the note above); without it, null. Null also when the load failed.
  */
 export async function catalogIndex({ wait = false } = {}): Promise<IndexRow[] | null> {
   // Emergency switch back to the SQL recall, no deploy needed (Vercel env).
@@ -103,7 +110,7 @@ export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<
   // Several words, any order (lib/search-query, persona test 2026-12-02):
   // every word somewhere in the name or brand ('all'), or any word as the
   // fallback; a query of only numbers keeps the old one-phrase match.
-  const index = await catalogIndex();
+  const index = await catalogIndex({ wait: true });
   const onlyStore = o.mode === 'catalog' && o.supermarket && o.supermarket !== 'all' ? o.supermarket : null;
   // The same filter and order as the SQL below, over the in-memory list.
   const findIdsInMemory = (rows: IndexRow[], query: string, parsed: ParsedQuery, how: 'all' | 'any') => {
