@@ -23,7 +23,7 @@ export const DISPATCH_SLOTS: Record<string, string[]> = {
   h00: ['0 0 * * *', '30 0 * * *'], // My Market offers, barcode lookups
   h01: ['0 1 * * *'], // Σκλαβενίτης offers (no-op without PROXY_URL; the PC runs it)
   h02: ['15 2 * * *', '30 2 * * *', '45 2 * * *'], // Γαλαξίας, Bazaar offers, Market In
-  h03: ['0 3 * * *', '30 3 * * *', '45 3 * * *', '0 3 * * 4'], // AB offers, Μασούτης offers, Lidl catalog, Μασούτης leaflet (Thu)
+  h03: ['0 3 * * *', '15 3 * * *', '30 3 * * *', '45 3 * * *'], // AB offers, Μασούτης leaflet (daily since 12-17), Μασούτης offers, Lidl catalog
   h04: ['30 4 * * *'], // AB catalog
   h05: ['0 4 * * *', '0 5 * * 0'], // resolvers (after all offers), Wolt enrichment (Sun)
   h06: ['0 6 * * *', '15 6 * * *', '20 6 * * *', '30 6 * * *'], // My Market catalog, Lidl offers, Discount Markt, Μασούτης catalog

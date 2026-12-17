@@ -21,11 +21,10 @@ describe('job dispatch', () => {
   });
 
   it('runs weekly jobs only on their weekday', () => {
-    const thursday = new Date('2026-12-10T03:20:00Z');
     const friday = new Date('2026-12-11T03:20:00Z');
-    expect(dueCrons('h03', thursday)).toContain('0 3 * * 4');
-    expect(dueCrons('h03', friday)).not.toContain('0 3 * * 4');
     expect(dueCrons('h03', friday)).toContain('0 3 * * *');
+    expect(dueCrons('h03', friday)).toContain('15 3 * * *');
+    expect(dueCrons('h05', new Date('2026-12-14T05:10:00Z'))).toEqual(['0 4 * * *']);
     expect(dueCrons('h05', new Date('2026-12-13T05:10:00Z'))).toEqual(['0 4 * * *', '0 5 * * 0']);
     expect(dueCrons('h99', friday)).toBeNull();
   });
