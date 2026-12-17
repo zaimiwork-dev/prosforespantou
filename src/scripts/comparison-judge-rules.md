@@ -22,6 +22,8 @@ Counts written differently are the same count when the number matches: 8τεμ =
 
 **VARIANT** — a word that says WHICH product of the brand it is: flavour, scent, colour, shade or model number, grain or flour (Σίκαλης = rye, Σίτου = wheat, Ολικής = wholemeal), fat %, age range, or an edition the brand also sells without it (Ultra, Sensitive, Max, Pro, Plus, Light, Zero, 3σε1, Exotic).
 
+**Lactose-/gluten-free** (persona round 8: «Μεγαλώνω Χωρίς λακτόζη» was judged «same» as the ordinary Μεγαλώνω). «Χωρίς λακτόζη» / «Χωρίς γλουτένη» in one name only is a VARIANT on milk, yoghurt, cheese, cream, butter, pasta, bread, rusks, biscuits, flour, cereal, or breaded fish/chicken — brands sell those both ways, and a wrong «same» is a health risk. On a food that is free of it anyway (mayonnaise, mustard, vinegar, plant drinks, cured meat, crisps, tahini) it is only a claim: OMITTED.
+
 ## Step 3 — decide
 
 - **different** — the brands differ, or both names state the same kind of detail with different values (rye vs wheat, two different scents, 2 vs 5 refills, shade 5/0 vs 6/0, 21 vs 40 capsules, different sizes).
