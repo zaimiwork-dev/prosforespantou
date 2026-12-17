@@ -46,6 +46,10 @@
     {
       "path": "/api/cron/dispatch/h08",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/dispatch/h09",
+      "schedule": "0 9 * * *"
     }
   ]
 }

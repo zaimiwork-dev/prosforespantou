@@ -170,8 +170,23 @@ async function walkFilled(slugs, slug, depth = 0) {
     }
     complete = r.total != null && byId.size >= r.total;
   }
+  // Still short: the order shifts on every load, so another pass over the
+  // department shows products the first never did (12-09: meat 98/107).
+  for (let pass = 0; !complete && depth === 0 && pass < 2; pass++) {
+    await sleep(PACE_MS);
+    const again = await walkListing(`/el-gr/${slug}`);
+    for (const it of again.items) if (!byId.has(it.id)) byId.set(it.id, it);
+    complete = r.total != null && byId.size >= r.total;
+  }
   return { items: [...byId.values()], total: r.total, complete };
 }
+
+// A department may stay an item or two short: the shifting order can hide a
+// product from every pass (and an item without a price is counted but cannot
+// be read). The catalogue counts as partial only past that (2026-12-17: 4 of
+// 10 nights went red for 1-2 missing items of ~4,800, which hid real failures).
+export const shortBeyondTolerance = (seen, stated) =>
+  stated != null && stated - seen > Math.max(2, Math.ceil(stated * 0.01));
 
 // The whole catalogue (every department, de-duplicated by item id).
 // cachePath: reuse one walk across the catalogue and offer runs of a job.
@@ -182,12 +197,23 @@ export async function loadCatalog({ cachePath } = {}) {
   const byId = new Map();
   let stated = 0;
   let partial = false;
+  const walked = [];
   for (const t of tops) {
     const r = await walkFilled(slugs, t);
     stated += r.total ?? 0;
-    if (!r.complete) partial = true;
+    walked.push({ t, r });
     for (const it of r.items) if (!byId.has(it.id)) byId.set(it.id, it);
-    console.log(`   ${t}: ${r.items.length}/${r.total ?? '?'}${r.complete ? '' : ' — INCOMPLETE'}`);
+    console.log(`   ${t}: ${r.items.length}/${r.total ?? '?'}${r.complete ? '' : ' — short'}`);
+  }
+  for (const { t, r } of walked.filter((w) => !w.r.complete)) {
+    // The shop lists some departments under two addresses with the same total
+    // (2026-12-18: kreopoleio-1 116/116, kreopoleio-kreopoleio 112/116 — each
+    // address hides other products; the two together hold all 116).
+    const twins = walked.filter((w) => w.r.total === r.total && departmentOf(`/el-gr/${w.t}`) === departmentOf(`/el-gr/${t}`));
+    const seen = new Set(twins.flatMap((w) => w.r.items.map((it) => it.id))).size;
+    const short = shortBeyondTolerance(seen, r.total);
+    if (short) partial = true;
+    console.log(`   ${t}: ${seen}/${r.total ?? '?'} with its twin listings${twins.length > 1 ? '' : ' (none)'} — ${short ? 'INCOMPLETE' : 'OK'}`);
   }
   const out = { items: [...byId.values()], departments: tops.length, stated, partial };
   if (cachePath) fs.writeFileSync(cachePath, JSON.stringify(out));
