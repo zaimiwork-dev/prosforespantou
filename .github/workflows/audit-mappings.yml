@@ -19,9 +19,21 @@ on:
         default: '0'
         type: choice
         options: ['0', '1']
+      only:
+        description: 'Which mappings to judge: all bands, or only VARIANT (same-looking name, another variant/size/free-from; 2026-12-17)'
+        required: false
+        default: 'all'
+        type: choice
+        options: ['all', 'variant']
+      verdicts_run:
+        description: 'Reuse the verdicts of this earlier run id (its mapping-audit artifact) — apply after a reviewed dry run without asking Groq again'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
+  actions: read   # download an earlier run's verdicts (verdicts_run)
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
@@ -47,6 +59,14 @@ jobs:
             code=$(curl -s -o /dev/null -w "%{http_code}" -L --max-time 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36" "$u")
             echo "$code  $u"
           done
+      - name: Reuse an earlier run's verdicts
+        if: ${{ github.event.inputs.verdicts_run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: mapping-audit
+          run-id: ${{ github.event.inputs.verdicts_run }}
+          github-token: ${{ github.token }}
+          path: .
       - run: node src/scripts/audit-mappings.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -54,6 +74,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           LLM: '1'
           APPLY: ${{ github.event.inputs.apply }}
+          AUDIT_ONLY: ${{ github.event.inputs.only }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

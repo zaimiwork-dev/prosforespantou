@@ -11,7 +11,16 @@
 //   - PACK    name agrees, pack disagrees  → report only (packCount quirks —
 //             "2 Pack" vs "2x", "+1Δώρο" spellings — false-positive too often
 //             to auto-delete; the comparison UI guards per-render via samePack)
+//   - VARIANT name agrees (≥ 0.5, same pack) but says another variant, size
+//             or free-from (lib/free-from) — 2026-12-17: Gillette Mach3 heads on
+//             Blue3 razors, Ariel Alpine on Ariel Color, Viva 250 ml on the 1 l,
+//             Ben & Jerry's vegan on the dairy tub. ~1,000 such name-matched
+//             mappings, 890 of them from the June matcher (no variant guard).
 //   - OK      otherwise
+//
+// The chain's name is the store's OWN current name (mapping.item_name, kept by
+// every catalogue run), else its latest offer name. Mappings proven by the
+// item's own barcode (matched_via 'barcode') are not audited by name.
 //
 // Name score alone CANNOT safely separate good from bad: canonical names are
 // often wolt-era hyper-abbreviations ("ΜΩΡΟΠ.FOR ALL KARITE 90T") or even
@@ -22,7 +31,9 @@
 //   1. delete the ChainProductMapping row
 //   2. unlink that chain SKU's discounts (productId → null; rows stay visible
 //      display-first, re-resolved properly through the Review queue)
-//   3. delete PriceSnapshots for (productId, chain) when the chain no longer
+//   3. delete the match_cache rows that would bind the same names to the same
+//      product again on the next offer run (ingest-offers step 3)
+//   4. delete PriceSnapshots for (productId, chain) when the chain no longer
 //      has ANY link to the product — those snapshots recorded a different
 //      product's price and poison the honest-pricing history
 //
@@ -40,8 +51,9 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { nameSimilarity } from '../lib/offer-similarity.ts';
+import { nameSimilarity, quantityConflict, variantConflict } from '../lib/offer-similarity.ts';
 import { samePack } from '../lib/packaging.ts';
+import { freeFromConflict } from '../lib/free-from.ts';
 
 const APPLY = process.env.APPLY === '1';
 const LLM = process.env.LLM === '1' || APPLY; // applying requires verdicts
@@ -115,9 +127,9 @@ Reply with strict JSON: {"verdicts": ["same"|"different"|"unsure", ...]} with ex
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
 
-  const mappings = await prisma.chainProductMapping.findMany({
+  const mappings = (await prisma.chainProductMapping.findMany({
     include: { product: { select: { id: true, name: true } } },
-  });
+  })).filter((m) => m.matchedVia !== 'barcode');
   console.log(`${mappings.length} mappings to audit`);
 
   // Latest offer name per (chain, itemcode) — ordered asc so the last write
@@ -128,17 +140,23 @@ async function run() {
     select: { supermarket: true, chainItemcode: true, productName: true },
   });
   const offerName = new Map();
-  for (const o of offers) offerName.set(`${o.supermarket}::${o.chainItemcode}`, o.productName);
+  const offerNamesOf = new Map();
+  for (const o of offers) {
+    const k = `${o.supermarket}::${o.chainItemcode}`;
+    offerName.set(k, o.productName);
+    offerNamesOf.set(k, [...(offerNamesOf.get(k) ?? []), o.productName]);
+  }
   console.log(`${offerName.size} (chain, itemcode) pairs carry an offer name`);
 
   const bad = [];
   const suspect = [];
   const packOnly = [];
+  const variant = [];
   let unknown = 0;
   let ok = 0;
 
   for (const m of mappings) {
-    const name = offerName.get(`${m.supermarket}::${m.chainItemcode}`);
+    const name = m.itemName || offerName.get(`${m.supermarket}::${m.chainItemcode}`);
     if (!name) { unknown += 1; continue; }
     const score = nameSimilarity(name, m.product.name);
     const packOk = samePack(name, m.product.name);
@@ -155,6 +173,7 @@ async function run() {
     if (score < HARD_FLOOR) bad.push(row);
     else if (score < SUSPECT_FLOOR) suspect.push(row);
     else if (!packOk) packOnly.push(row);
+    else if (name !== m.product.name && (variantConflict(name, m.product.name) || quantityConflict(name, m.product.name) || freeFromConflict(name, m.product.name))) variant.push(row);
     else ok += 1;
   }
 
@@ -162,7 +181,7 @@ async function run() {
   suspect.sort((a, b) => a.score - b.score);
   packOnly.sort((a, b) => b.score - a.score);
 
-  console.log(`\nOK ${ok} · BAD ${bad.length} · SUSPECT ${suspect.length} · PACK-only ${packOnly.length} · no-offer-name ${unknown}`);
+  console.log(`\nOK ${ok} · BAD ${bad.length} · SUSPECT ${suspect.length} · PACK-only ${packOnly.length} · VARIANT ${variant.length} · no-store-name ${unknown}`);
   console.log('\n── BAD (sample of 25) ──');
   for (const r of bad.slice(0, 25)) {
     console.log(`  [${r.score}${r.packOk ? '' : ' PACK'}] ${r.chain}/${r.itemcode}`);
@@ -175,14 +194,20 @@ async function run() {
     console.log(`      chain: ${r.offerName}`);
     console.log(`      canon: ${r.productName}`);
   }
-  console.log('\n── PACK-only (sample of 10, report-only) ──');
+  console.log('\n── VARIANT (sample of 15) ──');
+  for (const r of variant.slice(0, 15)) {
+    console.log(`  [${r.score}] ${r.chain}/${r.itemcode}`);
+    console.log(`      chain: ${r.offerName}`);
+    console.log(`      canon: ${r.productName}`);
+  }
+  console.log('\n── PACK-only (sample of 10) ──');
   for (const r of packOnly.slice(0, 10)) {
     console.log(`  [${r.score}] ${r.chain}/${r.itemcode}`);
     console.log(`      chain: ${r.offerName}`);
     console.log(`      canon: ${r.productName}`);
   }
 
-  writeFileSync('./mapping-audit-report.json', JSON.stringify({ bad, suspect, packOnly }, null, 2));
+  writeFileSync('./mapping-audit-report.json', JSON.stringify({ bad, suspect, packOnly, variant }, null, 2));
   console.log(`\nFull report → mapping-audit-report.json`);
 
   if (!LLM) {
@@ -197,7 +222,8 @@ async function run() {
 
   const cache = existsSync(VERDICT_CACHE) ? JSON.parse(readFileSync(VERDICT_CACHE, 'utf8')) : {};
   const keyOf = (r) => `${r.chain}::${r.itemcode}`;
-  const candidates = [...bad, ...suspect, ...packOnly];
+  // AUDIT_ONLY=variant judges just the new band (a smaller Groq budget).
+  const candidates = process.env.AUDIT_ONLY === 'variant' ? variant : [...bad, ...suspect, ...packOnly, ...variant];
   const todo = candidates.filter((r) => !cache[keyOf(r)]);
   console.log(`\nLLM pass: ${candidates.length} questionable mappings, ${todo.length} not yet judged`);
 
@@ -261,6 +287,7 @@ async function run() {
   console.log(`\nAPPLY: fixing ${different.length} verdict=different mappings…`);
   let unlinked = 0;
   let snapshotsDeleted = 0;
+  let cacheDeleted = 0;
   for (const r of different) {
     await prisma.chainProductMapping.delete({ where: { id: r.mappingId } });
     const res = await prisma.discount.updateMany({
@@ -268,6 +295,11 @@ async function run() {
       data: { productId: null },
     });
     unlinked += res.count;
+    // The name cache would bind the same names to the same product on the next
+    // offer run (ingest-offers step 3) — drop those rows too.
+    const names = [...new Set([r.offerName, ...(offerNamesOf.get(`${r.chain}::${r.itemcode}`) ?? [])])];
+    const c = await prisma.matchCache.deleteMany({ where: { supermarket: r.chain, productId: r.productId, rawName: { in: names } } });
+    cacheDeleted += c.count;
   }
   // Snapshot cleanup AFTER all unlinks, so "does the chain still link to the
   // product" sees the final state. A surviving link = either another (good)
@@ -290,7 +322,7 @@ async function run() {
     });
     snapshotsDeleted += res.count;
   }
-  console.log(`Deleted ${different.length} mappings · unlinked ${unlinked} discounts · removed ${snapshotsDeleted} poisoned snapshots`);
+  console.log(`Deleted ${different.length} mappings · unlinked ${unlinked} discounts · ${cacheDeleted} name-cache rows · removed ${snapshotsDeleted} poisoned snapshots`);
   await prisma.$disconnect();
 }
 
