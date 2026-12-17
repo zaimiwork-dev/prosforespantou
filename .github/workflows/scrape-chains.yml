@@ -1385,17 +1385,29 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npx prisma generate
+      # Links whose item code now names another variant/size (lib/link-drift,
+      # 12-17). Stops itself (red step, nothing written) on an unusually large
+      # number; the recount below still runs.
+      - name: Switch off links whose item code now names another product
+        run: node src/scripts/link-drift-guard.mjs
+        env:
+          APPLY: '1'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - name: Recompute comparison counts and «Φθηνότερο»
+        if: ${{ !cancelled() }}
         run: node src/scripts/recompute-comparison-counts.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - name: Recompute hotScore (folds in the cheapest flag)
+        if: ${{ !cancelled() }}
         run: node src/scripts/recompute-hotness.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - name: Refresh the site's cached lists
+        if: ${{ !cancelled() }}
         run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('comparison counts'))"
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
