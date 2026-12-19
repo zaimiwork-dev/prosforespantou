@@ -88,26 +88,35 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
         // naming only one would send the shopper to it for no reason.
         const best = row.price - cheapest.price < 0.005;
         const diff = row.price - cheapest.price;
+        // The store's product name runs the row's full width under the store
+        // and price (beside the price it wrapped to 9 lines in large text).
         const body = (
           <>
-            <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
-            <View style={styles.mid}>
-              <Text style={styles.chain}>{name}</Text>
-              {row.title ? <Text style={styles.itemName}>{row.title}</Text> : null}
-              {row.size ? <Text style={styles.note}>{row.size}</Text> : null}
-              {best ? <Text style={styles.best}>Φθηνότερα</Text> : null}
-              {row.kind === 'current' ? <Text style={styles.current}>Αυτή η προσφορά</Text> : null}
-              {row.kind === 'shelf' ? (
-                <Text style={styles.note}>
-                  Κανονική τιμή{row.checkedAt ? ` · ελέγχθηκε ${formatShortDate(row.checkedAt)}` : ''}
-                </Text>
-              ) : null}
+            <View style={styles.top}>
+              <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+              <View style={styles.mid}>
+                <Text style={styles.chain}>{name}</Text>
+                {!row.title && row.size ? <Text style={styles.note}>{row.size}</Text> : null}
+                {best ? <Text style={styles.best}>Φθηνότερα</Text> : null}
+                {row.kind === 'current' ? <Text style={styles.current}>Αυτή η προσφορά</Text> : null}
+                {row.kind === 'shelf' ? (
+                  <Text style={styles.note}>
+                    Κανονική τιμή{row.checkedAt ? ` · ελέγχθηκε ${formatShortDate(row.checkedAt)}` : ''}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={styles.right}>
+                <Text style={styles.price}>{formatPrice(row.price)}</Text>
+                {row.unit ? <Text style={styles.sub}>{formatUnitPrice(row.unit)}</Text> : null}
+                {!best && diff > 0.004 ? <Text style={styles.diff}>+{formatPrice(diff)}</Text> : null}
+              </View>
             </View>
-            <View style={styles.right}>
-              <Text style={styles.price}>{formatPrice(row.price)}</Text>
-              {row.unit ? <Text style={styles.sub}>{formatUnitPrice(row.unit)}</Text> : null}
-              {!best && diff > 0.004 ? <Text style={styles.diff}>+{formatPrice(diff)}</Text> : null}
-            </View>
+            {row.title ? (
+              <Text style={styles.itemName}>
+                {row.title}
+                {row.size ? ` · ${row.size}` : ''}
+              </Text>
+            ) : null}
           </>
         );
         const rowStyle = [styles.row, best && styles.rowBest];
@@ -163,10 +172,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     leadLine: { ...T.text.bodyStrong, color: C.good, marginBottom: Space[2] },
     list: { gap: Space[1] },
     row: {
-      flexDirection: 'row',
-      alignItems: 'center',
       minHeight: 64,
-      gap: Space[3],
+      gap: Space[1],
       borderRadius: Radius.md,
       borderWidth: 1,
       borderColor: 'transparent',
@@ -184,10 +191,12 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       elevation: 3,
     },
     pressed: { opacity: 0.85 },
+    top: { flexDirection: 'row', alignItems: 'center', gap: Space[3] },
     dot: { width: 12, height: 12, borderRadius: 6 },
     mid: { flex: 1, gap: 2 },
     chain: { ...T.text.title, fontFamily: Fonts.sans700, color: C.ink },
-    itemName: { ...T.text.secondary, color: C.ink2 },
+    // Lined up with the store name (dot 12 + gap).
+    itemName: { ...T.text.secondary, color: C.ink2, marginLeft: 12 + Space[3] },
     sub: { ...T.text.secondary, color: C.ink3Text, textAlign: 'right' },
     note: { ...T.text.secondary, color: C.ink3Text },
     current: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.brandText },

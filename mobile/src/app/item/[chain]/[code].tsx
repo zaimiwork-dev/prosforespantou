@@ -133,7 +133,7 @@ export default function ItemScreen() {
         {prices.length === 0 ? (
           <Text style={styles.empty}>Δεν έχουμε σημερινή τιμή για αυτό το προϊόν.</Text>
         ) : (
-          <PriceRows prices={prices} />
+          <PriceRows prices={prices} self={{ chain: item.chain, code: item.code }} />
         )}
       </View>
 
@@ -200,8 +200,10 @@ function ItemActions({ chain, code, name, own, imageUrl, productId }: {
 }
 
 // Cheapest first, like the offer page's «Σε άλλα καταστήματα». Offer rows open
-// that offer; a regular price is not tappable.
-function PriceRows({ prices: allPrices }: { prices: PricePoint[] }) {
+// that offer; a regular price opens that store's item (when the server sends
+// its code and it is not this page). The store's own name runs full width
+// under the store and price, never cut (persona test r8, Ελένη).
+function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { chain: string; code: string } }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -222,30 +224,38 @@ function PriceRows({ prices: allPrices }: { prices: PricePoint[] }) {
         const diff = row.price - cheapest;
         const body = (
           <>
-            <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
-            <View style={styles.mid}>
-              <Text style={styles.chain}>{name}</Text>
-              {/* The store's own name for it, so the shopper can see it is the same
-                  product and size (round 5, a dietitian checking every row). */}
-              {row.name ? <Text style={styles.rowName} numberOfLines={2}>{row.name}</Text> : null}
-              {isBest ? <Text style={styles.best}>Φθηνότερα</Text> : null}
-              <Text style={row.kind === 'offer' ? styles.offerTag : styles.shelfTag}>
-                {row.kind === 'offer' ? 'Σε προσφορά' : 'Κανονική τιμή'}
-              </Text>
+            <View style={styles.top}>
+              <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+              <View style={styles.mid}>
+                <Text style={styles.chain}>{name}</Text>
+                {isBest ? <Text style={styles.best}>Φθηνότερα</Text> : null}
+                <Text style={row.kind === 'offer' ? styles.offerTag : styles.shelfTag}>
+                  {row.kind === 'offer' ? 'Σε προσφορά' : 'Κανονική τιμή'}
+                </Text>
+              </View>
+              <View style={styles.right}>
+                <Text style={styles.rowPrice}>{formatPrice(row.price)}</Text>
+                {diff > 0.004 ? <Text style={styles.diff}>+{formatPrice(diff)}</Text> : null}
+              </View>
             </View>
-            <View style={styles.right}>
-              <Text style={styles.rowPrice}>{formatPrice(row.price)}</Text>
-              {diff > 0.004 ? <Text style={styles.diff}>+{formatPrice(diff)}</Text> : null}
-            </View>
+            {/* The store's own name for it, so the shopper can see it is the same
+                product and size (round 5, a dietitian checking every row). */}
+            {row.name ? <Text style={styles.rowName}>{row.name}</Text> : null}
           </>
         );
         const rowStyle = [styles.row, isBest && styles.rowBest];
-        return row.kind === 'offer' && row.offerId ? (
+        const open =
+          row.kind === 'offer' && row.offerId
+            ? () => router.push({ pathname: '/offer/[id]', params: { id: row.offerId as string } })
+            : row.kind === 'shelf' && row.code && !(row.chain === self.chain && row.code === self.code)
+              ? () => router.push({ pathname: '/item/[chain]/[code]', params: { chain: row.chain, code: row.code as string } })
+              : null;
+        return open ? (
           <Pressable
             key={`${row.chain}-${i}`}
-            onPress={() => router.push({ pathname: '/offer/[id]', params: { id: row.offerId as string } })}
+            onPress={open}
             accessibilityRole="button"
-            accessibilityLabel={`${name}, ${formatPrice(row.price)}, σε προσφορά`}
+            accessibilityLabel={`${name}${row.name ? `, ${row.name}` : ''}, ${formatPrice(row.price)}, ${row.kind === 'offer' ? 'σε προσφορά' : 'κανονική τιμή'}`}
             style={({ pressed }) => [rowStyle, pressed && styles.pressed]}>
             {body}
           </Pressable>
@@ -290,10 +300,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     showAll: { marginTop: Space[3], minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface },
     showAllText: { ...T.text.button, color: C.brandText },
     row: {
-      flexDirection: 'row',
-      alignItems: 'center',
       minHeight: 64,
-      gap: Space[3],
+      gap: Space[1],
       borderRadius: Radius.md,
       borderWidth: 1,
       borderColor: 'transparent',
@@ -310,11 +318,13 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       elevation: 3,
     },
     pressed: { opacity: 0.85 },
+    top: { flexDirection: 'row', alignItems: 'center', gap: Space[3] },
     dot: { width: 12, height: 12, borderRadius: 6 },
     mid: { flex: 1, gap: 2 },
     chain: { ...T.text.title, fontFamily: Fonts.sans700, color: C.ink },
     best: { ...T.text.badge, color: C.good },
-    rowName: { ...T.text.secondary, color: C.ink3Text },
+    // Lined up with the store name (dot 12 + gap).
+    rowName: { ...T.text.secondary, color: C.ink3Text, marginLeft: 12 + Space[3] },
     offerTag: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
     shelfTag: { ...T.text.secondary, color: C.ink3Text },
     right: { alignItems: 'flex-end' },

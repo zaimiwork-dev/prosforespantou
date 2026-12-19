@@ -33,6 +33,8 @@ export type PricePoint = {
   offerId?: string | null;
   // The store's own item name (display only, item page rows; added 2026-12-06).
   name?: string | null;
+  // Shelf rows: the store's item code → the app opens /item/[chain]/[code] (2026-12-19).
+  code?: string | null;
 };
 
 export type WatchAlert = {

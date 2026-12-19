@@ -41,6 +41,8 @@ export type RivalRow = {
   // the app prints it on the item page's price rows (persona round 5: «I can't
   // verify it is the same product»). Optional; display only.
   name?: string | null;
+  // Shelf rows: the store's item code, so the app can open that item (r8).
+  code?: string | null;
 };
 
 type ComparisonArgs = {
@@ -156,7 +158,7 @@ export function comparisonRivals({
     if (source.supermarket) excludedChains.add(source.supermarket);
     for (const d of pool) if (d.supermarket) excludedChains.add(d.supermarket);
     for (const row of pickShelfRows({ snapshots: shelfSnaps.map((sn) => ({ ...sn, name: snapshotName ? snapshotName(sn) ?? null : null })), excludedChains, freshChains, now })) {
-      rows.push({ supermarket: row.supermarket, price: row.price, rowType: 'shelf', name: row.name ?? null });
+      rows.push({ supermarket: row.supermarket, price: row.price, rowType: 'shelf', name: row.name ?? null, ...(row.code ? { code: row.code } : {}) });
     }
   }
 
