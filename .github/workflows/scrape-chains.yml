@@ -108,6 +108,7 @@ on:
           - ab-pq-probe
           - ab-pq-recover
           - sklavenitis-offers-probe
+          - sklavenitis-photo-probe
           - sklavenitis-offers
           - mymarket-offers
           - lidl-offers
@@ -375,6 +376,24 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           # Intentionally no PROXY_URL: this tests whether GitHub's direct IP is
           # currently served. One dry-run page only; no writes/deactivation.
+
+  # 2026-12-19 (owner: barcodes are the one big item). Σκλαβενίτης blocks
+  # GitHub on its PAGES; this checks whether its PRODUCT PHOTOS (where the back
+  # of the pack shows the printed barcode) are served to GitHub too. Ten
+  # photos + the offers page for contrast; no DB, no writes, no proxy.
+  sklavenitis-photo-probe:
+    if: github.event.inputs.chain == 'sklavenitis-photo-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch ten product photos and the offers page
+        run: |
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+          for p in 1506512/0 1506512/1 1506512/2 1506512/3 1423252/1 1423252/2 1648174/4 1700730/3 1650836/1 5494901/1; do
+            curl -s -A "$UA" -o /dev/null -w "photo $p: %{http_code} %{size_download} bytes\n" "https://www.sklavenitis.gr/images/2160x2160/1/jpg/files/products/$p.jpg"
+            sleep 2
+          done
+          curl -s -A "$UA" -o /dev/null -w "offers page: %{http_code} %{size_download} bytes\n" "https://www.sklavenitis.gr/sylloges/prosfores-hamiles-times/"
 
   # Γαλαξίας (owner 2026-11-23: «we need offers from galaksias»). One walk of
   # the shop's public Magento GraphQL (~10k products, ~5 min) feeds three
