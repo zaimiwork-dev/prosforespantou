@@ -6,7 +6,8 @@
 # have rotated on/off since June). Owner chose the free local path over a paid
 # proxy, so a Windows Scheduled Task runs this wrapper:
 #   - Sklavenitis Offers   daily 01:30 + catch-up 14:00 local  -> -Job offers
-#   - Sklavenitis Catalog  daily 03:00 + catch-up 14:40 local  -> -Job catalog (catalog + image mirror)
+#   - Sklavenitis Catalog  daily 03:00 + catch-up 14:40 local  -> -Job catalog (catalog + image mirror
+#     + photo barcodes, 2026-12-19)
 #     (weekly until 2026-11-23; daily so regular prices are never a week old)
 #   The catch-up runs do nothing when that day's run already succeeded
 #   (logs\sklavenitis\last-ok-<job>.txt). StartWhenAvailable: a laptop that
@@ -91,6 +92,15 @@ for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
     Add-Content -Path $log -Value ("== {0} - failed (exit {1}), next attempt in {2} min ==" -f (Get-Date -Format 'u'), $exit, $RetryMinutes)
     Start-Sleep -Seconds ($RetryMinutes * 60)
   }
+}
+
+# Barcodes from Sklavenitis' own product photos (2026-12-19, owner: every item
+# must carry its real barcode). After a good catalog night only (a failed one
+# means the site is refusing this PC). Its own budget: about 2 h, up to 4500
+# photos, read in memory and dropped; it stops at the first 403/429. Its exit
+# code never fails the catalog job. State: logs\sklavenitis\photo-state.json.
+if ($Job -eq 'catalog' -and $exit -eq 0) {
+  [void](Invoke-Step 'photo barcodes' "`"$Node`" src\scripts\sklavenitis-photo-barcodes.mjs")
 }
 
 # Prune logs older than 45 days so the folder cannot grow unbounded.
