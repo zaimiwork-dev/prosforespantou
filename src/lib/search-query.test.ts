@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { correctQuery, correctWord, greekFromLatin, greekSoundKey, latinSoundKeys, parseQuery, latinFromGreek } from './search-query';
+import { apostropheForms, correctQuery, correctWord, greekFromLatin, greekSoundKey, latinSoundKeys, parseQuery, latinFromGreek } from './search-query';
 import { rankSearchResults } from './search-rank';
 
 describe('parseQuery', () => {
@@ -157,5 +157,29 @@ describe('Latin brands written in Greek letters (persona round 4)', () => {
     expect(latinFromGreek('παμπερς'.replace('ς', 'σ'), vocab)).toBe('pampers');
     expect(correctWord('νεσκουικ', vocab)).toBe('nesquik');
     expect(latinFromGreek('νερο', vocab)).toBeNull();
+  });
+});
+
+describe('apostrophes (persona round 8: «kelloggs» found 1 offer, «Kellogg\'s» 17)', () => {
+  it('a word without one gets the ways stores write it', () => {
+    expect(apostropheForms('kelloggs')).toEqual(["kellogg's", 'kellogg\u2019s', 'kellogg\u0384s']);
+    expect(apostropheForms('lays')).toContain("lay's");
+    expect(apostropheForms('loreal')).toContain("l'oreal");
+    expect(apostropheForms('lor')).toContain("l'or");
+    expect(apostropheForms('γαλα')).toEqual([]);
+    expect(apostropheForms('glass')).toEqual([]);
+  });
+
+  it('a typed apostrophe (any mark) also matches the others and none', () => {
+    expect(apostropheForms('kellogg\u2019s')).toEqual(expect.arrayContaining(['kelloggs', "kellogg's", 'kellogg\u0384s']));
+    expect(apostropheForms("l'oreal")).toContain('loreal');
+  });
+
+  it('every store\'s spelling is found, both ways round', () => {
+    const rows = ["Kellogg's Coco Pops Δημητριακά 375g", 'KELLOGG\u2019S Frosties 375g', 'Kelloggs Krave Caramel Biscuit 410g']
+      .map((productName) => ({ productName, category: 'Πρωινό & Ροφήματα' }));
+    for (const q of ['kelloggs', "Kellogg's", 'kellogg\u2019s']) expect(rankSearchResults(q, rows)).toHaveLength(3);
+    expect(rankSearchResults('loreal', [{ productName: "L'Oréal Paris Elvive Σαμπουάν 400ml", category: null }])).toHaveLength(1);
+    expect(parseQuery('hellmanns μαγιονεζα').words[0].variants).toContain("hellmann's");
   });
 });

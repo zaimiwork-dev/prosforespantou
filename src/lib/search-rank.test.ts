@@ -220,3 +220,75 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(strong('γιαουρτι', [deal('ΦΑΓΕ Total Γιαούρτι 0% Λιπαρά 500g', 'Γαλακτοκομικά & Είδη Ψυγείου'), deal('ΦΑΓΕ Total Γιαούρτι 2% 500g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(2);
   });
 });
+
+// Persona round 8 (12-17), real names from the 12-19 offers.
+describe('a meat search means the meat; «κρασί» = «οίνος» (persona round 8)', () => {
+  const deal = (productName: string, category: string) => ({ productName, category });
+  const meat = 'Κρέας & Ψάρι';
+  const strong = (query: string, deals: ReturnType<typeof deal>[]) => {
+    const ranked = rankSearchScored(query, deals);
+    const top = ranked[0]?.score ?? 0;
+    return ranked.filter((r) => isStrongMatch(r.score, top, r.plain)).map((r) => r.deal.productName);
+  };
+  const beef = [
+    deal('Ύψηστον Μπιφτέκι Μοσχάρι Κατεψυγμένο 520gr', 'Κατεψυγμένα'),
+    deal('Του Μπαμπά Burger Μοσχάρι Angus Κατεψυγμένο', 'Κατεψυγμένα'),
+    deal('VIFON Noodles Στιγμής με γεύση Μοσχάρι', 'Είδη Παντοπωλείου'),
+    deal('ΑΡ-ΚΑΣ ΜΠΑΤΑΝΙΑΝ προσούτο μοσχάρι σε φέτες', 'Τυριά & Αλλαντικά'),
+    deal('Gerber Organic Μοσχαράκι Με Λαχανικά Bio 190gr', 'Βρεφικά Είδη'),
+    deal('Μοσχάρι Γάλακτος Κόντρα Ολλανδίας Με Οστό Τιμή Κιλού', meat),
+    deal('Ελιά Σπάλα Μοσχάρι Γάλακτος Ολλανδίας Άνευ Οστού', meat),
+  ];
+
+  it('«μοσχαρι»: beef cuts are the full matches, burgers / noodles / cold cuts / baby jars come after', () => {
+    expect(strong('μοσχαρι', beef).sort()).toEqual(['Ελιά Σπάλα Μοσχάρι Γάλακτος Ολλανδίας Άνευ Οστού', 'Μοσχάρι Γάλακτος Κόντρα Ολλανδίας Με Οστό Τιμή Κιλού']);
+    const order = rankSearchResults('μοσχαρι', beef).map((d) => d.productName);
+    expect(order).toHaveLength(beef.length); // still found
+    expect(order.slice(0, 2).sort()).toEqual(['Ελιά Σπάλα Μοσχάρι Γάλακτος Ολλανδίας Άνευ Οστού', 'Μοσχάρι Γάλακτος Κόντρα Ολλανδίας Με Οστό Τιμή Κιλού']);
+  });
+
+  it('«κοτοπουλο φιλετο»: fillets before the souvlaki and nuggets', () => {
+    const rows = [
+      deal('Αμβροσιάδης Σουβλάκι Κοτόπουλο Φιλέτο Στήθος Ελληνικό', meat),
+      deal('ΠΙΝΔΟΣ Φιλετάκια Πανέ Κοτόπουλο 400gr', meat),
+      deal('Κοτόπουλο Στήθος ΠΙΝΔΟΣ Ελεύθερης Βοσκής φιλέτο Ελληνικό', meat),
+      deal('Νιτσιάκος Φιλέτο Στήθος Κοτόπουλο Ελληνικό', meat),
+    ];
+    expect(strong('κοτοπουλο φιλετο', rows).sort()).toEqual(['Κοτόπουλο Στήθος ΠΙΝΔΟΣ Ελεύθερης Βοσκής φιλέτο Ελληνικό', 'Νιτσιάκος Φιλέτο Στήθος Κοτόπουλο Ελληνικό']);
+    expect(rankSearchResults('κοτοπουλο φιλετο', rows).map((d) => d.productName).slice(2).sort())
+      .toEqual(['Αμβροσιάδης Σουβλάκι Κοτόπουλο Φιλέτο Στήθος Ελληνικό', 'ΠΙΝΔΟΣ Φιλετάκια Πανέ Κοτόπουλο 400gr']);
+  });
+
+  it('asking for the form, or the form being what the meat is FOR, keeps it a full match', () => {
+    expect(strong('μπιφτεκι μοσχαρι', beef)).toContain('Ύψηστον Μπιφτέκι Μοσχάρι Κατεψυγμένο 520gr');
+    expect(strong('κιμας μοσχαρι', [deal('Κιμάς Μοσχάρι για μπιφτέκια 500g', meat)])).toHaveLength(1);
+    expect(strong('μοσχαρι', [deal('Μοσχάρι Σπάλα για βραστό Ελληνικό', meat)])).toHaveLength(1);
+    // not a meat search: the rule does not apply
+    expect(strong('μπιφτεκια', [deal('Mama\'s Μπιφτέκι Κοτόπουλο Προψημένο 500gr', 'Κατεψυγμένα')])).toHaveLength(1);
+  });
+
+  it('«με γεύση Χ» is a flavour, not Χ', () => {
+    expect(strong('καραμελα', [
+      deal('ΚΡΙ ΚΡΙ Super Spoon Πουτίγκα με γεύση Καραμέλα', 'Γαλακτοκομικά & Είδη Ψυγείου'),
+      deal('Werther\'s Original Καραμέλες Βουτύρου 90g', 'Σνακ & Γλυκά'),
+    ])).toEqual(['Werther\'s Original Καραμέλες Βουτύρου 90g']);
+    // a brand or product line called «Γεύση…» is not a flavour
+    expect(strong('ψωμι', [deal('ΠΑΠΑΔΟΠΟΥΛΟΥ Γεύση² Ψωμί για Τοστ Σίτου Vegan 700g', 'Αρτοποιία')])).toHaveLength(1);
+    expect(strong('γαλοπουλα', [deal('ΘΡΑΚΗΣ ΓΕΥΣΕΙΣ ΓΑΛΟΠΟΥΛΑ ΒΡΑΣΤΗ', 'Τυριά & Αλλαντικά')])).toHaveLength(1);
+  });
+
+  it('«ΚΡΑΣΙ ΝΕΜΕΑ» finds the wines named «Οίνος», before other «Κρασί»', () => {
+    const wine = 'Κάβα';
+    const rows = [
+      deal('Calliga Κρασί Ερυθρό Merlot Στερεάς Ελλάδας', wine),
+      deal('ΝΕΜΕΑ Αγιωργίτικο Ερυθρός οίνος ημίγλυκος Π.Ο.Π.', wine),
+      deal('ΚΤΗΜΑ ΣΚΟΥΡΑ Οινός Ερυθρός Αγιοργήτικο Νεμέα', wine),
+      deal('Calliga Κρασί Ερυθρό Αγιωργίτικο Νεμέας', wine),
+    ];
+    expect(strong('ΚΡΑΣΙ ΝΕΜΕΑ', rows)).toHaveLength(3);
+    expect(rankSearchResults('ΚΡΑΣΙ ΝΕΜΕΑ', rows).at(-1)?.productName).toBe('Calliga Κρασί Ερυθρό Merlot Στερεάς Ελλάδας');
+    // not the spirit
+    expect(rankSearchResults('κρασι', [deal('Οινόπνευμα Καθαρό 95° 400ml', 'Είδη Καθαρισμού & Σπιτιού')])).toHaveLength(0);
+  });
+});
+

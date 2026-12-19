@@ -60,6 +60,30 @@ function singularOf(word: string): string[] {
   return stem.length >= 4 ? [stem + 'α', stem + 'η'] : [];
 }
 
+// Brands with an apostrophe (persona round 8: «kelloggs» found 1 offer,
+// «Kellogg's» 17). Stores write «'», «’» or the Greek «΄» (12-19: l'oreal 303
+// products, hellmann's 80, johnson's 68, kellogg's 24, lay's 24, l'or 33), and
+// shoppers type none of them. Recall matches text as written (an indexed SQL
+// expression), so the QUERY carries the spellings: «kelloggs» → «kellogg's»,
+// «loreal» / «lor» → «l'oreal» / «l'or», and a typed apostrophe → every mark
+// and none.
+const APOSTROPHES = ["'", '’', '΄'];
+const HAS_APOSTROPHE = /['’΄´`ʼ]/;
+export function apostropheForms(word: string): string[] {
+  if (!/[a-z]/.test(word)) return [];
+  const out = new Set<string>();
+  if (HAS_APOSTROPHE.test(word)) {
+    const parts = word.split(/['’΄´`ʼ]/);
+    out.add(parts.join(''));
+    for (const m of APOSTROPHES) out.add(parts.join(m));
+  } else {
+    if (/^[a-z]{2,}[^s]s$/.test(word)) for (const m of APOSTROPHES) out.add(`${word.slice(0, -1)}${m}s`);
+    if (/^[ld][aeiou][a-z]+$/.test(word)) for (const m of APOSTROPHES) out.add(`${word[0]}${m}${word.slice(1)}`);
+  }
+  out.delete(word);
+  return [...out];
+}
+
 export function parseQuery(query: string): ParsedQuery {
   const raw = normalizeSearchText(query.trim()).replace(/\s+/g, ' ');
   const foreign = /[äöüßéèàçñ]/i.test(query);
@@ -82,7 +106,10 @@ export function parseQuery(query: string): ParsedQuery {
     }
     if (t.length < 2 || STOP.has(t) || UNITS[t]) continue;
     // «Schär»: a foreign brand, not Greeklish (lib/search-rank expandSearch).
-    const variants = new Set<string>(foreign && /^[a-z]+$/.test(t) ? [t] : expandSearch(t));
+    // The apostrophe spellings right after the word itself: the catalogue
+    // recall reads only the first 12 variants.
+    const spelled = foreign && /^[a-z]+$/.test(t) ? [t] : expandSearch(t);
+    const variants = new Set<string>([spelled[0] ?? t, ...apostropheForms(t), ...spelled]);
     const stem = stemOf(t);
     if (stem) variants.add(stem);
     for (const v of [...variants]) for (const one of singularOf(v)) variants.add(one);

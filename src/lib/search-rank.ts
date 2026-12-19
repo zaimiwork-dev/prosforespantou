@@ -79,6 +79,12 @@ const ONE_WAY: Record<string, string[]> = {
   // Pasta is sold by its shape: «ΜΕΛΙΣΣΑ GLUTEN FREE ΣΠΑΓΓΕΤΙ» never says
   // «ζυμαρικά», so «ζυμαρικά χωρίς γλουτένη» showed sauces (round 7, Ελένη).
   ζυμαρικα: ['σπαγγετι', 'σπαγετι', 'πεννεσ', 'πενεσ', 'κριθαρακι', 'χυλοπιτ', 'ταλιατελ', 'φουσιλι', 'μακαρονια', 'spaghetti', 'penne', 'fusilli', 'pasta'],
+  // Most stores write wine as «Οίνος» («ΝΕΜΕΑ Αγιωργίτικο Ερυθρός Οίνος»):
+  // «ΚΡΑΣΙ ΝΕΜΕΑ» showed 5 Μασούτης wines and none of the 17 others (persona
+  // round 8, Κώστας). Not «οινο»: that is also «οινόπνευμα».
+  κρασι: ['οινοσ', 'οινου', 'οινων', 'wine'],
+  κρασια: ['οινοσ', 'οινου', 'οινων', 'wine'],
+  οινοσ: ['κρασι'],
 };
 
 export function normalizeSearchText(s: string | null | undefined): string {
@@ -190,7 +196,11 @@ const SHORT_SUBSTRING_MIN = 5;
 export const INGREDIENT_PENALTY = 45;
 // «για»/«for»: what it is FOR, not what it is — «Σάλτσα για ζυμαρικά» is not
 // pasta (persona round 7, «ζυμαρικά χωρίς γλουτένη» → sauces first).
-const INGREDIENT_BEFORE = /(^|[^a-z0-9α-ωϊϋΐΰς])(με|και|&|with|χωρισ|without|για|for)[^a-z0-9α-ωϊϋΐΰς]*$/;
+// «με γεύση»/«με άρωμα»: what it TASTES of — «Noodles Στιγμής με γεύση
+// Μοσχάρι» is not beef (persona round 8). Only with «με»: «Γεύση²» is a bread
+// line and «Θράκης Γεύσεις» a brand. Not «τύπου»: «Τυρί τύπου Gouda» IS the
+// gouda Greek stores sell.
+const INGREDIENT_BEFORE = /(^|[^a-z0-9α-ωϊϋΐΰς])(με|και|&|with|χωρισ|without|για|for|με γευση|με φυσικη γευση|με αρωμα)[^a-z0-9α-ωϊϋΐΰς]*$/;
 
 // Every place `re` (global) matches in `name` is right after an ingredient word.
 function onlyAsIngredient(re: RegExp, name: string): boolean {
@@ -272,9 +282,13 @@ export function scoreSearchResult<T extends SearchableDeal>(
   if (!plain) best += positionBonus(terms, name);
   // In the plain score an unasked variant is not the thing at all: «ΦΑΓΕ Total
   // 2% 1kg» at stores with only the lactose-free tub on offer should say «not
-  // on offer» and show the regular one's shelf price (persona round 4).
-  if (plain && unaskedVariants(query, name) > 0) best = Math.min(best, STRONG_PLAIN_MIN - 11);
+  // on offer» and show the regular one's shelf price (persona round 4). Same for
+  // a burger under a meat search (notTheMeat).
+  const prepared = notTheMeat(query, name, candidateDept);
+  if (plain && (prepared || unaskedVariants(query, name) > 0)) best = Math.min(best, STRONG_PLAIN_MIN - 11);
   else if (!plain) best -= unaskedVariants(query, name);
+  // Kept as a match (0 = dropped), only lower.
+  if (prepared && !plain) best = Math.max(best - PREPARED_PENALTY, 0.5);
   return best;
 }
 
@@ -362,6 +376,30 @@ function alcoholFreePenalty(query: string, name: string): number {
   return BEER.test(name) && ALCOHOL_FREE.test(name) && !ASKS_ALCOHOL_FREE.test(normalizeSearchText(query)) ? ALCOHOL_FREE_PENALTY : 0;
 }
 
+// A meat search means the meat (persona round 8: «μοσχαρι» by €/κιλό put
+// burgers first — «Εγώ θέλω κρέας για την Κυριακή, όχι μπιφτέκια» — and
+// «κοτοπουλο φιλετο» a souvlaki). Burgers, souvlaki, gyros, nuggets, schnitzel,
+// cold cuts, sausages, noodles, sauces, pies, baby jars and plant «chicken» are
+// still found, below the meat and never a full match — unless the search names
+// one of them («μπιφτέκι κοτόπουλο»). Not turkey: «γαλοπούλα» usually means
+// the cold cut. A form after «για»/«με» is what the meat is FOR or comes WITH
+// («Κιμάς για μπιφτέκια», «Σπάλα για βραστό»), not what it is.
+export const PREPARED_PENALTY = 35;
+const MEAT_ASKED = /μοσχαρ|βοδιν|βοει|κοτοπουλ|χοιριν|αρνι|κατσικ|κουνελ|chicken|beef|pork/;
+const PREPARED = new RegExp(`(^|${B})(σουβλακ|μπιφτεκ|burger|μπεργκερ|κεμπαπ|kebab|γυρο|κοντοσουβλ|σεφταλ|σουτζουκ|κεφτε|nugget|νατζετ|σνιτσελ|schnitzel|cordon|gordon|πανε(?![α-ω])|παναρισμ|κοτομπουκ|κροκετ|κοτολιχουδ|προψημ|λουκ|ζαμπον|σαλαμ|παριζ|μορταδελ|προσουτ|πατε(?![α-ω])|μπεικον|bacon|καπνιστ|βραστ|ψητ[οη](?![α-ω])|noodle|νουντλ|σουπ[αεσ]|ζωμ|σαλτσ|μιγμα|μειγμα|μαρινατ|πιτα(?![α-ω])|πιτακ|πιτσα|pizza|φωλια|spring|γευμα|meal|φυτικ|vegan|plant)`, 'g');
+// Departments where nothing is the raw meat («Knorr Κύβοι Κοτόπουλο», Gerber
+// jars, cold cuts — every meat-named row there on 12-19 was processed).
+const NOT_MEAT_DEPTS = new Set(['Τυριά & Αλλαντικά', 'Βρεφικά Είδη', 'Είδη Παντοπωλείου', 'Αρτοποιία', 'Σαλάτες & Αλοιφές', 'Κονσέρβες']);
+function notTheMeat(query: string, name: string, candidateDept: string | null | undefined): boolean {
+  const q = normalizeSearchText(query);
+  if (!MEAT_ASKED.test(q)) return false;
+  PREPARED.lastIndex = 0;
+  if (PREPARED.test(q)) return false; // the search names the form itself
+  if (candidateDept && NOT_MEAT_DEPTS.has(candidateDept)) return true;
+  PREPARED.lastIndex = 0;
+  return PREPARED.test(name) && !onlyAsIngredient(PREPARED, name);
+}
+
 // A variant the search did not ask for ranks a little lower: «ΦΑΓΕ Total 2%
 // 1kg» showed the lactose-free tub first (persona test r3). A tie-break, never
 // enough to hide it.
@@ -426,8 +464,9 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   score -= alcoholFreePenalty(p.raw, name);
   if (!plain) score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
   if (!plain) score += positionBonus(p.words[0]?.variants ?? [], name);
-  if (plain && unaskedVariants(p.raw, name) > 0) score = Math.min(score, STRONG_PLAIN_MIN - 11);
-  else if (!plain) score -= unaskedVariants(p.raw, name);
+  const prepared = notTheMeat(p.raw, name, candidateDept);
+  if (plain && (prepared || unaskedVariants(p.raw, name) > 0)) score = Math.min(score, STRONG_PLAIN_MIN - 11);
+  else if (!plain) score -= unaskedVariants(p.raw, name) + (prepared ? PREPARED_PENALTY : 0);
   // Found but weak (a word missing): stays in the list, below the full matches.
   return Math.max(score, 0.5);
 }
