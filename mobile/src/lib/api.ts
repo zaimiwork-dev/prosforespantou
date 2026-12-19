@@ -177,7 +177,8 @@ export type PriceHistory = {
 
 export type OfferResponse = {
   // itemCode: the store's item code (added 2026-11-23; absent from older cached answers).
-  offer: DealCard & { description: string | null; active: boolean; leafletUrl: string | null; itemCode?: string | null };
+  // aisle: the product's own shelf («Ενεργειακά & ισοτονικά»), 2026-12-19; absent from older answers.
+  offer: DealCard & { description: string | null; active: boolean; leafletUrl: string | null; itemCode?: string | null; aisle?: string | null };
   comparison: ComparisonRow[];
   history: PriceHistory;
   // Shelf price as steps + promos as points, full history (lib/price-timeline

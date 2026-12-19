@@ -176,7 +176,8 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
         ) : null}
       </View>
 
-      {offer.category ? <Text style={styles.eyebrow}>{offer.category.toLocaleUpperCase('el')}</Text> : null}
+      {/* The product's own shelf when known («ΕΝΕΡΓΕΙΑΚΑ & ΙΣΟΤΟΝΙΚΑ», not «ΚΑΒΑ» — round 8). */}
+      {offer.aisle || offer.category ? <Text style={styles.eyebrow}>{(offer.aisle || offer.category).toLocaleUpperCase('el')}</Text> : null}
       <Text style={styles.name}>{offer.title || offer.name}</Text>
       {offer.size ? <Text style={styles.size}>{offer.size}</Text> : null}
 

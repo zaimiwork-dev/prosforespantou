@@ -151,6 +151,22 @@ export function DealCardView({
     : { fontSize: chainSize, lineHeight: Math.round((T.text.bodyStrong.lineHeight * chainSize) / T.text.bodyStrong.fontSize) };
   const tag = tagFor(deal);
   const diet = dietLabels(deal.name);
+  // The name and the small price lines the same way (round 8, Ρούλα, large
+  // text: «Απορρυπαντικ / ό», «0,18 €/μεζού…»): the letters shrink a little,
+  // only when a word (or the line) would not fit — the card itself is unchanged.
+  const room = width ? width - 2 * Space[3] : 0;
+  const titleText = deal.title || deal.name;
+  const titleBase = Math.min(T.text.title.fontSize, 19);
+  const titleSize = room ? fitFontSize(titleText, room, titleBase, 'regular', 0.8) : titleBase;
+  const titleFit = titleSize === titleBase ? null
+    : { fontSize: titleSize, lineHeight: Math.round((Math.min(T.text.title.lineHeight, 24) * titleSize) / titleBase) };
+  const lineFit = (text: string) => {
+    const base = T.text.secondary.fontSize;
+    const size = room ? fitFontSize(text, room, base, 'regular', 0.8, 1) : base;
+    return size === base ? null : { fontSize: size, lineHeight: Math.round((T.text.secondary.lineHeight * size) / base) };
+  };
+  const pieceText = deal.piece ? formatPiecePrice(deal.piece) : '';
+  const unitText = deal.unit ? formatUnitPrice(deal.unit) : '';
 
   return (
     <View style={[styles.card, width ? { width } : null]}>
@@ -200,8 +216,8 @@ export function DealCardView({
           {/* Two lines reserved so prices line up across a grid row. */}
           {/* Three lines: at two, «ΝΟΥΝΟΥ Γάλα … 1,5%» and «… 3,6%» lost the
               part that differs and looked like duplicates (persona test r3). */}
-          <Text style={styles.title} numberOfLines={3}>
-            {deal.title || deal.name}
+          <Text style={[styles.title, titleFit]} numberOfLines={3}>
+            {titleText}
           </Text>
           {deal.size ? (
             <Text style={styles.secondary} numberOfLines={1}>
@@ -251,14 +267,15 @@ export function DealCardView({
           {!struck && deal.baseline ? <Text style={styles.secondary}>κανονικά ~{formatPrice(deal.baseline.price)}</Text> : null}
           {/* A pack: the store's price stays the big number, one piece in small
               letters (owner 2026-12-03). `piece` is absent on an older server. */}
+          {/* Two lines at most: a line too long even when smaller wraps, never «…». */}
           {deal.piece ? (
-            <Text style={styles.secondary} numberOfLines={1}>
-              {formatPiecePrice(deal.piece)}
+            <Text style={[styles.secondary, lineFit(pieceText)]} numberOfLines={2}>
+              {pieceText}
             </Text>
           ) : null}
           {deal.unit ? (
-            <Text style={styles.secondary} numberOfLines={1}>
-              {formatUnitPrice(deal.unit)}
+            <Text style={[styles.secondary, lineFit(unitText)]} numberOfLines={2}>
+              {unitText}
             </Text>
           ) : null}
         </Pressable>
