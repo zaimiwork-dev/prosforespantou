@@ -18,6 +18,7 @@ import { getSimilarOffers } from '@/actions/get-similar-offers';
 import { SUPERMARKETS } from '@/lib/constants';
 import { toDealCard } from '@/lib/api/deal-card';
 import { ok, fail } from '@/lib/api/respond';
+import { browseLabels } from '@/lib/browse-tree';
 
 const Id = z.string().uuid();
 
@@ -61,6 +62,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
     const now = nowMs;
     const chain = SUPERMARKETS.find((s) => s.id === offer.supermarket);
+    // The product's own shelf in «Όλα τα προϊόντα» (lib/browse-tree), for the
+    // line above the name: «ΕΝΕΡΓΕΙΑΚΑ & ΙΣΟΤΟΝΙΚΑ», not the department «ΚΑΒΑ»
+    // (Μαρία, round 8: «Monster still in ΚΑΒΑ»). `category` stays the
+    // department: filters and «Για σένα» read it.
+    const place = offer.product?.browseCat ? browseLabels(offer.product.browseCat, offer.product.browseSub, offer.product.browseLeaf) : null;
     return ok({
       offer: {
         ...toDealCard(offer),
@@ -70,6 +76,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         // The store's own item code (its «slot»): what «Ειδοποίησέ με» watches,
         // so the app can tell that this item is already watched (2026-11-23).
         itemCode: offer.chainItemcode ?? null,
+        // The middle level: a third level alone («Light», «Φρέσκο») needs its
+        // parent to make sense; «Άλλα» says nothing, so its group instead.
+        aisle: place?.sub && !place.sub.startsWith('Άλλ') ? place.sub : place?.cat ?? null,
       },
       // Offer rows become cards; shelf rows stay a plain chain + price, the
       // «Κανονική τιμή» line the website draws for chains with no offer.

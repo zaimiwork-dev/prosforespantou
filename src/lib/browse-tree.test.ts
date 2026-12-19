@@ -283,4 +283,10 @@ describe('milk and cheese kinds', () => {
     // Baby yoghurt stays with the yoghurts, in the fridge aisle.
     expect(browsePlace('ΚΡΙ ΚΡΙ Βρεφικό Γιαούρτι 2 X 140 gr', 'Γαλακτοκομικά & Είδη Ψυγείου')).toMatchObject({ cat: 'dairy', sub: 'yogurt' });
   });
+
+  it('reads «πουρέ» only as a word («Γαλακτομπουρεκάκια» is no mash, 12-19)', () => {
+    expect(at('CONFISERIE FIRENZE Γαλακτομπουρεκάκια', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('dairy/desserts');
+    expect(at('KNORR Πουρές Πατάτας 125g', 'Είδη Παντοπωλείου')).toBe('canned/mash');
+    expect(at('ΜΕΛΙΣΣΑ πουρές ντομάτας', 'Είδη Παντοπωλείου')).toBe('canned/mash');
+  });
 });

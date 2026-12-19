@@ -8,8 +8,9 @@ import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { planTypeFacets, typeOf, type TypeFacet } from '@/lib/search-facets';
+import { collapseSameItem } from '@/lib/search-same-item';
 
-type LightRow = { id: string; supermarket: string | null; productName: string | null; description: string | null; category: string | null; hotScore: number | null; ptype: string | null };
+type LightRow = { id: string; supermarket: string | null; itemCode: string | null; price: number | null; productName: string | null; description: string | null; category: string | null; hotScore: number | null; ptype: string | null };
 
 // The shopper's own stores (app, «all stores, mine first»): a matching offer
 // there ranks a little higher — a tie-breaker, not a filter. Two testers'
@@ -56,7 +57,7 @@ async function recall(query: string, parsed: ParsedQuery, supermarket: Stores, m
   const idLimit = stores.length > 0 ? 400 : 300;
   // Only what the ranking reads comes back here (SearchableDeal).
   return prisma.$queryRaw<LightRow[]>`
-    SELECT id, supermarket, product_name AS "productName", description, category, hot_score AS "hotScore",
+    SELECT id, supermarket, chain_itemcode AS "itemCode", discounted_price AS price, product_name AS "productName", description, category, hot_score AS "hotScore",
       (SELECT concat_ws('/', p.browse_cat, p.browse_sub, p.browse_leaf) FROM products p WHERE p.id = discounts.product_id) AS ptype
     FROM discounts
     WHERE is_active = true
@@ -121,7 +122,9 @@ export async function searchDealsFaceted(query: string, supermarket?: string | s
       // product) are fetched for the 60 that are returned, not for all 300
       // candidates — that fetch was the larger half of the search time.
       const preferred = new Set(prefer);
-      const all = rankSearchScored(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined);
+      // One card per store item: its website and leaflet rows fold into one
+      // (lib/search-same-item), before the chips count and the 60 are cut.
+      const { rows: all, ids: foldedIds } = collapseSameItem(rankSearchScored(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined));
       // The kind of every ranked candidate (not only the 60 shown), then the filter.
       const kinds = all.map((r) => typeOf(r.deal));
       const { facets, pool } = planTypeFacets(kinds, all.map((r) => isStrongMatch(r.score, all[0].score, r.plain)));
@@ -138,9 +141,24 @@ export async function searchDealsFaceted(query: string, supermarket?: string | s
         include: { store: true, leaflet: true, product: true },
       });
       const byId = new Map(full.map((row) => [row.id, row]));
+      // The folded rows' sources (web + leaflet) on the one card.
+      const foldedSources = new Map<string, string[]>();
+      const extra = topIds.flatMap((id) => (foldedIds.get(id) ?? []).filter((x) => x !== id));
+      if (extra.length > 0) {
+        const others = await prisma.discount.findMany({ where: withPublicDealVisibility({ id: { in: extra } }), select: { id: true, source: true } });
+        const sourceOf = new Map(others.map((o) => [o.id, o.source]));
+        for (const id of topIds) {
+          const group = foldedIds.get(id) ?? [];
+          if (group.length < 2) continue;
+          const own = byId.get(id)?.source;
+          foldedSources.set(id, [...new Set([own, ...group.map((x) => sourceOf.get(x))].filter((x): x is string => !!x))]);
+        }
+      }
       const rows = topIds.flatMap((id) => {
         const row = byId.get(id);
-        return row ? [{ ...row, strongMatch: strong.has(id) }] : [];
+        if (!row) return [];
+        const sources = foldedSources.get(id);
+        return [{ ...row, strongMatch: strong.has(id), ...(sources ? { sources } : {}) }];
       });
       return { rows, facets };
     } catch (error) {
