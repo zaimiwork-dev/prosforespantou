@@ -30,7 +30,8 @@ type Status = 'loading' | 'done' | 'error';
 const SORTS: { id: ListSort; label: (unit: string | null) => string }[] = [
   { id: 'relevance', label: () => 'Πιο σχετικά' },
   { id: 'unit', label: (u) => `Φθηνότερο ανά ${u ?? 'κιλό'}` },
-  { id: 'cheapest', label: () => 'Φθηνότερο' },
+  // The lowest store price; «Φθηνότερο» alone read as per kilo (round 8, search-model).
+  { id: 'cheapest', label: () => 'Χαμηλότερη τιμή' },
   { id: 'discount', label: () => 'Μεγαλύτερη έκπτωση' },
 ];
 // A row of brands is for finding one, not for reading 70.

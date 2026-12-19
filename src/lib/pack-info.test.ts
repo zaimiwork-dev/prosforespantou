@@ -154,6 +154,14 @@ describe('net size (persona test round 2, 2026-12-02)', () => {
     expect(unitPrice('Pampers Premium Care Νο4 (9-14kg) 2x52τεμ', 26)).toEqual({ per: 'τεμ.', value: 0.25 });
   });
 
+  it('My Market\'s «8άρι» / «18άρι» are rolls, not kilos (persona round 8, Γιώργος)', () => {
+    expect(unitPrice('Kleenex Capitonne Χαρτί Υγείας 18άρι 1,268kg', 8.9)).toEqual({ per: 'ρολό', value: 0.49 });
+    expect(unitPrice('Softex Silk Χαρτί Υγείας 3 φύλλων 8άρι 0,760kg', 3.75)).toEqual({ per: 'ρολό', value: 0.47 });
+    expect(unitPrice('Zewa Χαρτί Κουζίνας 2άρι', 2.4)).toEqual({ per: 'ρολό', value: 1.2 });
+    // not paper: «3άρι» elsewhere stays what it was
+    expect(unitPrice('Παξιμάδια Κρίθινα 3άρι 600g', 3)?.per).toBe('κιλό');
+  });
+
   it('wet toilet paper is not rolls', () => {
     expect(unitPrice('Zewa Sensitive Υγρό Χαρτί Υγείας 42τεμ', 1.96)).toEqual({ per: '100 τεμ.', value: 4.67 });
     expect(unitPrice('SOFTEX Classic Cotton Χαρτί Υγείας 3 Φύλλων 8τεμ 624g', 2.77)?.per).toBe('ρολό');

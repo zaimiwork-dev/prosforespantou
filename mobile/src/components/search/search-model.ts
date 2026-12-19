@@ -7,7 +7,10 @@ export type SortKey = 'relevance' | 'price' | 'unit' | 'discount';
 
 export const SORT_LABELS: Record<SortKey, string> = {
   relevance: 'Πιο σχετικά',
-  price: 'Φθηνότερο',
+  // The pack price. Not «Φθηνότερο»: next to «Φθηνότερο ανά κιλό» it read as
+  // per kilo too, and 4,25 € capsules before a 22,66 €/κιλό bag looked
+  // unsorted (persona round 8, Νίκος). Skroutz's word for it.
+  price: 'Χαμηλότερη τιμή',
   unit: 'Φθηνότερο ανά κιλό, λίτρο ή τεμάχιο',
   // As in the Προσφορές tab (round 2: a tester missed it in search).
   discount: 'Μεγαλύτερη έκπτωση',

@@ -145,6 +145,12 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   if (/χαρτι\s+(υγει|κουζιν)|χαρτοπετσετα\s+ρολ|ρολο\s+κουζιν/.test(n) && !/υγρ|moist|wet/.test(n)) {
     const pack = parsePack(name);
     if (pack && pack.via !== 'gift' && pack.units >= 2 && pack.units <= 64) return { per: 'ρολό', value: round2(price / pack.units) };
+    // My Market counts rolls as «8άρι», «18άρι» («Kleenex Capitonne Χαρτί
+    // Υγείας 18άρι 1,268kg»): those showed and sorted per kilo while the rest
+    // were per roll (persona round 8, Γιώργος).
+    const ari = n.match(/(\d{1,2})\s*αρι(?=[^α-ωa-z]|$)/);
+    const counted = ari ? parseInt(ari[1], 10) : 0;
+    if (counted >= 2 && counted <= 64) return { per: 'ρολό', value: round2(price / counted) };
   }
 
   // Detergent doses win over volume.
