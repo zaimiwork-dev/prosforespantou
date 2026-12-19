@@ -28,7 +28,7 @@ $defs = @(
 
 foreach ($d in $defs) {
   $action = New-ScheduledTaskAction -Execute $ps `
-    -Argument ('-NoProfile -ExecutionPolicy Bypass -File "{0}" {1}' -f $wrapper, $d.Args)
+    -Argument ('-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File "{0}" {1}' -f $wrapper, $d.Args)
   $registered = $false
   try {
     $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Limited
