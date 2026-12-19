@@ -41,6 +41,9 @@ export type ShelfSnapshotInput = {
   // size on the row (persona test r3: «does the other store's price buy the
   // same size?»). Optional; passed through.
   name?: string | null;
+  // The store's own item code: lets the app open that item's page (persona
+  // test r8, Ελένη: shelf rows could not be tapped to check the variant).
+  chainItemcode?: string | null;
 };
 
 export type ShelfRow = {
@@ -51,6 +54,7 @@ export type ShelfRow = {
   recordedAt: string; // ISO — when the price last moved
   checkedAt: string; // ISO — when the chain's feed last confirmed its catalog
   name?: string | null;
+  code?: string | null;
 };
 
 export function pickShelfRows({
@@ -72,7 +76,7 @@ export function pickShelfRows({
   const cutoff = now.getTime() - maxAgeDays * 24 * 60 * 60 * 1000;
 
   // Latest snapshot per FRESH chain.
-  const latest = new Map<string, { price: number; at: number; name: string | null }>();
+  const latest = new Map<string, { price: number; at: number; name: string | null; code: string | null }>();
   for (const s of snapshots) {
     if (!s.supermarket || excluded.has(s.supermarket)) continue;
     if (!freshChains.has(s.supermarket)) continue;
@@ -80,7 +84,7 @@ export function pickShelfRows({
     const at = new Date(s.recordedAt).getTime();
     if (!Number.isFinite(at) || at < cutoff || at > now.getTime() + 60_000) continue;
     const prev = latest.get(s.supermarket);
-    if (!prev || at > prev.at) latest.set(s.supermarket, { price: s.price, at, name: s.name ?? null });
+    if (!prev || at > prev.at) latest.set(s.supermarket, { price: s.price, at, name: s.name ?? null, code: s.chainItemcode ?? null });
   }
 
   return [...latest.entries()]
@@ -92,6 +96,7 @@ export function pickShelfRows({
       recordedAt: new Date(v.at).toISOString(),
       checkedAt: freshChains.get(supermarket) as string,
       name: v.name,
+      code: v.code,
     }))
     .sort((a, b) => a.price - b.price);
 }

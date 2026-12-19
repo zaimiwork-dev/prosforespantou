@@ -31,6 +31,23 @@ describe('pickShelfRows', () => {
     expect(rows[0].id).toBe('shelf:kritikos');
   });
 
+  it('carries the latest snapshot\'s store item code, so the app can open that item (r8 Ελένη)', () => {
+    const rows = pickShelfRows({
+      snapshots: [
+        { supermarket: 'ab', price: 2.5, recordedAt: daysAgo(6), chainItemcode: 'old' },
+        { supermarket: 'ab', price: 2.1, recordedAt: daysAgo(1), chainItemcode: '7212345', name: 'Όλυμπος Γάλα 1lt' },
+        { supermarket: 'lidl', price: 1.9, recordedAt: daysAgo(1) },
+      ],
+      excludedChains: [],
+      freshChains: ALL_FRESH,
+      now: NOW,
+    });
+    expect(rows.map((r) => [r.supermarket, r.code])).toEqual([
+      ['lidl', null],
+      ['ab', '7212345'],
+    ]);
+  });
+
   it('an OLD snapshot from a FRESH chain is still shown — stable prices have no recent row', () => {
     const rows = pickShelfRows({
       snapshots: [{ supermarket: 'ab', price: 2.0, recordedAt: daysAgo(45) }],
