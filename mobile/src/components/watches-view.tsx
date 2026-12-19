@@ -19,16 +19,37 @@ export function WatchesView({ legacy, legacyCount = 0 }: { legacy?: ReactNode; l
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
-  const { watches, loaded } = useWatches();
-  const [failed, setFailed] = useState(false);
+  const { watches, loaded, failed } = useWatches();
+  const [retrying, setRetrying] = useState(false);
   useFocusEffect(useCallback(() => {
-    refreshWatches().then(() => setFailed(false)).catch(() => setFailed(true));
+    refreshWatches().catch(() => {});
   }, []));
+  const retry = () => {
+    setRetrying(true);
+    refreshWatches().catch(() => {}).finally(() => setRetrying(false));
+  };
 
   if (!loaded) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={C.brandText} />
+      </View>
+    );
+  }
+  if (watches.length === 0 && legacyCount === 0 && failed) {
+    // A failed load is not «no favourites» (persona test r8, Νίκος).
+    return (
+      <View style={styles.center}>
+        <Text style={styles.emptyTitle}>Δεν φορτώθηκαν τα αγαπημένα σου</Text>
+        <Text style={styles.emptyText}>Δεν ήταν δυνατή η σύνδεση. Τα αγαπημένα σου δεν χάθηκαν.</Text>
+        <Pressable
+          style={({ pressed }) => [styles.retry, pressed && { opacity: 0.85 }]}
+          onPress={retry}
+          disabled={retrying}
+          accessibilityRole="button"
+          accessibilityLabel="Δοκίμασε ξανά">
+          {retrying ? <ActivityIndicator color={C.brandText} /> : <Text style={styles.retryText}>Δοκίμασε ξανά</Text>}
+        </Pressable>
       </View>
     );
   }
@@ -117,6 +138,19 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     emptyTitle: { ...T.text.h2, color: C.ink, textAlign: 'center' },
     emptyText: { ...T.text.body, color: C.ink2, textAlign: 'center', marginTop: Space[2] },
     note: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[3] },
+    retry: {
+      marginTop: Space[4],
+      minHeight: 52,
+      minWidth: 200,
+      paddingHorizontal: Space[5],
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: Radius.pill,
+      borderWidth: 2,
+      borderColor: C.brandText,
+      backgroundColor: C.surface,
+    },
+    retryText: { ...T.text.button, color: C.brandText },
     row: { backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, marginBottom: Space[3] },
     main: { flex: 1, padding: Space[3], minHeight: 56 },
     name: { ...T.text.title, fontFamily: Fonts.sans700, color: C.ink },
