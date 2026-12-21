@@ -47,4 +47,17 @@ foreach ($d in $defs) {
   }
 }
 
+# A run frozen by sleep (lid closed / battery empty) must not block the next
+# one (2026-12-21: two frozen runs made Windows skip a whole night as
+# "already running"). StopExisting = stop the old run, start the new one.
+# New-ScheduledTaskSettingsSet has no StopExisting, so set it through COM.
+$svc = New-Object -ComObject Schedule.Service
+$svc.Connect()
+$folder = $svc.GetFolder('\Prosfores')
+foreach ($d in $defs) {
+  $def = $folder.GetTask($d.Name).Definition
+  $def.Settings.MultipleInstances = 3   # TASK_INSTANCES_STOP_EXISTING
+  [void]$folder.RegisterTaskDefinition($d.Name, $def, 4, $null, $null, $def.Principal.LogonType)
+}
+
 Get-ScheduledTask -TaskPath '\Prosfores\' | Format-Table TaskName, State

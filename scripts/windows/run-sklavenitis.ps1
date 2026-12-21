@@ -14,6 +14,9 @@
 #   was asleep/off at the trigger runs it as soon as it is back (2026-12-18).
 #   The laptop only has to be ASLEEP and on the charger at night (wake timers
 #   are enabled on AC power only), not switched on.
+#   2026-12-21: a closed lid or an empty battery still freezes a run (the
+#   keep-awake below only stops IDLE sleep); the tasks are set to
+#   StopExisting so a frozen run never blocks the next one.
 # Registration: scripts\windows\register-sklavenitis-tasks.ps1 (run once).
 #
 # Behavior on a 403 night: the adapter fails fast and this wrapper retries up
