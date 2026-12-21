@@ -226,6 +226,14 @@ export async function runMyMarketAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {
     try {
       html = await fetchPage(page);
     } catch (err) {
+      // When the total is an exact multiple of 35 the last page is full, so we
+      // ask for one more and mymarket answers 404 (seen 2026-12-20: 6230 listed
+      // = 178 full pages). Once the pages already read cover the reported
+      // total, that 404 is the end of the list, not a failure.
+      if (/HTTP 404/.test(err.message) && totalCount && (page - 1) * PAGE_SIZE >= totalCount) {
+        console.log(`\n   page ${page} — 404 after the last full page (${totalCount} listed), stopping`);
+        break;
+      }
       const warning = `Page ${page} fetch failed (${err.message}); treating run as partial.`;
       console.log(`\n   ${warning}`);
       extraWarnings.push(warning);
