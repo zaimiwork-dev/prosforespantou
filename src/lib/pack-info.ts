@@ -15,7 +15,8 @@ export type PackInfo = {
 // tokens end with an explicit (?=[^α-ωa-z]|$) lookahead instead. Input is
 // already lowercased + accent-stripped when these run.
 const GIFT_RE = /\(?\s*(\d{1,2})\s*\+\s*(\d{1,2})\s*\)?\s*δ(?:ωρο)?(?=[^α-ωa-z]|$)/;
-const MULTIPACK_RE = /(\d{1,3})\s*[x*×χ]\s*\d+(?:[.,]\d+)?\s*(?:ml|lt|l\b|gr|g\b|γρ|kg|κιλ|mez|μεζ|τεμ|φακελ)/;
+// «2 τμχ x 225γρ», «10 Τεμάχια x 10gr»: the word between changes nothing.
+const MULTIPACK_RE = /(\d{1,3})\s*(?:τμχ\.?|τεμ[α-ω]*\.?)?\s*[x*×χ]\s*\d+(?:[.,]\d+)?\s*(?:ml|lt|l\b|gr|g\b|γρ|kg|κιλ|mez|μεζ|τεμ|φακελ)/;
 // «21 κάψουλες» (detergent pods, coffee capsules) are pieces too: without it
 // Ariel 21 caps fell back to its product's 29-caps size and showed 0,34 €/τεμ.
 // instead of 0,48 (persona test 2026-12-02).
@@ -36,7 +37,7 @@ const MULTI_COUNT_RE = /(\d{1,3})\s*[x*×χ]\s*(\d{1,3})\s*(?:τεμ|τμχ|pcs|
 // «1Κg», «2,5ΚGR.» with a Greek Κ, and «1kgr» (Γαλαξίας, Lidl): kg. «1κιλό»
 // only when glued to its number: callers add a unit word after the name, and
 // «320gx12» + «Κιλό» must not read as 12 kilos.
-const fold = (name: string) =>
+export const foldSizes = (name: string) =>
   name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/mεζ/g, 'μεζ')
     .replace(/(\d\s*)[kκ]gr?(?![a-zα-ω])/g, '$1kg')
     .replace(/(\d)κιλ[οα](?![a-zα-ω])/g, '$1κιλ');
@@ -46,7 +47,7 @@ const ROLLS_RE = /(\d{1,3})\s*ρολ(?:α|οι|ο)?(?=[^α-ωa-z]|$)/;
 export function parsePack(name: string | null | undefined): PackInfo | null {
   if (!name) return null;
   // Accent-strip so δώρο/δωρο, τεμάχια/τεμαχια match uniformly.
-  const n = fold(name);
+  const n = foldSizes(name);
 
   // "9+3 Δώρο", "(5+1)Δ", "330ML(5+1)ΔΩΡΟ" — the promo wording is the most
   // explicit statement of what you take home, so it wins over pack-size text.
@@ -106,7 +107,7 @@ const CAPACITY_RE = /(?:^|[^α-ω])(?:ποτηρ[α-ω]*|φαγητοδοχει[
 const GIFT_GLASS_RE = /ποτηρ[α-ω]*\s+δωρο|δωρο\s*:?\s*ποτηρ/;
 const RANGE_RE = /\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?\s*(?:kg|κιλ|gr|g|γρ)/g;
 // "12x500ml", "2*500γρ" — total = count × size.
-const MULTI_SIZE_RE = /(\d{1,3})\s*[x*×χ]\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a-zα-ω]|$)|gr|g(?=[^a-zα-ω]|$)|γρ|kg|κιλ)/;
+const MULTI_SIZE_RE = /(\d{1,3})\s*(?:τμχ\.?|τεμ[α-ω]*\.?)?\s*[x*×χ]\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a-zα-ω]|$)|gr|g(?=[^a-zα-ω]|$)|γρ|kg|κιλ)/;
 // «1KG+250G ΔΩΡΟ», «500ml + 100ml»: the extra is part of the pack — ΝΩΜΑ rice
 // 1kg+250g showed 1,45 €/κιλό instead of 1,16 (persona test round 2).
 const PLUS_SIZE_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg|κιλ)\s*\+\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg|κιλ)(?=[^a-zα-ω]|$)/;
@@ -131,9 +132,25 @@ const toBase = (value: number, unit: string): { qty: number; per: 'κιλό' | '
   return { qty: value, per: 'κιλό' }; // gr/g/γρ
 };
 
+// «4τεμ 35gr»: 35 g each or in all? «Μπάρες 4τεμ 35gr» are 4 × 35 g, «Pedigree
+// (4 τμχ) 70g» is 70 g in all: no rule about names decides it, so a small
+// weight beside a count gives no €/κιλό (bars showed 100 € instead of 25,
+// 2026-12-22) but the price of a piece, which is right either way. The same for
+// a few pieces written after the weight («Γιαούρτι 170gr 3τεμ»). Bigger ones
+// are the total («Τορτίγιες 6τεμ 370gr»), and so are coffee and tea. What a
+// store proves comes as «4x35gr» (lib/offer-unit packFromStorePrice).
+const DOSE_PACK_RE = /καψουλ|caps|espresso|καφε|τσαι|φακελ|(?:^|[^a-z])tea(?=[^a-z]|$)/;
+function weightOfPieceOrPack(n: string, size: RegExpMatchArray, grams: number): boolean {
+  const count = n.match(COUNT_RE);
+  if (!count || DOSE_PACK_RE.test(n)) return false;
+  const pieces = parseInt(count[1], 10);
+  if (pieces < 2) return false;
+  return grams < 100 || ((size.index ?? 0) < (count.index ?? 0) && pieces <= 4 && grams <= 250);
+}
+
 export function unitPrice(name: string | null | undefined, price: number | null | undefined): UnitPrice | null {
   if (!name || !price || !Number.isFinite(price) || price <= 0) return null;
-  const n = fold(name).replace(RANGE_RE, ' ');
+  const n = foldSizes(name).replace(RANGE_RE, ' ');
 
   // Sold by the kilo (deli counters): the price already answers the question.
   if (PER_KILO_RE.test(n)) return { per: 'κιλό', value: round2(price) };
@@ -192,6 +209,7 @@ export function unitPrice(name: string | null | undefined, price: number | null 
       // «330ml (6τεμ)»: for drinks a volume and a piece count = volume per piece.
       // Weights with a count are usually the total («Ferrero 24τεμ 300g»).
       else if (pack && pack.via === 'count' && base.per === 'λίτρο') qty *= pack.units;
+      else if (pack && pack.via === 'count' && weightOfPieceOrPack(n, size, qty)) qty = null;
     }
   }
   if (qty && per && qty >= 20 && qty <= 50_000) {
@@ -242,7 +260,7 @@ export function piecePrice(
 // none. Same reading as unitPrice above.
 export function netQuantity(name: string | null | undefined): { qty: number; per: 'κιλό' | 'λίτρο' } | null {
   if (!name) return null;
-  const n = fold(name).replace(RANGE_RE, ' ');
+  const n = foldSizes(name).replace(RANGE_RE, ' ');
   const plus = n.match(PLUS_SIZE_RE);
   const plusQty = plus ? sumPlus(plus) : null;
   if (plusQty) return plusQty;
@@ -280,7 +298,7 @@ export function sameNetSize(a: string | null | undefined, b: string | null | und
 const SIZE_X_COUNT_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg)\.?\s*[x×*χ]\s*(\d{1,2})(?![\d.,])/;
 function sizeReadings(name: string, qty: number): number[] {
   const out = [qty];
-  const n = fold(name);
+  const n = foldSizes(name);
   const rev = n.match(SIZE_X_COUNT_RE);
   if (rev) {
     const one = toBase(num(rev[1], rev[2]), rev[2]).qty;
@@ -314,7 +332,7 @@ function sizeReadings(name: string, qty: number): number[] {
 //    cut-off name), «4x28kg» / «700lt» (typos for γρ / ml) are junk, not sizes.
 //    unitInfo also must not be a unit PRICE («2.13€/κιλ»).
 const APPROX_RE = /~|περιπου|\/\s*(?:kg|κιλο)/;
-const DRAINED_RE = /τονο|σαρδελ|σκουμπρ|αντζουγ|κονσερβ|καλαμποκ|μανιταρ|οσπρ|ρεβιθ|φασολ|αρακ|ντολμ|(?:^|[^α-ω])ελι(?:ες|ων)(?=[^α-ω]|$)/;
+export const DRAINED_RE = /τονο|σαρδελ|σκουμπρ|αντζουγ|κονσερβ|καλαμποκ|μανιταρ|οσπρ|ρεβιθ|φασολ|αρακ|ντολμ|(?:^|[^α-ω])ελι(?:ες|ων)(?=[^α-ω]|$)/;
 // «6ΑΔΑ», «2 Pack», «(6TEM)»: the piece count some stores write after the size
 // of ONE piece.
 const ADA_RE = /(\d{1,2})\s*(?:αδ(?:α|ες|ας)|pack|tem)(?=[^α-ωa-z]|$)/;
@@ -331,7 +349,7 @@ const UNIT_PRICE_RE = /€|\d\s*\/\s*(?:κιλ|λιτ|kg|l)/i;
  */
 export function storedSize(unitInfo: string | null | undefined): string | null {
   const t = (unitInfo ?? '').trim();
-  if (UNIT_WORD_RE.test(fold(t))) return null;
+  if (UNIT_WORD_RE.test(foldSizes(t))) return null;
   return t && t !== '-' && t !== '—' && !/€|eur/i.test(t) && !UNIT_PRICE_RE.test(t) ? t : null;
 }
 
@@ -340,7 +358,7 @@ function readingsOf(text: string | null | undefined): Reading | null {
   const q = netQuantity(text);
   if (!q || !text) return null;
   const vals = sizeReadings(text, q.qty);
-  const ada = fold(text).match(ADA_RE);
+  const ada = foldSizes(text).match(ADA_RE);
   const k = ada ? parseInt(ada[1], 10) : 0;
   if (k >= 2 && k <= 48) vals.push(q.qty * k);
   return { per: q.per, vals, mult: parsePack(text)?.units ?? (k >= 2 ? k : 1) };
@@ -361,7 +379,7 @@ export function sizeConflict(
   if (cands.some((c) => o.vals.some((x) => c.vals.some((y) => Math.abs(x - y) <= 0.1 * Math.max(x, y))))) {
     return ok('ok: same size');
   }
-  const text = fold(`${offerName} ${product.name}`);
+  const text = foldSizes(`${offerName} ${product.name}`);
   if (APPROX_RE.test(text) || PER_KILO_RE.test(text)) return ok('exempt: approximate weight');
   if (NAPPY_RE.test(text)) return ok('exempt: nappies');
   const drained = DRAINED_RE.test(text) && cands.some((c) => c.mult === o.mult && o.vals.some((x) => c.vals.some((y) => {

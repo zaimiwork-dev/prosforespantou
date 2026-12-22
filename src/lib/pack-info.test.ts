@@ -134,6 +134,17 @@ describe('net size (persona test round 2, 2026-12-02)', () => {
     expect(sameNetSize(kg, 'ΦΑΓΕ Total Στραγγιστό 2% Χωρίς Λακτόζη')).toBe(true);
     expect(sameNetSize('Γάλα 1lt', 'Γάλα 1L')).toBe(true);
   });
+  it('a small weight beside a count may be one piece or all: the price of a piece (12-22)', () => {
+    expect(unitPrice('Healthy Habits Bars 4τεμ 35gr', 3.52)).toEqual({ per: 'τεμ.', value: 0.88 });
+    expect(unitPrice('Whiskas Duo Υγρή Τροφή Γάτας 12τεμ 85gr', 6.78)).toEqual({ per: 'τεμ.', value: 0.57 });
+    expect(unitPrice('Γιαούρτι Στραγγιστό 2% 170gr 3τεμ', 2.53)).toEqual({ per: 'τεμ.', value: 0.84 });
+    // Totals stay per kilo, and so do coffee and what the store writes with an x.
+    expect(unitPrice('Alfa Τορτίγια 6τεμ 370gr', 1.73)).toEqual({ per: 'κιλό', value: 4.68 });
+    expect(unitPrice('Kinder Σοκολάτα 200gr 16τεμ', 2.99)).toEqual({ per: 'κιλό', value: 14.95 });
+    expect(unitPrice('Lavazza Κάψουλες Espresso Crema 57gr 10τεμ', 4.26)).toEqual({ per: 'κιλό', value: 74.74 });
+    expect(unitPrice('Τηγανόψωμο Ευβοίας (2 τμχ Χ 225γρ)', 3.35)).toEqual({ per: 'κιλό', value: 7.44 });
+    expect(unitPrice('Sheba Φακελάκι 4τεμ x 85gr', 3.4)).toEqual({ per: 'κιλό', value: 10 });
+  });
   it('toilet paper in «τεμ.» is priced per roll (round 4)', () => {
     expect(unitPrice('SOFTEX Classic Cotton Χαρτί Υγείας 3 Φύλλων 8τεμ 624g', 2.77)).toEqual({ per: 'ρολό', value: 0.35 });
     expect(unitPrice('ZEWA Χαρτί Κουζίνας 2 τεμ.', 2.4)).toEqual({ per: 'ρολό', value: 1.2 });

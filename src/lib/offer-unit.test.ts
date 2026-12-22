@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardLines, isPerKilo, nameByKilo, offerPiecePrice, offerUnitPrice, PER_KILO_NOTE, sizeTextOf, statesSize, withUnitNote } from './offer-unit';
+import { cardLines, giftOffer, isPerKilo, nameByKilo, offerPiecePrice, offerUnitPrice, packFromStorePrice, PER_KILO_NOTE, sizeTextOf, statesSize, withUnitNote } from './offer-unit';
 
 describe('what the price is for', () => {
   it('the store\'s «το κιλό» wins over a size in the name (Μασούτης, 12-22)', () => {
@@ -14,8 +14,9 @@ describe('what the price is for', () => {
     for (const t of ['Το κιλό', 'το κιλο', 'SUPER ΤΙΜΗ · Το κιλό', 'Ανά κιλό']) expect(isPerKilo(t), t).toBe(true);
     for (const t of ['Το τεμάχιο', '1 kg', 'SUPER ΤΙΜΗ', 'Συσκ. ~1,2kg', '', null, undefined]) expect(isPerKilo(t), String(t)).toBe(false);
   });
-  it('then the name, then the store\'s size text, then the product record', () => {
-    expect(offerUnitPrice({ name: 'Φέτα 400g', price: 4, description: '650 g', unitInfo: '1kg' })).toEqual({ per: 'κιλό', value: 10 });
+  it('the store\'s size text, then the name, then the product record', () => {
+    expect(offerUnitPrice({ name: 'Φέτα 400g', price: 5.2, description: '650 g', unitInfo: '1kg' })).toEqual({ per: 'κιλό', value: 8 });
+    expect(offerUnitPrice({ name: 'Φέτα 400g', price: 4, description: 'SUPER ΤΙΜΗ', unitInfo: '1kg' })).toEqual({ per: 'κιλό', value: 10 });
     expect(offerUnitPrice({ name: 'Φέτα', price: 5.2, description: '650 g', unitInfo: '1kg' })).toEqual({ per: 'κιλό', value: 8 });
     expect(offerUnitPrice({ name: 'Μπανάνες', price: 2.4, description: 'Συσκ. ~1,2kg' })).toEqual({ per: 'κιλό', value: 2 });
     expect(offerUnitPrice({ name: 'Φέτα', price: 9 })).toBeNull();
@@ -36,6 +37,52 @@ describe('what the price is for', () => {
     expect(cardLines('Γάλα Φρέσκο ΔΕΛΤΑ 1lt', 'SUPER ΤΙΜΗ')).toEqual({ title: 'Γάλα Φρέσκο ΔΕΛΤΑ', size: '1lt' });
     expect(cardLines('Κιμάς βόειος', '650 g')).toEqual({ title: 'Κιμάς βόειος', size: '650g' });
     expect(cardLines('Παντελόνι', 'Κάθε συσκευασία')).toEqual({ title: 'Παντελόνι', size: null });
+  });
+  it('a pack the store proved: said once, on the size line', () => {
+    const note = 'SUPER ΤΙΜΗ · 4x35gr';
+    const bars = { name: 'Healthy Habits Bars Μέλι 4τεμ 35gr', price: 3.52, description: note };
+    expect(cardLines(bars.name, note)).toEqual({ title: 'Healthy Habits Bars Μέλι', size: '4×35g' });
+    expect(cardLines('7 Days Κρουασάν Κακάο 70gr 4τεμ Οικογενειακή Συσκευασία', '4x70gr')).toEqual({ title: '7 Days Κρουασάν Κακάο 70gr 4τεμ Οικογενειακή Συσκευασία', size: '4×70g' });
+    expect(cardLines('SANITAS Σακούλες απορριμμάτων 30 L', '20 τεμ.')).toEqual({ title: 'SANITAS Σακούλες απορριμμάτων', size: '30lt' });
+    const unit = offerUnitPrice(bars);
+    expect(unit).toEqual({ per: 'κιλό', value: 25.14 });
+    expect(offerPiecePrice(bars, unit)).toEqual({ units: 4, value: 0.88 });
+    // «6x375gr» is wrong in the store's own name: 375 g in all.
+    expect(offerUnitPrice({ name: 'Τορτίγιες Μεγάλες 6x375gr', price: 1.75, description: '375gr' })).toEqual({ per: 'κιλό', value: 4.67 });
+  });
+  it('«1+1 Δώρο»: the free one counts, as in the kilo price the store prints', () => {
+    const peas = { name: 'Μπάρμπα Στάθης Αρακάς 420gr', price: 3.29, description: '1+1 Δώρο' };
+    const unit = offerUnitPrice(peas);
+    expect(unit).toEqual({ per: 'κιλό', value: 3.92 });
+    expect(offerPiecePrice(peas, unit)).toEqual({ units: 2, value: 1.65 });
+    expect(offerUnitPrice({ name: 'Milk 170gr', price: 0.51, description: '2+2' })).toEqual({ per: 'κιλό', value: 1.5 });
+    expect(offerUnitPrice({ name: 'Catisfactions 60g', price: 1.96, description: '2 + 1 δώρο' })).toEqual({ per: 'κιλό', value: 21.78 });
+    expect(offerUnitPrice({ name: 'Μπούτι', price: 6, description: '1+1 Δώρο · Το κιλό' })).toEqual({ per: 'κιλό', value: 3 });
+  });
+  it('a gift counted in the name is not counted twice, and other stickers are no gift', () => {
+    expect(giftOffer('Βεργίνα 330ml (9+3 Δώρο)', '9+3 Δώρο')).toBeNull();
+    expect(giftOffer('ΦΙΞ 5x330ml +1 Δώρο', '5+1 Δώρο')).toBeNull();
+    for (const t of ['SUPER ΤΙΜΗ', '-10% στα 2', '60 g 3 + 1 δώρο', '2 + 1 δώρο x 300 g', '', null]) expect(giftOffer('Τσίχλες', t), String(t)).toBeNull();
+    expect(giftOffer('Τσίχλες', '2+1 Δώρο · 4x35gr')).toEqual({ pay: 2, take: 3 });
+  });
+  it('what is in the pack, proved by the price per kilo the store prints (My Market, 12-22)', () => {
+    const kilo = (value: number) => ({ per: 'κιλό', value });
+    expect(packFromStorePrice('Healthy Habits Bars 4τεμ 35gr', 3.52, kilo(25.14))).toBe('4x35gr');
+    expect(packFromStorePrice('Γιώτης Φαρίνα Κόκκινη 500gr 3τεμ', 1.88, kilo(1.25))).toBe('3x500gr');
+    expect(packFromStorePrice('Τορτίγιες Ολικής 6x375gr', 1.75, kilo(4.67))).toBe('375gr');
+    expect(packFromStorePrice('Θερισό Νερό Ecosix 1.5lt', 1.69, { per: 'λίτρο', value: 0.19 })).toBe('6x1.5lt');
+    // Our reading agrees.
+    expect(packFromStorePrice('Alfa Τορτίγια 6τεμ 370gr', 1.73, kilo(4.68))).toBeNull();
+    expect(packFromStorePrice('Γιώτης Μαγιά Στιγμής 3τεμ 24gr', 0.74, kilo(30.83))).toBeNull();
+    // Cans are priced on the drained weight; a slip of the store proves nothing.
+    expect(packFromStorePrice('Rio Mare Τόνος 2x160gr', 6.18, kilo(29.71))).toBeNull();
+    expect(packFromStorePrice('Μανιτάρια 2x400gr', 2, kilo(5))).toBeNull();
+    expect(packFromStorePrice('Υγεία Κεφίρ 300ml', 1.02, { per: 'λίτρο', value: 3.09 })).toBeNull();
+    // A count that is not the proved one, another unit, no size, no price.
+    expect(packFromStorePrice('Μπάρες 5τεμ 35gr', 3.52, kilo(25.14))).toBeNull();
+    expect(packFromStorePrice('Μπάρες 4τεμ 35gr', 3.52, { per: 'λίτρο', value: 25.14 })).toBeNull();
+    expect(packFromStorePrice('Μπάρες', 3.52, kilo(25.14))).toBeNull();
+    expect(packFromStorePrice('Μπάρες 4τεμ 35gr', 3.52, null)).toBeNull();
   });
   it('nameByKilo', () => {
     expect(nameByKilo('Τομάτες Ποιότητα Α΄Τιμή Κιλού')).toBe('Τομάτες Ποιότητα Α΄');

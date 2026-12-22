@@ -167,6 +167,7 @@ function toCatalogItem(raw, category, offerCodes) {
     barcode: null,
     brand: String(raw.BrandNameDesciption || '').trim() || null,
     // «8.07€/κιλ» is a price, not a size, and it stays after the price moves.
+    unitStated: soldByWeight(raw),
     unitInfo: soldByWeight(raw) ? PER_KILO_NOTE : String(raw.ItemSize || raw.ItemVolume || (raw.IfWeight ? 'kg' : '')).trim() || null,
     imageUrl: raw.PhotoData || raw.PhotoLink || null,
     category: `${category.root}/${category.name}`,

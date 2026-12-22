@@ -71,7 +71,9 @@ function readTotalCount(html) {
 export function toOfferItem(card) {
   // «ΠΡΟΣΦΟΡΑ» and «-20%» say nothing the before price does not.
   const plain = card.basePrice && /^(?:-?\d+\s*%|προσφορ[άα])$/i.test(card.note ?? '');
-  const sticker = plain && card.perKilo ? null : card.note;
+  // What the price is for: the kilo, or the pack the store's own kilo price proves.
+  const unit = card.perKilo ? PER_KILO_NOTE : card.pack;
+  const sticker = plain && unit ? null : card.note;
   return {
     name: card.name,
     price: card.price,
@@ -82,7 +84,7 @@ export function toOfferItem(card) {
     unit: null,
     category: card.category,
     imageUrl: card.imageUrl,
-    description: card.perKilo ? withUnitNote(sticker, PER_KILO_NOTE) : sticker,
+    description: unit ? withUnitNote(sticker, unit) : sticker,
     offerType: card.basePrice ? 'strikethrough' : 'mono',
   };
 }

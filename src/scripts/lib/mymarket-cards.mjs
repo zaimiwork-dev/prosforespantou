@@ -23,7 +23,7 @@
 //                                             «2,79€ Χαμηλότερη τιμή 30 ημερών»
 //   .offer-note                               «SUPER ΤΙΜΗ», «-20%», «1+1 Δώρο», «ΠΡΟΣΦΟΡΑ»
 import { load as loadHtml } from 'cheerio';
-import { statesSize } from '../../lib/offer-unit.ts';
+import { giftOffer, packFromStorePrice, statesSize } from '../../lib/offer-unit.ts';
 
 const eur = (s) => {
   const m = String(s ?? '').replace(/\s/g, '').match(/\d+(?:[.,]\d+)?/);
@@ -47,6 +47,7 @@ function readLabels($, $art) {
     else if (/Τελ\. τιμή\s*$/i.test(t)) l.now = v;
     else if (/Αρχ\. τιμή κιλού/i.test(t)) l.kiloWas = v;
     else if (/(?:Τελ\. )?τιμή κιλού/i.test(t)) l.kiloNow = v;
+    else if (/(?:Τελ\. )?τιμή λίτρου/i.test(t) && !/Αρχ\./i.test(t)) l.litreNow = v;
   });
   return l;
 }
@@ -63,9 +64,10 @@ function readBasePrice($, $art, price, l, perKilo) {
 }
 
 /**
- * [{ sku, name, brand, category, price, perKilo, basePrice, lowest30, note, isSet, onOffer, imageUrl }]
+ * [{ sku, name, brand, category, price, perKilo, pack, basePrice, lowest30, note, isSet, onOffer, imageUrl }]
  * price is the big price of the card (per kilo when perKilo). basePrice is null
  * on «1+1»: one piece costs what it always did, the offer is the free one.
+ * pack: «4x35gr» when the printed kilo price proves what the name leaves open.
  */
 export function parseMyMarketCards(html) {
   const $ = loadHtml(html);
@@ -104,6 +106,11 @@ export function parseMyMarketCards(html) {
     const isSet = l.setNow != null || /\d\s*\+\s*\d/.test(note ?? '');
     const basePrice = isSet ? null : readBasePrice($, $art, price, l, perKilo);
 
+    // On «1+1» the printed kilo price is that of the set.
+    const gift = giftOffer(name, note);
+    const printed = l.kiloNow != null ? { per: 'κιλό', value: l.kiloNow } : l.litreNow != null ? { per: 'λίτρο', value: l.litreNow } : null;
+    const pack = perKilo ? null : packFromStorePrice(name, gift ? (price * gift.pay) / gift.take : price, printed);
+
     let imageUrl = $art.find('picture img').first().attr('src')
       || $art.find('picture source').first().attr('srcset')?.split(/\s+/)[0]
       || $art.find('img').first().attr('src') || null;
@@ -114,7 +121,7 @@ export function parseMyMarketCards(html) {
       name,
       brand: analytics.brand?.trim() || null,
       category: (analytics.category3 || analytics.category2 || analytics.category || '').trim() || null,
-      price, perKilo, basePrice, lowest30: l.lowest30 ?? null, note, isSet,
+      price, perKilo, pack, basePrice, lowest30: l.lowest30 ?? null, note, isSet,
       onOffer: basePrice != null || isSet || OFFER_NOTE.test(note ?? '')
         || $art.find('.selling-unit-row.is-on-offer').length > 0,
       imageUrl,

@@ -54,6 +54,22 @@ describe('parseMyMarketCards', () => {
   });
 });
 
+describe('what is in the pack', () => {
+  const bars: Card = { id: '20', name: 'Healthy Habits Bars Μέλι 4τεμ 35gr', ga: 3.52, big: '3,52', labels: ['4,69€ Βασική τιμή', '25,14€ Τιμή κιλού'], note: 'SUPER ΤΙΜΗ' };
+  it('comes from the kilo or litre price the store prints', () => {
+    expect(one(bars).pack).toBe('4x35gr');
+    expect(toOfferItem(one(bars)).description).toBe('SUPER ΤΙΜΗ · 4x35gr');
+    expect(toOfferItem(one({ ...bars, note: '-25%' })).description).toBe('4x35gr');
+    expect(one({ id: '21', name: 'Θερισό Νερό Ecosix 1.5lt', ga: 1.69, big: '1,69', labels: ['0,19€ Τιμή λίτρου'], note: 'SUPER ΤΙΜΗ' }).pack).toBe('6x1.5lt');
+  });
+  it('is not repeated when the name is right, and a «1+1» is measured as the set it is', () => {
+    expect(one({ ...bars, name: 'Τορτίγια 6τεμ 140gr' }).pack).toBeNull();
+    const cola = one({ id: '22', name: 'Green Cola 1,5lt', ga: 1.57, big: '1,57', onOffer: true, labels: ['1,05€ Αρχ. τιμή λίτρου', '0,52€ Τελ. τιμή λίτρου', '3,14€ Αρχ. τιμή σετ (1,57€ X 2)', '1,57€ Τελ. τιμή σετ'], note: '1+1 Δώρο' });
+    expect(cola.pack).toBeNull();
+    expect(toOfferItem(cola).description).toBe('1+1 Δώρο');
+  });
+});
+
 describe('My Market offer', () => {
   it('says «Το κιλό» beside its sticker, and drops a sticker the before price already says', () => {
     expect(toOfferItem(one(GOUDA))).toMatchObject({ price: 6.98, originalPrice: 11.68, description: 'SUPER ΤΙΜΗ · Το κιλό', offerType: 'strikethrough', chainItemcode: '1' });

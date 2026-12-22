@@ -19,7 +19,8 @@ export function isSizeText(text: string | null | undefined): boolean {
 }
 
 // An offer can have both a sticker and a unit: «SUPER ΤΙΜΗ · Το κιλό» (written
-// by lib/offer-unit withUnitNote). Only a unit after the dot splits.
+// by lib/offer-unit withUnitNote), «1+1 Δώρο · 4x35gr». Only a unit or a size
+// after the dot splits.
 export const NOTE_SEPARATOR = ' · ';
 export function splitNote(description: string | null | undefined): { sticker: string | null; unit: string | null } {
   const s = description?.trim();
@@ -27,7 +28,7 @@ export function splitNote(description: string | null | undefined): { sticker: st
   if (isSizeText(s)) return { sticker: null, unit: s };
   const at = s.lastIndexOf(NOTE_SEPARATOR);
   const unit = at > 0 ? s.slice(at + NOTE_SEPARATOR.length) : '';
-  return PER_UNIT_TEXT.test(fold(unit)) ? { sticker: s.slice(0, at), unit } : { sticker: s, unit: null };
+  return isSizeText(unit) ? { sticker: s.slice(0, at), unit } : { sticker: s, unit: null };
 }
 
 // The sticker to print, or null (absent, too long to be a sticker — the same
