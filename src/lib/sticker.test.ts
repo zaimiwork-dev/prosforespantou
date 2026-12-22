@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSizeText, stickerText } from './sticker';
+import { isSizeText, splitNote, stickerText } from './sticker';
 import { netQuantity, unitPrice } from './pack-info';
 
 describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
@@ -8,6 +8,16 @@ describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
       expect(isSizeText(t)).toBe(true);
       expect(stickerText(t)).toBeNull();
     }
+  });
+  it('what the price is for is never a badge either (53 Lidl offers, 2026-12-22)', () => {
+    for (const t of ['Κάθε συσκευασία', 'Η συσκευασία', 'Το τεμάχιο', 'Ανά τεμ.', 'Το λίτρο', 'Συσκ. 3 Κg', 'Συσκ. ~1,2kg']) expect(stickerText(t), t).toBeNull();
+  });
+  it('a sticker and a unit together: each to its own place', () => {
+    expect(splitNote('SUPER ΤΙΜΗ · Το κιλό')).toEqual({ sticker: 'SUPER ΤΙΜΗ', unit: 'Το κιλό' });
+    expect(stickerText('1+1 Δώρο · Το κιλό')).toBe('1+1 Δώρο');
+    expect(splitNote('Λευκό · Κόκκινο')).toEqual({ sticker: 'Λευκό · Κόκκινο', unit: null });
+    expect(splitNote('Το κιλό')).toEqual({ sticker: null, unit: 'Το κιλό' });
+    expect(splitNote('  ')).toEqual({ sticker: null, unit: null });
   });
   it('real stickers stay', () => {
     for (const t of ['SUPER ΤΙΜΗ', '1+1', '-25%', '2+1 ΔΩΡΟ']) expect(stickerText(t)).toBe(t);

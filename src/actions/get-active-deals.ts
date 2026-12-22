@@ -83,7 +83,7 @@ function dealsWhere(now: Date, supermarketId: string, category: string | string[
 // ids are cached (~30 B each), well under the 2 MB cache entry limit.
 const MAX_UNIT_SORT_ROWS = 30000;
 const getUnitOrder = sharedList(
-  'deals-unit-order:v3',
+  'deals-unit-order:v4',
   async (supermarketId: string, category: string | string[], preferredSMs: string[], place: string): Promise<string[]> => {
     const [cat, sub, leaf] = place.split('/');
     const rows = await prisma.discount.findMany({
@@ -345,7 +345,7 @@ const ESSENTIAL_DEPARTMENTS = Array.from(new Set(ESSENTIALS.flatMap((e) => e.dep
 // The offers that can be somebody's pick, with how well known each product is:
 // one list for everybody (~250 rows), whatever stores the shopper has.
 const getEssentialCandidates = sharedList(
-  'essential-candidates:v2',
+  'essential-candidates:v3',
   async () => {
     const all = (await loadLiveOffers()).filter((r) => ESSENTIAL_DEPARTMENTS.includes(r.category));
     const rows = all.filter((r) => ESSENTIALS.some((e) => matchesEssential(e, r.productName, r.category)));
@@ -382,7 +382,7 @@ const getEssentialCandidates = sharedList(
       };
       return {
         id: r.id, productName: r.productName, category: r.category, discountedPrice: r.discountedPrice,
-        supermarket: r.supermarket, hotScore: r.hotScore, recognition,
+        supermarket: r.supermarket, hotScore: r.hotScore, recognition, description: r.description,
       };
     }));
   },

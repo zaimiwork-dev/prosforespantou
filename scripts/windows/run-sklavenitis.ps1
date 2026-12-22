@@ -86,8 +86,35 @@ function Invoke-Job {
 # 6 h ExecutionTimeLimit (offers ~10 min, catalog ~25 min per attempt).
 $MaxAttempts = 4
 $RetryMinutes = 60
+
+# Sklavenitis lets in Greek connections only. With a VPN on, this PC looks like
+# it is in another country and every request is refused (seen
+# 2026-12-22). So ask our own image host (Cloudflare) which country we appear
+# in, and wait for a Greek connection instead of knocking. An unknown answer
+# does not block the run.
+$WaitUntil = (Get-Date).AddMinutes(270)
+$WaitMinutes = 10
+function Get-Country {
+  $trace = (& curl.exe -s -m 15 'https://images.prosforespantou.gr/cdn-cgi/trace') -join "`n"
+  if ($trace -match '(?m)^loc=([A-Z]{2})') { return $Matches[1] }
+  return ''
+}
+function Wait-GreekConnection {
+  while ($true) {
+    $country = Get-Country
+    if ($country -eq 'GR' -or $country -eq '') { return $true }
+    if ((Get-Date) -ge $WaitUntil) {
+      Add-Content -Path $log -Value ("== {0} - still not a Greek connection ({1}), gave up: turn the VPN off ==" -f (Get-Date -Format 'u'), $country)
+      return $false
+    }
+    Add-Content -Path $log -Value ("== {0} - this PC appears to be in {1} (VPN on?), checking again in {2} min ==" -f (Get-Date -Format 'u'), $country, $WaitMinutes)
+    Start-Sleep -Seconds ($WaitMinutes * 60)
+  }
+}
+
 $exit = 0
 for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+  if (-not (Wait-GreekConnection)) { $exit = 1; break }
   Add-Content -Path $log -Value ("== {0} - attempt {1} of {2} ==" -f (Get-Date -Format 'u'), $attempt, $MaxAttempts)
   $exit = Invoke-Job
   if ($exit -eq 0) { Set-Content -Path $okFile -Value $today; break }

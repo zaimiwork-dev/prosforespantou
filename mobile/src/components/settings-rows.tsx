@@ -3,7 +3,7 @@
 import { Children, useMemo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { CheckIcon, ChevronRightIcon } from '@/components/home/icons';
-import { Fonts, Radius, Space, useType, type Palette } from '@/constants/theme';
+import { Fonts, Radius, Space, TextRoles, useType, type Palette } from '@/constants/theme';
 
 type IconComp = (p: { size?: number; color: string }) => ReactNode;
 
@@ -60,6 +60,8 @@ export function SettingsRow({
   tone?: 'ink' | 'brand';
 }) {
   const { T, s } = useRowStyles();
+  const big = T.text.body.fontSize > TextRoles.body.fontSize;
+  const titleColor = { color: tone === 'brand' ? T.c.brandText : T.c.ink };
   return (
     <Pressable
       onPress={onPress}
@@ -68,8 +70,18 @@ export function SettingsRow({
       accessibilityLabel={value ? `${title}, ${value}` : title}
       style={({ pressed }) => [s.row, pressed && s.pressed]}>
       <IconBox icon={icon} />
-      <Text style={[T.text.body, s.rowTitle, { color: tone === 'brand' ? T.c.brandText : T.c.ink }]}>{title}</Text>
-      {value ? <Text style={[T.text.body, s.value]} numberOfLines={1}>{value}</Text> : null}
+      {/* Large text: the value goes under the title («Σκλαβ…» beside a title in three lines). */}
+      {big ? (
+        <View style={s.stacked}>
+          <Text style={[T.text.body, titleColor]}>{title}</Text>
+          {value ? <Text style={[T.text.body, s.under]}>{value}</Text> : null}
+        </View>
+      ) : (
+        <>
+          <Text style={[T.text.body, s.rowTitle, titleColor]}>{title}</Text>
+          {value ? <Text style={[T.text.body, s.value]} numberOfLines={1}>{value}</Text> : null}
+        </>
+      )}
       {chevron ? <ChevronRightIcon size={20} color={T.c.ink3Text} /> : null}
     </Pressable>
   );
@@ -124,6 +136,8 @@ const makeStyles = (C: Palette) =>
     row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: Space[3], paddingHorizontal: Space[4], paddingVertical: Space[2] },
     pressed: { backgroundColor: C.bgSoft },
     iconBox: { width: ICON_BOX, height: ICON_BOX, borderRadius: Radius.sm, backgroundColor: C.bgSoft, alignItems: 'center', justifyContent: 'center' },
+    stacked: { flex: 1 },
+    under: { color: C.ink3Text },
     rowTitle: { flex: 1 },
     value: { color: C.ink3Text, flexShrink: 1, maxWidth: '50%', textAlign: 'right' },
     footer: { color: C.ink3Text, paddingHorizontal: Space[2] },

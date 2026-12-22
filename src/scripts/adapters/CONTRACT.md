@@ -65,6 +65,7 @@ on the next run — no backfill needed. See `ab.mjs` for the pattern.
 | `originalPrice` | optional | Strikethrough/"before" price. `null` for ΜΟΝΟ-style single-price offers — that's normal, not an error. |
 | `brand`         | optional | |
 | `unit`          | optional | "1 L", "650 g" — for per-unit price display. |
+| `description`   | optional | What the card prints beside the price: the store's sticker in its own words, ≤ 24 characters («SUPER ΤΙΜΗ», «1+1 Δώρο», «-10% στα 2»), and/or what the price is for. Food sold by weight MUST say «Το κιλό» when the store says so: `withUnitNote(sticker, PER_KILO_NOTE)` from `src/lib/offer-unit.ts` → «SUPER ΤΙΜΗ · Το κιλό». Never guess it from the name. |
 | `category`      | optional | Chain's category name. Defaults to `Άλλο`. |
 | `imageUrl`      | optional | Used for the Review Queue when matching fails. |
 | `validFrom`     | optional | ISO date. Defaults to run time. |

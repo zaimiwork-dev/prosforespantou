@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { api, ApiError, type ListProduct, type ProductListResponse } from '@/lib/api';
+import { isBarcode } from '@/lib/barcode';
 import { useSettings } from '@/lib/settings';
 import { useShoppingList, type ListItem } from '@/lib/shopping-list';
 import { commonWords, viewList, type ListSort } from '@/lib/product-list-view';
@@ -213,7 +214,7 @@ export default function ProductsScreen() {
   ) : (
     <View style={s.state}>
       <Text style={s.stateText}>
-        {cat ? 'Δεν υπάρχουν προϊόντα εδώ σήμερα.' : `Δεν βρήκαμε προϊόν για «${query}». Δοκίμασε μια πιο γενική λέξη.`}
+        {cat ? 'Δεν υπάρχουν προϊόντα εδώ σήμερα.' : isBarcode(query) ? `Δεν βρήκαμε προϊόν με barcode ${query.trim()}. Δοκίμασε με το όνομά του.` : `Δεν βρήκαμε προϊόν για «${query}». Δοκίμασε μια πιο γενική λέξη.`}
       </Text>
     </View>
   );

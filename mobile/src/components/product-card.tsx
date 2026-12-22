@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import type { ListProduct } from '@/lib/api';
 import { useChains } from '@/lib/chains';
+import { fitFontSize } from '@/lib/fit-text';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { listTarget, openTarget, pctOf, shortName, trailingSize, unitOf } from '@/lib/product-list-view';
 import { addNote, addShelfToList, addToList, removeFromList, type ListItem } from '@/lib/shopping-list';
@@ -23,6 +24,7 @@ import { Fonts, Radius, Space, TextRoles, useType, type Palette, type TypeScale 
 
 /** Narrower than this (three across on a small phone) the card uses its dense sizes. */
 export const DENSE_BELOW = 130;
+const DENSE_NAME = 14;
 // One store under a narrow card: «ΑΒ Βασιλόπουλος» does not fit three across.
 const SHORT: Record<string, string> = { ab: 'ΑΒ' };
 
@@ -55,6 +57,10 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
   // No size on file: the one at the end of the name moves to the size line.
   const size = p.size || trailingSize(p.name);
   const shown = useMemo(() => shortName(p.name, size, searched, common), [p.name, size, searched, common]);
+  // «παστερίωση / ς»: a word longer than the card makes the name a little
+  // smaller (never under 12) instead of breaking.
+  const nameSize = dense ? DENSE_NAME : T.text.secondary.fontSize;
+  const fitted = fitFontSize(shown, width - 2 * (dense ? 6 : Space[2]) - 2, nameSize, 'regular', Math.max(0.75, 12 / nameSize));
   const priceText = formatPrice(best.price);
   const target = openTarget(p);
   const item = target && 'code' in target ? target : null;
@@ -110,7 +116,7 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
         </View>
         <View style={s.text}>
           <Text style={[s.where, n > 1 && s.whereMany]} numberOfLines={1}>{where}</Text>
-          <Text style={s.title} numberOfLines={3}>{shown}</Text>
+          <Text style={[s.title, fitted < nameSize && { fontSize: fitted }]} numberOfLines={3}>{shown}</Text>
           <Text style={s.size} numberOfLines={dense || big ? 2 : 1}>{size || ' '}</Text>
           <View style={s.priceRow}>
             {n > 1 ? <Text style={s.from}>από</Text> : null}
@@ -163,7 +169,7 @@ export function ProductCardSkeleton({ width }: { width: number }) {
 const makeStyles = (T: TypeScale, dense: boolean, C: Palette = T.c) => {
   const price = dense ? 18 : Math.round(T.text.price.fontSize * 0.77);
   const small = dense ? { fontSize: 12, lineHeight: 16 } : null;
-  const name = dense ? { fontSize: 14, lineHeight: 18 } : { fontSize: T.text.secondary.fontSize, lineHeight: T.text.secondary.lineHeight };
+  const name = dense ? { fontSize: DENSE_NAME, lineHeight: 18 } : { fontSize: T.text.secondary.fontSize, lineHeight: T.text.secondary.lineHeight };
   const pad = dense ? 6 : Space[2];
   const add = dense ? 32 : 40;
   const logo = dense ? 22 : 26;

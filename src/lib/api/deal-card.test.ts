@@ -30,6 +30,11 @@ describe('toDealCard', () => {
     expect(c.unit).toEqual({ per: 'λίτρο', value: 1.5 });
   });
 
+  it('sold by the kilo: the whole name, «Το κιλό» under it, the price as the kilo price', () => {
+    const c = toDealCard({ ...base, productName: 'Πατάτες Νευροκοπίου 3kg', discountedPrice: 1.05, description: 'SUPER ΤΙΜΗ · Το κιλό' });
+    expect(c).toMatchObject({ title: 'Πατάτες Νευροκοπίου 3kg', size: 'Το κιλό', unit: { per: 'κιλό', value: 1.05 }, piece: null, sticker: 'SUPER ΤΙΜΗ' });
+  });
+
   it('derives the percent from a published was-price when none is stored', () => {
     const c = toDealCard({ ...base, originalPrice: 2, discountedPrice: 1.5 });
     expect(c.percent).toBe(25);

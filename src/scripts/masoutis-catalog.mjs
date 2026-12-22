@@ -25,6 +25,8 @@ dotenv.config();
 
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
+import { soldByWeight } from './adapters/masoutis.mjs';
+import { PER_KILO_NOTE } from '../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
@@ -164,7 +166,8 @@ function toCatalogItem(raw, category, offerCodes) {
     price,
     barcode: null,
     brand: String(raw.BrandNameDesciption || '').trim() || null,
-    unitInfo: String(raw.ItemSize || raw.ItemVolume || (raw.IfWeight ? 'kg' : '')).trim() || null,
+    // «8.07€/κιλ» is a price, not a size, and it stays after the price moves.
+    unitInfo: soldByWeight(raw) ? PER_KILO_NOTE : String(raw.ItemSize || raw.ItemVolume || (raw.IfWeight ? 'kg' : '')).trim() || null,
     imageUrl: raw.PhotoData || raw.PhotoLink || null,
     category: `${category.root}/${category.name}`,
     baseline: !isCurrentOffer(raw, offerCodes),

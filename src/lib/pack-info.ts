@@ -33,8 +33,13 @@ const plusGift = (n: string): number => {
 const MULTI_COUNT_RE = /(\d{1,3})\s*[x*×χ]\s*(\d{1,3})\s*(?:τεμ|τμχ|pcs|φυλλ)/;
 // «Ariel … Κάψουλες 21Mεζ»: a Latin M before Greek «εζ» (My Market) — read as
 // μεζ, or the doses were missed and the catalogue's 29 capsules used (round 6).
+// «1Κg», «2,5ΚGR.» with a Greek Κ, and «1kgr» (Γαλαξίας, Lidl): kg. «1κιλό»
+// only when glued to its number: callers add a unit word after the name, and
+// «320gx12» + «Κιλό» must not read as 12 kilos.
 const fold = (name: string) =>
-  name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/mεζ/g, 'μεζ');
+  name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/mεζ/g, 'μεζ')
+    .replace(/(\d\s*)[kκ]gr?(?![a-zα-ω])/g, '$1kg')
+    .replace(/(\d)κιλ[οα](?![a-zα-ω])/g, '$1κιλ');
 // Toilet/kitchen paper: shoppers compare per roll, not per kilo.
 const ROLLS_RE = /(\d{1,3})\s*ρολ(?:α|οι|ο)?(?=[^α-ωa-z]|$)/;
 
@@ -106,7 +111,8 @@ const MULTI_SIZE_RE = /(\d{1,3})\s*[x*×χ]\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a
 // 1kg+250g showed 1,45 €/κιλό instead of 1,16 (persona test round 2).
 const PLUS_SIZE_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg|κιλ)\s*\+\s*(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg|κιλ)(?=[^a-zα-ω]|$)/;
 // Lone size: "250γρ.", "1,5lt", "900ml", "1kg" (decimal commas welcome).
-const SIZE_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a-zα-ω]|$)|gr|g(?=[^a-zα-ω]|$)|γρ|kg|κιλ)(?=[^a-zα-ω]|$)/;
+// «συσκευασία 1 κιλού», «περίπου 2 κιλών» (Discount Markt) too.
+const SIZE_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l(?=[^a-zα-ω]|$)|gr|g(?=[^a-zα-ω]|$)|γρ|kg|κιλ(?:ου|ων)?)(?=[^a-zα-ω]|$)/;
 // Laundry doses: "70ΜΕΖ", "24 μεζούρες", "50 πλύσεις" — for detergents the
 // per-wash price beats per-liter (concentrates vs diluted).
 const DOSES_RE = /(\d{1,3})\s*(?:μεζ|mez|πλυσ)/;
@@ -236,7 +242,7 @@ export function piecePrice(
 // none. Same reading as unitPrice above.
 export function netQuantity(name: string | null | undefined): { qty: number; per: 'κιλό' | 'λίτρο' } | null {
   if (!name) return null;
-  const n = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(RANGE_RE, ' ');
+  const n = fold(name).replace(RANGE_RE, ' ');
   const plus = n.match(PLUS_SIZE_RE);
   const plusQty = plus ? sumPlus(plus) : null;
   if (plusQty) return plusQty;
@@ -274,7 +280,7 @@ export function sameNetSize(a: string | null | undefined, b: string | null | und
 const SIZE_X_COUNT_RE = /(\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg)\.?\s*[x×*χ]\s*(\d{1,2})(?![\d.,])/;
 function sizeReadings(name: string, qty: number): number[] {
   const out = [qty];
-  const n = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const n = fold(name);
   const rev = n.match(SIZE_X_COUNT_RE);
   if (rev) {
     const one = toBase(num(rev[1], rev[2]), rev[2]).qty;
@@ -313,16 +319,19 @@ const DRAINED_RE = /τονο|σαρδελ|σκουμπρ|αντζουγ|κονσ
 // of ONE piece.
 const ADA_RE = /(\d{1,2})\s*(?:αδ(?:α|ες|ας)|pack|tem)(?=[^α-ωa-z]|$)/;
 const SANE = (v: number) => v >= 5 && v <= 30000;
+const UNIT_WORD_RE = /^(?:καθε\s+)?(?:κιλο|λιτρο|τεμαχιο|μεζουρα|μετρο|συσκευ\S*|συσκ\.?|τεμ\.?)$/;
 const UNIT_PRICE_RE = /€|\d\s*\/\s*(?:κιλ|λιτ|kg|l)/i;
 
 /**
  * The size a product record states («650 g»), for showing. Null when the
  * stored text is a store's price per kilo («13.25€/κιλ»): it was copied once
  * and never follows the price, and on 2026-12-22 one in three matched no
- * price of the last 30 days.
+ * price of the last 30 days. Null too for a bare unit word («Κιλό», «Κάθε
+ * συσκευασία», ~5,000 products): it is what a store counts in, not a size.
  */
 export function storedSize(unitInfo: string | null | undefined): string | null {
   const t = (unitInfo ?? '').trim();
+  if (UNIT_WORD_RE.test(fold(t))) return null;
   return t && t !== '-' && t !== '—' && !/€|eur/i.test(t) && !UNIT_PRICE_RE.test(t) ? t : null;
 }
 
@@ -413,7 +422,7 @@ export function prettySize(size: string | null | undefined): string | null {
     .replace(/(\d)\s*[xχ*×]\s*(?=\d)/giu, '$1×')
     .replace(/(\d)\.(\d{1,2})(?!\d)/g, '$1,$2')
     .replace(/(\d)\s*(?:γραμμ[α-ω]*|γρ|grs?|g)\.?(?![a-zα-ω])/giu, '$1g')
-    .replace(/(\d)\s*(?:κιλ[α-ω]*|kgr?)\.?(?![a-zα-ω])/giu, '$1kg')
+    .replace(/(\d)\s*(?:κιλ[α-ω]*|[kκ]gr?)\.?(?![a-zα-ω])/giu, '$1kg')
     .replace(/(\d)\s*(?:ml|μλ)\.?(?![a-zα-ω])/giu, '$1ml')
     .replace(/(\d)\s*(?:λιτ[α-ω]*|lt|l)\.?(?![a-zα-ω])/giu, '$1lt')
     .replace(/(\d)\s*(?:τεμ[α-ω]*|τμχ)\.?(?![a-zα-ω])/giu, '$1τεμ.');

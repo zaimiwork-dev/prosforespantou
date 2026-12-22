@@ -359,3 +359,17 @@ describe('storedSize', () => {
     expect(storedSize(null)).toBeNull();
   });
 });
+
+describe('kilos as the stores write them (2026-12-22)', () => {
+  it('a Greek Κ, «kgr», «κιλού»', () => {
+    for (const n of ['Ρύζι 1Κg', 'Ρύζι 1kgr', 'Ρύζι 1 κιλού', 'Ρύζι 1κιλό']) expect(netQuantity(n), n).toEqual({ qty: 1000, per: 'κιλό' });
+    expect(netQuantity('Πατάτες 2,5ΚGR')).toEqual({ qty: 2500, per: 'κιλό' });
+  });
+  it('«12» then the bare word «Κιλό» is not 12 kg', () => {
+    expect(unitPrice('Tortillas 320gx12 Κιλό', 1.8)).not.toEqual({ per: 'κιλό', value: 0.15 });
+  });
+  it('a bare unit word on the product record is not its size', () => {
+    for (const t of ['Κιλό', 'Λίτρο', 'Τεμάχιο', 'Κάθε συσκευασία']) expect(storedSize(t), t).toBeNull();
+    expect(storedSize('Το κιλό')).toBe('Το κιλό');
+  });
+});

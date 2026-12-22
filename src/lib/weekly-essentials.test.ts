@@ -138,6 +138,15 @@ describe('pickEssentials', () => {
     expect(picks[0].deal.id).toBe('dodoni');
   });
 
+  it('cheese sold by the kilo competes on its kilo price, with no pack size to read', () => {
+    const CH = 'Τυριά & Αλλαντικά';
+    const loose = { ...row('loose', 'mymarket', 'Φέτα Αχαΐας Π.Ο.Π. Δοχείο Τιμή Κιλού', 9.35, known, CH), description: 'SUPER ΤΙΜΗ · Το κιλό' };
+    const picks = pickEssentials([loose, row('dodoni', 'ab', 'Φέτα ΔΩΔΩΝΗ ΠΟΠ 400γρ', 4.4, known, CH)]);
+    expect(picks[0].deal.id).toBe('loose');
+    expect(picks[0].unit).toEqual({ per: 'κιλό', value: 9.35 });
+    expect(pickEssentials([{ ...loose, description: 'SUPER ΤΙΜΗ' }])).toEqual([]);
+  });
+
   it('a kind with only unrecognised offers is left out, not filled with them', () => {
     const picks = pickEssentials([row('a', 'lidl', 'Γάλα Πλήρες 1lt', 0.9, own)]);
     expect(picks).toEqual([]);

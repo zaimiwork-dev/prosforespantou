@@ -31,7 +31,7 @@
 // Σκλαβενίτης pictures stayed hotlinked at 450 px (found 2026-12-03).
 import 'dotenv/config';
 import dotenv from 'dotenv';
-import { parseSklavenitisCards } from '../lib/sklavenitis-cards.mjs';
+import { parseSklavenitisCards, saleNote } from '../lib/sklavenitis-cards.mjs';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
 import { sharpChainImage, sklavenitisOriginal } from '../../lib/chain-images.ts';
@@ -106,10 +106,11 @@ function extractItemsFromHtml(html) {
     sku: c.sku,
     name: c.name,
     price: c.price,
-    // «Βασική Τιμή» — the regular price the store itself prints beside the
-    // offer since the redesign (null when it prints none).
+    // «Βασική Τιμή» / «Αρχική τιμή» — the regular price the store itself
+    // prints beside the offer (null when it prints none).
     originalPrice: c.basePrice,
     unit: c.unit,
+    note: saleNote(c),
     href: c.href,
     // 450 px, not the list thumbnail (lib/chain-images, owner 12-03).
     imageUrl: sharpChainImage(c.imageUrl),
@@ -134,6 +135,8 @@ function toOfferItem(raw) {
     barcode: null,
     brand: null,
     unit: raw.unit,
+    // «Το κιλό», «Συσκ. ~1,2kg»: what the price is for (lib/offer-unit).
+    description: raw.note,
     category: categoryFromHref(raw.href),
     imageUrl: raw.imageUrl,
     // Since the redesign the store prints «Βασική Τιμή» beside most offers.

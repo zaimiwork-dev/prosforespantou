@@ -16,6 +16,7 @@ import { getPriceHistory } from '@/actions/get-price-history';
 import { getPriceTimeline } from '@/actions/get-price-timeline';
 import { getSimilarOffers } from '@/actions/get-similar-offers';
 import { SUPERMARKETS } from '@/lib/constants';
+import { splitNote } from '@/lib/sticker';
 import { toDealCard } from '@/lib/api/deal-card';
 import { ok, fail } from '@/lib/api/respond';
 import { browseLabels } from '@/lib/browse-tree';
@@ -71,7 +72,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     return ok({
       offer: {
         ...toDealCard(offer),
-        description: offer.description ?? null,
+        // The size or «Το κιλό» part is already the line under the name (`size`).
+        description: splitNote(offer.description).sticker,
         active,
         leafletUrl: chain?.leafletUrl ?? null,
         // The store's own item code (its «slot»): what «Ειδοποίησέ με» watches,

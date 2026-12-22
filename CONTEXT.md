@@ -11,7 +11,7 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 | Store | How it is read |
 |---|---|
 | ΑΒ, Lidl, Μασούτης, My Market, Bazaar, Γαλαξίας, Market In | GitHub, every night, offers and catalogue |
-| Σκλαβενίτης | the owner's PC (Windows tasks, laptop asleep on the charger); GitHub gets a 403 |
+| Σκλαβενίτης | the owner's PC (Windows tasks, laptop asleep on the charger); only Greek connections are let in: GitHub gets a 403, and so does the PC while a VPN is on |
 | Discount Markt | weekly leaflet, pages read by Claude on the owner's subscription, every price checked against its printed unit price |
 
 Κρητικός is retired (owner). Wolt only adds product details.
@@ -35,7 +35,9 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 - **Search:** the thing itself comes before products that only contain the word; «νούμερο 5», «Νο5» and «μέγεθος 5» are one size; the page says «Οι 60 πιο σχετικές» when more were found.
 - **Old «€/κιλό» text is not shown.** One in three stored ones matched no price of the last 30 days; the unit price is always worked out from today's price (`storedSize` in `pack-info.ts`).
 - **Website on a phone:** filters stay inside the screen, Back closes the list, no round button over the tabs, and the privacy page says the same as the cookies page.
-- **App (needs a new build):** tile counts match the list they open, «Αναίρεση» after removing from the list, chosen products keep their size, a message when the next offers do not load, large text not cut.
+- **What a price is for** («Το κιλό», «Το τεμάχιο», «Συσκ. ~1,2kg») is read from the store and shown on the size line, never as a red badge. It travels in `Discount.description` («SUPER ΤΙΜΗ · Το κιλό»); rules in `offer-unit.ts` and `adapters/CONTRACT.md`. Before, Μασούτης potatoes «3kg» at 1,05 €/kilo showed as 0,35 €/kilo.
+- **My Market is read by one shared reader** (`lib/mymarket-cards.mjs`). ~500 of its foods sold by weight had the price of one step (100–250 g) saved as the shelf price: tomatoes 0,64 € instead of 2,65 €. New prices are right; the old rows go with `.local-scratch/review-1222/kilo-snaps-delete.mjs` (see «Next»).
+- **App (needs a new build):** long words on cards shrink instead of breaking, a search with one letter or an unknown barcode says so, tile counts match the list they open, «Αναίρεση» after removing from the list, chosen products keep their size, a message when the next offers do not load, large text not cut.
 
 Gone: ~70 scripts nothing used, the June matchers, Capacitor, 174 stray files in `public/wolt_images`.
 
@@ -45,12 +47,14 @@ Gone: ~70 scripts nothing used, the June matchers, Capacitor, 174 stray files in
 
 **The app is the top priority (owner, 2026-12-22).** Website-only work waits unless something is broken; data and API work counts when the app shows it.
 
-1. **Look at the first night after publishing:** `gh run list --workflow scrape-chains.yml`; the «⚡» line in each import; Discount Markt's new leaflet (from 12-24); fewer `ECHECKOUTTIMEOUT` (17 failed runs on 12-17, 19 on 12-20).
-2. **Barcodes (the owner's main item).** Every product should carry its real barcode, from the store's own data only. Σκλαβενίτης photo reading works (night of 12-22: 792 new, 0 errors). Then: link the ~11,000 items whose barcode we already know, use the photo barcodes in the other stores' search, look for a legal source for Market In, Lidl, Discount Markt.
-3. **Wrong comparisons.** 70 random comparisons read by eye: 4 clearly wrong rows on 2 products (Trata smoked tuna ↔ tuna salads, Γιώτης pancakes ↔ protein pancakes) and about 5 unclear (ΦΑΓΕ Total lactose-free ↔ a row that does not say so). Then the older audit list: ~2,900 name-matched links with very different names.
-4. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it; only testable on GitHub.
-5. Testers' smaller points: «το κιλό» on loose food (Μασούτης states it per item), «2 λίτρα» in the list as a quantity, the list's store comparison does not name its items.
-6. Empty login tables; unused indexes (judge after 12-29, their counters restarted on 12-21); Zod 3 → 4.
+1. **Finish the kilo prices, in this order:** publish → `mymarket-catalog` and `mymarket-offers` on GitHub → delete the old wrong My Market rows (`BEFORE=` just before that catalogue run, `APPLY=1`; it saves a backup first; ~1,420 rows) → new Android build.
+2. **Σκλαβενίτης needs the VPN off at night.** The 403s of 2026-12-22 came with a VPN on. The Windows runner now waits up to 4.5 hours for a Greek connection and says so in `logs/sklavenitis/`.
+3. **Look at the first night after publishing:** `gh run list --workflow scrape-chains.yml`; the «⚡» line in each import; Discount Markt's new leaflet (from 12-24); fewer `ECHECKOUTTIMEOUT` (17 failed runs on 12-17, 19 on 12-20).
+4. **Barcodes (the owner's main item).** Every product should carry its real barcode, from the store's own data only. Σκλαβενίτης photo reading works (night of 12-22: 792 new, 0 errors). Then: link the ~11,000 items whose barcode we already know, use the photo barcodes in the other stores' search, look for a legal source for Market In, Lidl, Discount Markt.
+5. **Wrong comparisons.** 70 random comparisons read by eye: 4 clearly wrong rows on 2 products (Trata smoked tuna ↔ tuna salads, Γιώτης pancakes ↔ protein pancakes) and about 5 unclear (ΦΑΓΕ Total lactose-free ↔ a row that does not say so). Then the older audit list: ~2,900 name-matched links with very different names.
+6. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it; only testable on GitHub.
+7. Testers' smaller points: «2 λίτρα» in the list as a quantity, «πάνες νούμερο 5» in the list finds nothing, the list's store comparison does not name its items, names cut on cards two across (a third line changes the layout: ask).
+8. Empty login tables; unused indexes (judge after 12-29, their counters restarted on 12-21); Zod 3 → 4.
 
 ## Waiting for the owner
 

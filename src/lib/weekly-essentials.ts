@@ -24,7 +24,8 @@
 //
 // Pure + strip-safe (no enums) so scripts and tests import it directly.
 
-import { netQuantity, unitPrice, type UnitPrice } from './pack-info.ts';
+import { netQuantity, type UnitPrice } from './pack-info.ts';
+import { isPerKilo, offerUnitPrice } from './offer-unit.ts';
 
 export type EssentialDef = {
   id: string;
@@ -378,6 +379,8 @@ export type EssentialRow = {
   supermarket: string | null;
   hotScore?: number | null;
   recognition?: Recognition | null;
+  /** The offer's description, for the store's own «Το κιλό» (lib/offer-unit). */
+  description?: string | null;
 };
 
 export type EssentialPick<T> = {
@@ -429,8 +432,9 @@ export function pickEssentials<T extends EssentialRow>(
     for (const row of scoped) {
       if (!row.supermarket || !matchesEssential(def, row.productName, row.category)) continue;
       if (requireRecognised && def.need !== 'none' && !(def.need === 'brand' ? isBrandRecognised(row.recognition) : isRecognised(row.recognition))) continue;
-      const unit = unitPrice(row.productName, row.discountedPrice);
-      if (def.window && !inWindow(def, row.productName, row.discountedPrice, unit)) continue;
+      const unit = offerUnitPrice({ name: row.productName, price: row.discountedPrice, description: row.description });
+      // Sold by the kilo: the shopper takes as much as they want, no pack to measure.
+      if (def.window && !isPerKilo(row.description) && !inWindow(def, row.productName, row.discountedPrice, unit)) continue;
       cands.push({ row, unit: unit && unit.per === def.per ? unit : null });
     }
     if (cands.length === 0) continue;

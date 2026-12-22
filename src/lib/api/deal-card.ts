@@ -16,9 +16,10 @@
 // is a v2.
 import { baselineForCard } from '../baseline-price.ts';
 import { isPositiveVerdict } from '../price-verdict.ts';
-import { piecePrice, prettySize, splitNameAndSize, unitPrice, type PiecePrice, type UnitPrice } from '../pack-info.ts';
+import type { PiecePrice, UnitPrice } from '../pack-info.ts';
+import { cardLines, offerPiecePrice, offerUnitPrice } from '../offer-unit.ts';
 import { displayCategoryForProduct } from '../display-category.js';
-import { isSizeText, stickerText } from '../sticker.ts';
+import { stickerText } from '../sticker.ts';
 
 export const SITE_ORIGIN = 'https://prosforespantou.gr';
 
@@ -114,37 +115,27 @@ const stickerOf = stickerText;
 
 // Lidl writes some names with a leading «- » («- Κιμάς βόειος XXL», round 4).
 const cardName = (row: Pick<Row, 'productName' | 'product'>) => (row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '');
-// Lidl writes the pack size in the description («650 g»): it is the item's
-// own statement, so it comes before the product record's unitInfo.
-const cardSizeText = (row: Pick<Row, 'description'>) => {
-  const desc = row.description?.trim() ?? '';
-  return desc.length <= 24 && isSizeText(desc) ? desc : null;
-};
+// The store's own words about the size or the unit come first (lib/offer-unit).
+const pricedText = (row: Pick<Row, 'productName' | 'product' | 'description' | 'discountedPrice'>) => ({
+  name: cardName(row), price: row.discountedPrice, description: row.description, unitInfo: row.product?.unitInfo,
+});
 
 /** The €/κιλό (λίτρο, τεμ. …) the card prints — also the offers tab's «ανά κιλό» sort key. */
 export function cardUnitPrice(row: Pick<Row, 'productName' | 'product' | 'description' | 'discountedPrice'>): UnitPrice | null {
-  const name = cardName(row);
-  const sizeText = cardSizeText(row);
-  const price = row.discountedPrice;
-  return unitPrice(name, price)
-    || (sizeText ? unitPrice(`${name} ${sizeText}`, price) : null)
-    || (row.product?.unitInfo ? unitPrice(`${name} ${row.product.unitInfo}`, price) : null);
+  return offerUnitPrice(pricedText(row));
 }
 
 export function toDealCard(row: Row): DealCard {
   const name = cardName(row);
-  const parts = splitNameAndSize(name);
+  const lines = cardLines(name, row.description);
   const price = row.discountedPrice;
   const original = row.originalPrice ?? null;
   const percent = row.discountPercent
     ?? (original && price ? Math.round((1 - price / original) * 100) : null);
-  const sizeText = cardSizeText(row);
   const unit = cardUnitPrice(row);
   // From the same text the unit line came from: Lidl's «FIX Μπύρα 5% Vol.»
   // states its «8x330 ml» only in the size field (persona test r3).
-  const piece = piecePrice(name, price, unit)
-    || (sizeText ? piecePrice(`${name} ${sizeText}`, price, unit) : null)
-    || (row.product?.unitInfo ? piecePrice(`${name} ${row.product.unitInfo}`, price, unit) : null);
+  const piece = offerPiecePrice(pricedText(row), unit);
   const baseline = baselineForCard(row);
   const rawSources = row.sources && row.sources.length > 0 ? row.sources : (row.source ? [row.source] : []);
 
@@ -153,8 +144,8 @@ export function toDealCard(row: Row): DealCard {
     productId: row.productId ?? null,
     chain: row.supermarket ?? null,
     name,
-    title: parts.title,
-    size: prettySize(parts.size ?? sizeText),
+    title: lines.title,
+    size: lines.size,
     category: displayCategoryForProduct(name, row.category ?? '') ?? row.category ?? '',
     price,
     originalPrice: original,

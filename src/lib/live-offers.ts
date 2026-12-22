@@ -24,6 +24,8 @@ export type LiveOffer = {
   /** Milliseconds since 1970. */
   validUntil: number;
   createdAt: number;
+  /** The store's sticker and/or «Το κιλό» (lib/offer-unit). */
+  description: string | null;
   /** The product's brand as the catalogue has it. */
   brand: string | null;
 };
@@ -34,7 +36,7 @@ const read = () => prisma.$queryRaw<LiveOffer[]>`
     d.discounted_price AS "discountedPrice", d.original_price AS "originalPrice", d.discount_percent AS "discountPercent",
     d.baseline_price AS "baselinePrice", d.implied_percent AS "impliedPercent", d.hot_score AS "hotScore",
     d.comparison_count AS "comparisonCount", d.is_cheapest_in_cluster AS "isCheapestInCluster",
-    d.dates_from_source AS "datesFromSource",
+    d.dates_from_source AS "datesFromSource", d.description,
     (extract(epoch FROM d.valid_until) * 1000)::float8 AS "validUntil",
     (extract(epoch FROM d.created_at) * 1000)::float8 AS "createdAt",
     p.brand

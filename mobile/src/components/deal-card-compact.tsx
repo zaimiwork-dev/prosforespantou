@@ -14,6 +14,7 @@ import { ProductPhoto } from '@/components/product-photo';
 import Svg, { Path } from 'react-native-svg';
 import type { DealCard as Deal } from '@/lib/api';
 import { useChains } from '@/lib/chains';
+import { fitFontSize } from '@/lib/fit-text';
 import { formatPrice } from '@/lib/format';
 import { Fonts, Radius, Space, TextRoles, readableOn, useType, type Palette, type TypeScale } from '@/constants/theme';
 import { badgeOf, useCardActions } from '@/components/deal-card';
@@ -33,6 +34,7 @@ const HIT = 48;
 // At every size the store logo sits on the photo, so the store NAME has the
 // card's full width («Σκλαβενίτης» was cut next to the logo with large text).
 const DENSE_BELOW = 130;
+const DENSE_NAME = 14;
 
 export type CompactFeed = { onHide: () => void };
 
@@ -65,6 +67,11 @@ export function DealCardCompact({
   // and a second for the size («850g + 150g δώρο» was cut two across).
   const big = T.text.secondary.fontSize > TextRoles.secondary.fontSize;
   const nameLines = dense || big ? 3 : 2;
+  const title = deal.title || deal.name;
+  // «Συμπυκνωμέν / ο»: a word longer than the card makes the name a little
+  // smaller (never under 12) instead of breaking.
+  const nameSize = dense ? DENSE_NAME : T.text.secondary.fontSize;
+  const fitted = fitFontSize(title, width - 2 * (dense ? 6 : Space[2]) - 2, nameSize, 'regular', Math.max(0.75, 12 / nameSize));
 
   return (
     <View style={[s.card, { width }]}>
@@ -92,8 +99,8 @@ export function DealCardCompact({
             {chainName}
           </Text>
           {/* Lines kept even for a short name, so prices line up along a row. */}
-          <Text style={s.title} numberOfLines={nameLines}>
-            {deal.title || deal.name}
+          <Text style={[s.title, fitted < nameSize && { fontSize: fitted }]} numberOfLines={nameLines}>
+            {title}
           </Text>
           <Text style={s.size} numberOfLines={dense || big ? 2 : 1}>{deal.size || ' '}</Text>
           <View style={s.priceRow}>
@@ -136,7 +143,7 @@ const makeStyles = (T: TypeScale, dense: boolean, C: Palette = T.c) => {
   // Dense sizes are fixed (never below 12); normal sizes follow the text-size setting.
   const price = dense ? 18 : Math.round(T.text.price.fontSize * 0.77);
   const small = dense ? { fontSize: 12, lineHeight: 16 } : null;
-  const name = dense ? { fontSize: 14, lineHeight: 18 } : { fontSize: T.text.secondary.fontSize, lineHeight: T.text.secondary.lineHeight };
+  const name = dense ? { fontSize: DENSE_NAME, lineHeight: 18 } : { fontSize: T.text.secondary.fontSize, lineHeight: T.text.secondary.lineHeight };
   const add = dense ? ADD_DENSE : ADD;
   const pad = dense ? 6 : Space[2];
   const nameLines = dense || T.text.secondary.fontSize > TextRoles.secondary.fontSize ? 3 : 2;

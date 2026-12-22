@@ -21,6 +21,7 @@
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
+import { PER_KILO_NOTE, withUnitNote } from '../../lib/offer-unit.ts';
 
 const BASE = 'https://www.masoutis.gr/api/eshop';
 const PAGE_SIZE = 50;
@@ -65,13 +66,35 @@ async function fetchPage(cred, page, itemcodeFilter) {
   return Array.isArray(data) ? data : (data.items || data.Items || []);
 }
 
+// Sold by weight, by the store's own two statements: `IfWeight` is true and its
+// price per kilo («8.07€/κιλ») is the price itself. True for all 84 weighed
+// items of the 2026-12-22 list, «Πατάτες Νευροκοπίου 3kg» 1,05 € among them.
+export function soldByWeight(raw) {
+  const perKilo = String(raw.ItemVolume ?? '').match(/^\s*(\d+(?:[.,]\d+)?)\s*€\s*\/\s*κιλ/i);
+  return raw.IfWeight === true && Boolean(perKilo) && Math.abs(Number(perKilo[1].replace(',', '.')) - Number(raw.PosPrice)) < 0.006;
+}
+
+// What the shopper must do to get the offer, in the few words of a sticker:
+//   «ΜΕ 2Τ ΕΠΙΛ P&G MIX,ΕΚΠ-10% (επιλέξτε 2)» → «-10% στα 2»
+//   «1+1 ΔΩΡΟ ΟΜΟΙΑ (επιλέξτε 2)»             → «1+1 Δώρο»
+// Their price is the plain price of one piece, so without this the card shows an
+// offer that is not there. «μόνo» and «-35%» need no words: the prices say it.
+export function buyMoreSticker(discount) {
+  const t = String(discount ?? '').replace(/\s+/g, ' ').trim();
+  const free = t.match(/^(\d+)\s*\+\s*(\d+)\s*ΔΩΡ/i);
+  if (free) return `${free[1]}+${free[2]} Δώρο`;
+  const off = t.match(/^ΜΕ\s+(\d+)\s*Τ.*ΕΚΠ\.?\s*-?\s*(\d+)\s*%/i);
+  return off ? `-${off[2]}% στα ${off[1]}` : null;
+}
+
 // Masoutis raw offer → OfferItem (the contract shape).
-function toOfferItem(raw) {
+export function toOfferItem(raw) {
   const price = Number(raw.PosPrice);
   const start = Number(raw.StartPrice);
   if (!price || price <= 0) return null; // unpriced row — skip
   const offerDescr = (raw.OfferDescr || raw.Discount || '').trim();
   const originalPrice = start > price ? start : null;
+  const sticker = buyMoreSticker(raw.Discount);
   return {
     name: (raw.ItemDescr || '').trim(),
     price,
@@ -80,6 +103,7 @@ function toOfferItem(raw) {
     barcode: null, // Masoutis offers API does not expose GTIN
     brand: (raw.BrandNameDesciption || '').trim() || null,
     unit: (raw.ItemSize || raw.ItemVolume || '').toString().trim() || null,
+    description: soldByWeight(raw) ? withUnitNote(sticker, PER_KILO_NOTE) : sticker,
     category: (raw.OfferCategoryDescr || '').trim() || 'Άλλο',
     imageUrl: raw.PhotoData || raw.PhotoLink || null,
     offerType: originalPrice ? 'strikethrough' : (offerDescr ? 'mono' : null),

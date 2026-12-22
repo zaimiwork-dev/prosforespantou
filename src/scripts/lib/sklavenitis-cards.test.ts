@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSklavenitisCards } from './sklavenitis-cards.mjs';
+import { parseSklavenitisCards, saleNote } from './sklavenitis-cards.mjs';
 
 // Trimmed from the real 2026-12 markup (offers page and a category page).
 const NEW_OFFER = `
@@ -37,7 +37,25 @@ const OLD = `
   <div class="product__figure"><img src="//s1.sklavenitis.gr/x/1003456.jpg" /></div>
 </div>`;
 
+// Fresh food prints its regular price as «Αρχική τιμή», struck through (offers page, 2026-12-19).
+const BY_WEIGHT = `
+<div class="product extras-container"><div class="product__inner">
+  <a href="/katigories/freska-froyta-lachanika/lachanika/patates-glykopatates-kolokasia-giam/patates-ellinikes-238554-8430001/" class="product__title">Πατάτες Εγχώριες</a>
+  <p class="product__description">1kg = περίπου 3τεμ</p>
+  <div class="priceContainer"><div class="priceAnagogis"></div><div class="priceProduct">
+    <p class="priceContainer__price priceContainer__price--init"><span class="visually-hidden">Αρχική τιμή</span> 0,90€</p>
+    <p class="priceContainer__price offerPrice" data-price="0,65"><span class="visually-hidden">Τελική τιμή</span> 0,65€<span class="suffix">/κιλό</span></p>
+  </div></div>
+</div></div>`;
+
 describe('parseSklavenitisCards', () => {
+  it('reads the regular price of fresh food and what the price is for', () => {
+    const [c] = parseSklavenitisCards(BY_WEIGHT);
+    expect(c).toMatchObject({ sku: '8430001', price: 0.65, basePrice: 0.9, per: 'κιλό', about: '1kg = περίπου 3τεμ', onOffer: true, unit: null });
+    expect(saleNote(c)).toBe('Το κιλό');
+    expect(saleNote(parseSklavenitisCards(NEW_OFFER)[0])).toBeNull();
+  });
+
   it('reads an offer card of the 2026-12 layout: SKU from the link, price paid, regular price', () => {
     const [c] = parseSklavenitisCards(NEW_OFFER, { site: 'https://www.sklavenitis.gr' });
     expect(c).toMatchObject({
@@ -66,5 +84,18 @@ describe('parseSklavenitisCards', () => {
 
   it('reads each card once', () => {
     expect(parseSklavenitisCards(NEW_OFFER + NEW_OFFER + NEW_PLAIN)).toHaveLength(2);
+  });
+});
+
+describe('saleNote', () => {
+  const bananas = { name: 'Μπανάνες DOLE Εισαγωγής', price: 2.03, per: 'συσκ.', unit: '1,69€/κιλό', about: '1 συσκευασία = περίπου 1,2kg', href: '/katigories/freska-froyta-lachanika/froyta/x-1/' };
+  it('a pack of about 1,2 kg, only when the kilo price agrees', () => {
+    expect(saleNote(bananas)).toBe('Συσκ. ~1,2kg');
+    expect(saleNote({ ...bananas, unit: '3,00€/κιλό' })).toBeNull();
+    expect(saleNote({ ...bananas, name: 'Μπανάνες 1,2kg' })).toBeNull();
+  });
+  it('«Το τεμάχιο» for a lettuce, not for a toothbrush', () => {
+    expect(saleNote({ name: 'Μαρούλι', price: 0.6, per: 'τεμ.', unit: null, about: null, href: '/katigories/freska-froyta-lachanika/lachanika/x-2/' })).toBe('Το τεμάχιο');
+    expect(saleNote({ name: 'Οδοντόβουρτσα', price: 2, per: 'τεμ.', unit: null, about: null, href: '/katigories/kallyntika/x-3/' })).toBeNull();
   });
 });

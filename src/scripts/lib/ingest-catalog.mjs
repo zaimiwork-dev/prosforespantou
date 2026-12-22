@@ -42,6 +42,7 @@ import {
 import { representativeCatalogCount } from '../../lib/catalog-run-count.ts';
 import { productIdsByBarcode } from '../../lib/barcode-products.ts';
 import { sizeConflict } from '../../lib/pack-info.ts';
+import { PER_KILO_NOTE } from '../../lib/offer-unit.ts';
 
 async function recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabel) {
   if (dryRun) return;
@@ -246,6 +247,7 @@ export async function ingestCatalog({
   const wantPrice = new Map();
   const toStamp = []; // SKUs whose existing mapping is proven by this run's GTIN
   const toRefresh = []; // [productId, item] — only when refreshFields is on
+  const byKilo = new Set(); // products this run's items say are sold by the kilo
   for (const it of valid) {
     const sku = String(it.chainItemcode);
     const bc = matchableBarcode(it.barcode);
@@ -293,6 +295,7 @@ export async function ingestCatalog({
         // Existing Product → optionally refresh its descriptive fields (batched
         // below so a run that changes nothing writes nothing).
         if (refreshFields) toRefresh.push([pid, it]);
+        if (it.unitInfo === PER_KILO_NOTE) byKilo.add(pid);
       } else {
         const created = await withDbRetry('catalog create', () => prisma.product.create({
           data: {
@@ -384,6 +387,16 @@ export async function ingestCatalog({
         }
       }
     }
+  }
+
+  // «Τομάτες 2,65 €» in the product list needs «Το κιλό» beside it. The store's
+  // own products only: another store may sell the same one by the pack.
+  for (let i = 0, ids = [...byKilo]; i < ids.length; i += 500) {
+    const res = await withDbRetry('catalog by the kilo', () => prisma.product.updateMany({
+      where: { id: { in: ids.slice(i, i + 500) }, supermarket: chain, OR: [{ unitInfo: null }, { unitInfo: { not: PER_KILO_NOTE } }] },
+      data: { unitInfo: PER_KILO_NOTE },
+    }));
+    out.refreshed += res.count;
   }
 
   // Shelf-price snapshots, on-change, compared per SKU (SRV-02): the latest

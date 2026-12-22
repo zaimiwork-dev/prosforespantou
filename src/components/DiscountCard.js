@@ -13,7 +13,7 @@ import { surfaceFromPath } from '@/lib/impression-queue';
 import { isPositiveVerdict } from '@/lib/price-verdict';
 import { displayCategoryForProduct } from '@/lib/display-category';
 import { expiryInfo } from '@/lib/expiry-label';
-import { piecePrice, prettySize, splitNameAndSize, unitPrice } from '@/lib/pack-info';
+import { cardLines, offerPiecePrice, offerUnitPrice } from '@/lib/offer-unit';
 import { baselineForCard } from '@/lib/baseline-price';
 import { stickerText } from '@/lib/sticker';
 
@@ -65,11 +65,11 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
   const category = displayCategoryForProduct(displayName, d.category);
   // Pack size on its own line (the 2-line clamp used to eat it) and the
   // shelf-label unit price a Greek shopper actually compares (€/κιλό, €/λίτρο).
-  const nameParts = splitNameAndSize(displayName);
-  const unit = unitPrice(displayName, discountedPrice)
-    || (d.product?.unitInfo ? unitPrice(`${displayName} ${d.product.unitInfo}`, discountedPrice) : null);
+  const nameParts = cardLines(displayName, d.description);
+  const priced = { name: displayName, price: discountedPrice, description: d.description, unitInfo: d.product?.unitInfo };
+  const unit = offerUnitPrice(priced);
   // A pack: one piece in the same small letters (owner 2026-12-03).
-  const piece = piecePrice(displayName, discountedPrice, unit);
+  const piece = offerPiecePrice(priced, unit);
   // Offer's OWN image first, for the same reason: it comes from the chain
   // currently selling the deal, so it's alive and shows the right pack. The
   // catalog product's image is whichever chain's CDN we saw FIRST — masoutis
@@ -225,7 +225,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
             the product title alone («GMUNDNER MILCH …») doesn't say «Γάλα». */}
         {d.essential?.label && <div className="card-eyebrow">{d.essential.label}</div>}
         <h3 className="card-title" title={displayName}>{nameParts.title}</h3>
-        {nameParts.size && <div className="card-size">{prettySize(nameParts.size)}</div>}
+        {nameParts.size && <div className="card-size">{nameParts.size}</div>}
 
         {/* Source tags only when a product is genuinely in BOTH the weekly
             web offers and the leaflet — on every card the tag was noise. */}

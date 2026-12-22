@@ -14,6 +14,7 @@ import { api, ApiError, type DealCard, type ProductRow, type SuggestResponse, ty
 import { ProductRowView } from '@/components/product-row';
 import { getSettings } from '@/lib/settings';
 import { track } from '@/lib/analytics';
+import { isBarcode } from '@/lib/barcode';
 import { useChains, useMeta } from '@/lib/chains';
 import { useImpressionTracker } from '@/lib/impressions';
 import { noteInterest } from '@/lib/interest';
@@ -24,6 +25,7 @@ import { clearRecentSearches, rememberSearch, useRecentSearches } from '@/lib/re
 import { DealCardView } from '@/components/deal-card';
 import { Chip } from '@/components/chip';
 import { GridSkeleton } from '@/components/ui/skeleton';
+import { showToast } from '@/components/ui/toast';
 import { AisleGrid } from '@/components/search/aisle-grid';
 import { ResultBar } from '@/components/search/result-bar';
 import { SuggestionList } from '@/components/search/suggestion-list';
@@ -136,6 +138,7 @@ export default function SearchScreen() {
       if (q.length < MIN_CHARS) {
         current.current = '';
         setStatus('idle');
+        if (q) showToast({ message: 'Γράψε τουλάχιστον 2 γράμματα.' });
         return;
       }
       Keyboard.dismiss();
@@ -494,7 +497,11 @@ export default function SearchScreen() {
                 </View>
               ) : (
                 <View style={styles.state}>
-                  <Text style={styles.stateText}>Δεν βρήκαμε «{shown}». Δοκίμασε μια πιο γενική λέξη.</Text>
+                  <Text style={styles.stateText}>
+                    {isBarcode(searched)
+                      ? `Δεν βρήκαμε προϊόν με barcode ${searched.trim()}. Δοκίμασε με το όνομά του.`
+                      : `Δεν βρήκαμε «${shown}». Δοκίμασε μια πιο γενική λέξη.`}
+                  </Text>
                 </View>
               )}
               <AisleGrid categories={meta?.categories} onPick={(c) => openAisle(c.id)} title="Ή ψάξε ανά διάδρομο" />

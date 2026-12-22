@@ -9,8 +9,8 @@
 //   2. Paginates every department page to completion.
 //   3. Feeds every product card to ingestCatalog keyed by My Market's variant
 //      SKU. Non-offer cards write kind='normal' shelf-price baselines; current
-//      offer cards create/keep the Product + SKU mapping but skip the baseline
-//      so a promo price is never recorded as a normal price.
+//      offer cards give the regular price the store prints beside the offer, or
+//      no baseline when it prints none.
 //
 // Usage:
 //   node src/scripts/mymarket-catalog.mjs
@@ -28,6 +28,8 @@ dotenv.config();
 
 import { load as loadHtml } from 'cheerio';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
+import { parseMyMarketCards } from './lib/mymarket-cards.mjs';
+import { PER_KILO_NOTE } from '../lib/offer-unit.ts';
 import { installProxyFromEnv } from './lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
 
@@ -45,12 +47,6 @@ const HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'el-GR,el;q=0.9,en;q=0.8',
   Referer: `${SITE}/`,
-};
-
-const parseEurNumber = (s) => {
-  if (s == null) return null;
-  const n = parseFloat(String(s).replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
 };
 
 function absoluteUrl(raw) {
@@ -116,75 +112,25 @@ function readMaxPage(html, categoryUrl) {
   return Math.max(...pages);
 }
 
-function cardIsCurrentOffer($, $art) {
-  const hasOfferRow = $art.find('.selling-unit-row.is-on-offer').length > 0;
-  const hasStrikePrice = $art.find('.line-through, span.line-through, [class*="line-through"]').length > 0;
-  const hasOfferNote = $art.find('.offer-note').filter((_, el) => {
-    const cls = $(el).attr('class') || '';
-    return !cls.includes('placeholder') && $(el).text().trim().length > 0;
-  }).length > 0;
-  return hasOfferRow || hasStrikePrice || hasOfferNote;
-}
-
-function readCardPrice($, $art, analytics) {
-  const fromAnalytics = parseEurNumber(analytics?.price);
-  if (Number.isFinite(fromAnalytics) && fromAnalytics > 0) return fromAnalytics;
-
-  const $price = $art.find('.teaser-display-price').first();
-  const whole = $price.find('.teaser-display-price-whole').first().text().trim();
-  const fraction = $price.find('.teaser-display-price-fraction').first().text().trim();
-  if (!whole) return null;
-  return parseEurNumber(`${whole}.${fraction || '00'}`);
-}
-
+// The shelf price: a card not on offer gives it directly; an offer card gives
+// it when the store prints its regular price («Βασική τιμή»). An offer card
+// without one keeps its Product + SKU mapping but writes no baseline, so a
+// promo price is never recorded as the normal price. Food by weight is per
+// kilo, as the store prints it (lib/mymarket-cards).
 function extractCatalogItems(html, category) {
-  const $ = loadHtml(html);
-  const items = [];
-
-  $('article[data-google-analytics-item-value]').each((_, el) => {
-    const $art = $(el);
-    let analytics = null;
-    try {
-      analytics = JSON.parse($art.attr('data-google-analytics-item-value') || '');
-    } catch {
-      return;
-    }
-    if (!analytics?.name) return;
-
-    const sku =
-      $art.find('[data-add-to-cart-variant-value]').first().attr('data-add-to-cart-variant-value') ||
-      $art.attr('data-id') ||
-      String(analytics.id || '');
-    if (!sku) return;
-
-    const price = readCardPrice($, $art, analytics);
-    if (!Number.isFinite(price) || price <= 0) return;
-
-    const rawImage =
-      $art.find('picture img').first().attr('src') ||
-      $art.find('picture source').first().attr('srcset')?.split(/\s+/)[0] ||
-      $art.find('img').first().attr('src') ||
-      null;
-
-    items.push({
-      chainItemcode: String(sku),
-      name: String(analytics.name).trim(),
-      price,
-      brand: analytics.brand?.trim() || null,
-      imageUrl: absoluteUrl(rawImage),
+  return parseMyMarketCards(html).map((c) => {
+    const normal = c.onOffer ? c.basePrice : c.price;
+    return {
+      chainItemcode: c.sku,
+      name: c.name,
+      price: normal ?? c.price,
+      brand: c.brand,
+      unitInfo: c.perKilo ? PER_KILO_NOTE : null,
+      imageUrl: absoluteUrl(c.imageUrl),
       category: category.name,
-      baseline: !cardIsCurrentOffer($, $art),
-    });
+      baseline: normal != null,
+    };
   });
-
-  const byCode = new Map();
-  for (const item of items) {
-    const existing = byCode.get(item.chainItemcode);
-    if (!existing || (existing.baseline !== false && item.baseline === false)) {
-      byCode.set(item.chainItemcode, item);
-    }
-  }
-  return [...byCode.values()];
 }
 
 function upsertCatalogItem(byCode, item) {
