@@ -2,7 +2,7 @@
 // 2026-12-02). Prices at each store, «Ειδοποίησέ με», price history. The data
 // is lib/item-view — the same as the app's GET /api/v1/items/:chain/:code.
 import { notFound } from 'next/navigation';
-import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
 import prisma from '@/lib/prisma';
 import { loadItemView } from '@/lib/item-view';
 import { SUPERMARKETS } from '@/lib/constants';
@@ -10,11 +10,10 @@ import ItemClientContent from './ItemClientContent';
 
 const VALID = /^[a-z]{2,20}$/;
 
-const getView = (chain: string, code: string) => unstable_cache(
-  () => loadItemView(prisma as never, chain, code),
-  [`item:${chain}:${code}`],
-  { tags: ['deals:default'], revalidate: 600 },
-)();
+// Read once per request (metadata and page share it), not kept between
+// visitors: 88,000 items, nearly all opened once, by search engines. Keeping
+// each one used up the free plan's cache writes and hardly ever saved a read.
+const getView = cache((chain: string, code: string) => loadItemView(prisma as never, chain, code));
 
 type Props = { params: Promise<{ chain: string; code: string }> };
 

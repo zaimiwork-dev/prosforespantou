@@ -1,15 +1,17 @@
 'use server';
 
 import prisma from '@/lib/prisma';
-import { unstable_cache } from 'next/cache';
 import { dedupeDeals } from '@/lib/dedupe-deals';
 import { capPerFamily } from '@/lib/deal-family';
 import { activePublicDealWhere, withPublicDealVisibility } from '@/lib/public-deal-filters';
-import { ESSENTIALS, matchesEssential, normalizeName, pickEssentials, type Recognition } from '@/lib/weekly-essentials';
+import { ESSENTIALS, essentialContenders, matchesEssential, normalizeName, pickEssentials, type Recognition } from '@/lib/weekly-essentials';
 import { cardUnitPrice } from '@/lib/api/deal-card';
 import { orderByUnit } from '@/lib/unit-sort';
+import { loadLiveOffers } from '@/lib/live-offers';
+import { sharedList } from '@/lib/shared-list';
 
-const getDefaultDeals = unstable_cache(
+const getDefaultDeals = sharedList(
+  'deals-default:v2',
   async (limit: number) => {
     const now = new Date();
     const where = activePublicDealWhere(now);
@@ -27,8 +29,7 @@ const getDefaultDeals = unstable_cache(
     ]);
     return { deals, total };
   },
-  ['deals:default'],
-  { tags: ['deals:default'], revalidate: 300 }
+  { warmed: true },
 );
 
 import * as Sentry from "@sentry/nextjs";
@@ -76,13 +77,13 @@ function dealsWhere(now: Date, supermarketId: string, category: string | string[
 // «Φθηνότερο ανά κιλό» (persona round 6, Κώστας). The unit price comes from the
 // name and size text in code (lib/pack-info), so SQL cannot sort by it: the
 // whole filtered set is ordered once (lib/unit-sort, the card's own €/κιλό)
-// and cached per filter; each page then loads its rows by id. Runs purge
-// 'deals:default' after writing, so the order follows the data.
+// and kept per filter; each page then loads its rows by id.
 // Above every active offer (15.428 on 2026-12-10): at 8000 the count read
 // «8.000 προσφορές» against 15.428 on Αρχική (Νίκος, Ελένη, round 7). Only the
 // ids are cached (~30 B each), well under the 2 MB cache entry limit.
 const MAX_UNIT_SORT_ROWS = 30000;
-const getUnitOrder = unstable_cache(
+const getUnitOrder = sharedList(
+  'deals-unit-order:v3',
   async (supermarketId: string, category: string | string[], preferredSMs: string[], place: string): Promise<string[]> => {
     const [cat, sub, leaf] = place.split('/');
     const rows = await prisma.discount.findMany({
@@ -93,8 +94,6 @@ const getUnitOrder = unstable_cache(
     });
     return orderByUnit(rows.map((r) => ({ id: r.id, unit: cardUnitPrice(r), category: r.category })));
   },
-  ['deals:unit-order:v2'],
-  { tags: ['deals:default'], revalidate: 300 }
 );
 
 export async function getActiveDeals(
@@ -151,10 +150,11 @@ export async function getActiveDeals(
 // The rail ranks in the browser (lib/personal-feed), but the POOLS it ranks
 // are not personal: they are "the hottest offers in these departments", and
 // optionally "…at these chains". Shoppers share departments, so caching the
-// pools turns a per-visit query into a per-five-minutes one, while the
+// pools turns a per-visit query into a per-import one, while the
 // ranking stays per-device. Keys are sorted so {γάλα, καφές} and
 // {καφές, γάλα} are one entry.
-const getPersonalPoolCached = unstable_cache(
+const getPersonalPoolCached = sharedList(
+  'deals-personal-pool:v2',
   async (catsKey: string, storesKey: string, limit: number) => {
     const now = new Date();
     const where: any = activePublicDealWhere(now);
@@ -171,8 +171,6 @@ const getPersonalPoolCached = unstable_cache(
     });
     return { deals, total: deals.length };
   },
-  ['deals:personal-pool'],
-  { tags: ['deals:default'], revalidate: 300 }
 );
 
 /**
@@ -202,7 +200,8 @@ export async function getPersonalPool(
 // carousel (cap 3 × ~7 chains ≈ 20; the fill loop covers any shortfall).
 const PER_CHAIN_CAP = 3;
 
-const getTopDealsCached = unstable_cache(
+const getTopDealsCached = sharedList(
+  'deals-top:v2',
   async (limit: number) => {
     const now = new Date();
     const featured = await prisma.discount.findMany({
@@ -280,8 +279,7 @@ const getTopDealsCached = unstable_cache(
     }
     return [...featured, ...picked];
   },
-  ['deals:top'],
-  { tags: ['deals:default'], revalidate: 300 }
+  { warmed: true },
 );
 
 export async function getTopDeals(limit = 10) {
@@ -293,7 +291,8 @@ export async function getTopDeals(limit = 10) {
   }
 }
 
-const getEndingSoonCached = unstable_cache(
+const getEndingSoonCached = sharedList(
+  'deals-ending-soon:v2',
   async (limit: number) => {
     const now = new Date();
     const in7Days = new Date(now.getTime() + 7 * 86400000); // Expanded to 7 days so our new data shows
@@ -322,8 +321,7 @@ const getEndingSoonCached = unstable_cache(
     });
     return [...featured, ...deals];
   },
-  ['deals:ending-soon'],
-  { tags: ['deals:default'], revalidate: 300 }
+  { warmed: true },
 );
 
 export async function getEndingSoonDeals(limit = 10) {
@@ -344,18 +342,12 @@ export async function getEndingSoonDeals(limit = 10) {
 // accent-sensitive (γάλα ≠ γαλα), the regexes are not.
 const ESSENTIAL_DEPARTMENTS = Array.from(new Set(ESSENTIALS.flatMap((e) => e.departments)));
 
-// Every active offer that is some staple, with how well known its product is.
-// One cache entry for everybody (a few hundred rows); picks are cheap pure JS.
-const getEssentialCandidates = unstable_cache(
+// The offers that can be somebody's pick, with how well known each product is:
+// one list for everybody (~250 rows), whatever stores the shopper has.
+const getEssentialCandidates = sharedList(
+  'essential-candidates:v2',
   async () => {
-    const now = new Date();
-    const all = await prisma.discount.findMany({
-      where: activePublicDealWhere(now, { category: { in: ESSENTIAL_DEPARTMENTS } }),
-      select: {
-        id: true, productId: true, productName: true, category: true, discountedPrice: true,
-        supermarket: true, hotScore: true, comparisonCount: true, product: { select: { brand: true } },
-      },
-    });
+    const all = (await loadLiveOffers()).filter((r) => ESSENTIAL_DEPARTMENTS.includes(r.category));
     const rows = all.filter((r) => ESSENTIALS.some((e) => matchesEssential(e, r.productName, r.category)));
     if (rows.length === 0) return [];
 
@@ -369,7 +361,7 @@ const getEssentialCandidates = unstable_cache(
       for (const f of found) perProduct.set(f.id, f.n);
     }
     // … and chains that sell ANY product of its brand.
-    const brands = [...new Set(rows.map((r) => r.product?.brand).filter((x): x is string => !!x))];
+    const brands = [...new Set(rows.map((r) => r.brand).filter((x): x is string => !!x))];
     const perBrand = new Map<string, Set<string>>();
     if (brands.length > 0) {
       const found = await prisma.$queryRaw<{ brand: string; supermarket: string }[]>`
@@ -382,49 +374,37 @@ const getEssentialCandidates = unstable_cache(
         perBrand.get(key)!.add(f.supermarket);
       }
     }
-    return rows.map((r) => {
+    return essentialContenders(rows.map((r) => {
       const recognition: Recognition = {
         productChains: r.productId ? perProduct.get(r.productId) ?? 0 : 0,
-        brandChains: r.product?.brand ? perBrand.get(normalizeName(r.product.brand))?.size ?? 0 : 0,
-        comparisonCount: r.comparisonCount ?? 0,
+        brandChains: r.brand ? perBrand.get(normalizeName(r.brand))?.size ?? 0 : 0,
+        comparisonCount: r.comparisonCount,
       };
       return {
         id: r.id, productName: r.productName, category: r.category, discountedPrice: r.discountedPrice,
         supermarket: r.supermarket, hotScore: r.hotScore, recognition,
       };
-    });
+    }));
   },
-  ['deals:essential-candidates:v1'],
-  { tags: ['deals:default'], revalidate: 300 }
-);
-
-// One cache entry per set of stores (key = sorted chain ids, '' = every chain).
-const getWeeklyEssentialsFor = unstable_cache(
-  async (key: string, limit: number) => {
-    const allow = key ? new Set(key.split(',')) : null;
-    const picks = pickEssentials(await getEssentialCandidates(), ESSENTIALS, { allow }).slice(0, limit);
-    if (picks.length === 0) return [];
-
-    const full = await prisma.discount.findMany({
-      where: { id: { in: picks.map((p) => p.deal.id) } },
-      include: { store: true, leaflet: true, product: true },
-    });
-    const byId = new Map(full.map((d) => [d.id, d]));
-    return picks.flatMap((p) => {
-      const d = byId.get(p.deal.id);
-      if (!d) return [];
-      return [{ ...d, essential: { id: p.id, label: p.label, chainCount: p.chainCount } }];
-    });
-  },
-  ['deals:essentials:v2'],
-  { tags: ['deals:default'], revalidate: 300 }
+  { warmed: true, inMemory: true },
 );
 
 // chains: the shopper's stores when «μόνο τα δικά μου» is on (omit = all chains).
 export async function getWeeklyEssentials(opts: { chains?: string[]; limit?: number } = {}) {
   try {
-    const key = [...new Set(opts.chains ?? [])].sort().join(',');
-    return await getWeeklyEssentialsFor(key, opts.limit ?? 12);
+    const allow = opts.chains?.length ? new Set(opts.chains) : null;
+    const picks = pickEssentials(await getEssentialCandidates(), ESSENTIALS, { allow }).slice(0, opts.limit ?? 12);
+    if (picks.length === 0) return [];
+    // The cards themselves are read now: a dozen rows by id, always today's.
+    const full = await prisma.discount.findMany({
+      where: activePublicDealWhere(new Date(), { id: { in: picks.map((p) => p.deal.id) } }),
+      include: { store: true, leaflet: true, product: true },
+    });
+    const byId = new Map(full.map((d) => [d.id, d]));
+    return picks.flatMap((p) => {
+      const d = byId.get(p.deal.id);
+      return d ? [{ ...d, essential: { id: p.id, label: p.label, chainCount: p.chainCount } }] : [];
+    });
   } catch (error) {
     Sentry.captureException(error);
     return [];

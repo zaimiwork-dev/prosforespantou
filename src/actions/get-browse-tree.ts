@@ -16,13 +16,15 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { BROWSE_TREE, browsePlace } from '@/lib/browse-tree';
 import { resolveImage } from '@/lib/api/deal-card';
+import { sharedList } from '@/lib/shared-list';
 
 export type BrowseCount = { products: number; offers: number };
 export type BrowseNode = { id: string; label: string; products: number; offers: number; image: string | null; subs?: BrowseNode[] };
 
 const Input = z.object({ chains: z.array(z.string().regex(/^[a-z]{2,20}$/)).max(10).optional() });
 
-const countsCached = unstable_cache(
+const countsCached = sharedList(
+  'browse-tree:v2',
   async (chainsKey: string) => {
     const chains = chainsKey ? chainsKey.split(',') : [];
     const chainClause = chains.length
@@ -39,8 +41,7 @@ const countsCached = unstable_cache(
       GROUP BY 1, 2, 3`;
     return rows;
   },
-  ['browse:tree:v1'],
-  { revalidate: 3600, tags: ['deals:default'] },
+  { warmed: true },
 );
 
 type Photo = { image: string; stores: number; len: number; fit: boolean };

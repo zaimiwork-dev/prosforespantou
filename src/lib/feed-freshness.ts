@@ -80,17 +80,30 @@ type IngestRunReader = {
   };
 };
 
+// The same ~280 runs answered this 3,400 times in half a day (2026-12-22), up
+// to three times for one offer page. The rule counts days: five minutes in
+// memory change nothing.
+const RUNS_TTL_MS = 5 * 60_000;
+const recentRuns = new WeakMap<IngestRunReader, { at: number; runs: Promise<FeedRun[]> }>();
+
 export async function loadFreshShelfChains(
   prisma: IngestRunReader,
   now: Date = new Date()
 ): Promise<FreshChains> {
-  const runs = await prisma.ingestRun.findMany({
-    where: {
-      source: { in: [...SHELF_BASELINE_SOURCES] },
-      healthOk: true,
-      finishedAt: { gte: new Date(now.getTime() - PEAK_WINDOW_DAYS * 86400000) },
-    },
-    select: { chain: true, source: true, finishedAt: true, scrapedItems: true, healthOk: true },
-  });
-  return freshShelfChains(runs, now);
+  let known = recentRuns.get(prisma);
+  if (!known || Date.now() - known.at > RUNS_TTL_MS) {
+    const runs = prisma.ingestRun.findMany({
+      where: {
+        source: { in: [...SHELF_BASELINE_SOURCES] },
+        healthOk: true,
+        finishedAt: { gte: new Date(now.getTime() - PEAK_WINDOW_DAYS * 86400000) },
+      },
+      select: { chain: true, source: true, finishedAt: true, scrapedItems: true, healthOk: true },
+    });
+    known = { at: Date.now(), runs };
+    recentRuns.set(prisma, known);
+    // A failed read is asked again by the next caller.
+    runs.catch(() => { if (recentRuns.get(prisma)?.runs === runs) recentRuns.delete(prisma); });
+  }
+  return freshShelfChains(await known.runs, now);
 }

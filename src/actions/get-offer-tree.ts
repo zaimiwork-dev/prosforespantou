@@ -10,11 +10,11 @@
 // the ~4 % without a linked, placed product show only under «Όλες».
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
-import { unstable_cache } from 'next/cache';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { BROWSE_TREE } from '@/lib/browse-tree';
 import { getBrowseTree, type BrowseNode } from '@/actions/get-browse-tree';
+import { sharedList } from '@/lib/shared-list';
 
 export type OfferNode = { id: string; label: string; offers: number; image: string | null; subs?: OfferNode[] };
 
@@ -22,7 +22,8 @@ const Input = z.object({ chains: z.array(z.string().regex(/^[a-z]{2,20}$/)).max(
 
 // Same rows as activePublicDealWhere (lib/public-deal-filters.ts): active, not
 // expired, and My Market rows only with a reference price or an offer label.
-const countsCached = unstable_cache(
+const countsCached = sharedList(
+  'offer-tree:v2',
   async (chainsKey: string) => {
     const chains = chainsKey ? chainsKey.split(',') : [];
     const chainClause = chains.length ? Prisma.sql`AND d.supermarket = ANY (${chains}::text[])` : Prisma.empty;
@@ -34,8 +35,7 @@ const countsCached = unstable_cache(
         AND p.browse_cat IS NOT NULL ${chainClause}
       GROUP BY 1, 2, 3`;
   },
-  ['offers:tree:v1'],
-  { revalidate: 300, tags: ['deals:default'] },
+  { warmed: true },
 );
 
 export async function getOfferTree(raw: unknown = {}): Promise<OfferNode[]> {

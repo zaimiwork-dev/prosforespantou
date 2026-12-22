@@ -33,7 +33,7 @@ jobs:
           base=https://prosforespantou.gr/api/v1
           w=$(date +%s)
           q='%CE%B3%CE%B1%CE%BB%CE%B1' # «γαλα»
-          for path in "meta" "feed" "deals" "browse" "search?q=$q" "products?q=$q" "suggest?q=%CE%B3%CE%B1"; do
+          for path in "meta" "feed?v=2" "deals" "browse" "search?q=$q" "products?q=$q" "suggest?q=%CE%B3%CE%B1"; do
             case "$path" in *\?*) sep='&' ;; *) sep='?' ;; esac
             curl -s -o /dev/null --max-time 30 -w "%{http_code} %{time_total}s  $path\n" "$base/$path${sep}_w=$w" || echo "failed  $path"
           done

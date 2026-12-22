@@ -900,13 +900,6 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           APPLY: '1'
-      - name: Warm the «Όλα τα προϊόντα» shelves
-        # 2026-12-16 (owner: «it takes so long to load»). The runs above
-        # hard-expire the site's cached lists; open every shelf once so the
-        # first shopper gets a ready answer. Read-only GETs, no secrets.
-        id: warm_shelves
-        continue-on-error: true
-        run: node src/scripts/warm-shelves.mjs
       - name: Prune expired dateless leaflets
         # Moved off the supermarket page view on 2026-09-16 (it was a write on
         # every request and a public server action). See src/lib/leaflet-prune.ts.
@@ -1440,6 +1433,10 @@ jobs:
         run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('comparison counts'))"
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - name: Warm the main «Όλα τα προϊόντα» shelves
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/warm-shelves.mjs
 
   retry-failed:
     # Daily 09:00 UTC + manual (2026-12-17, lib/retry-failed). On 12-17, 14 of
@@ -1488,6 +1485,10 @@ jobs:
         run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('retried imports'))"
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - name: Warm the main «Όλα τα προϊόντα» shelves
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+        continue-on-error: true
+        run: node src/scripts/warm-shelves.mjs
 
   pipeline-health:
     # Daily 08:00 UTC + manual. Pings the staleness-watchdog route. Lives here

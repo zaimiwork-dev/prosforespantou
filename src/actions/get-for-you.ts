@@ -6,10 +6,9 @@
 // and the reasoning: lib/for-you.
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
-import { unstable_cache } from 'next/cache';
 import { browseType } from '@/lib/browse-tree';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
-import { FOR_YOU_SHARDS, loadForYouShard } from '@/lib/for-you-index';
+import { forYouPool } from '@/lib/for-you-index';
 import {
   featureLabel,
   rankForYou,
@@ -18,11 +17,6 @@ import {
   type ForYouRequestT,
   type Known,
 } from '@/lib/for-you';
-
-// One cache entry per aisle (each far below the 2 MB entry limit), shared by
-// every shopper; the tag is the one every listing change already revalidates.
-// v2: candidates carry `staple`.
-const getShard = unstable_cache(loadForYouShard, ['for-you:shard:v2'], { tags: ['deals:default'], revalidate: 300 });
 
 const CARD_SELECT = {
   id: true, productId: true, supermarket: true, productName: true, category: true,
@@ -36,8 +30,7 @@ const CARD_SELECT = {
 
 export async function getForYou(input: ForYouRequestT) {
   return await Sentry.withServerActionInstrumentation('getForYou', { recordResponse: false }, async () => {
-    const shards = await Promise.all(FOR_YOU_SHARDS.map((c) => getShard(c)));
-    const pool: Candidate[] = shards.flat();
+    const pool: Candidate[] = await forYouPool();
 
     // What the live pool already knows about the items; the rest (an offer that
     // ended since) is looked up by id — a handful of rows, not a scan.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ESSENTIALS, matchesEssential, pickEssentials, isRecognised, type Recognition } from './weekly-essentials';
+import { ESSENTIALS, essentialContenders, matchesEssential, pickEssentials, isRecognised, type Recognition } from './weekly-essentials';
 
 const def = (id: string) => {
   const d = ESSENTIALS.find((e) => e.id === id);
@@ -268,5 +268,37 @@ describe('lead fixes 12-14', () => {
   it('the basic mince is beef or mixed, not poultry', () => {
     expect(matchesEssential(def('mince'), 'Αμβροσιάδης Κιμάς Κοτόπουλο 700γρ', 'Κρέας & Ψάρι')).toBe(false);
     expect(matchesEssential(def('mince'), 'Κιμάς (Στήθος-Λάπα) Βόειου Γερμανίας', 'Κρέας & Ψάρι')).toBe(true);
+  });
+});
+
+describe('contenders: the few rows kept in the cache give the same answer as all of them', () => {
+  // Every name matches its kind; stores differ in what they have (only special,
+  // no size in the name, nothing) so that every rule of the pick is exercised.
+  const kinds: [string, string[]][] = [
+    ['Γαλακτοκομικά & Είδη Ψυγείου', ['ΔΕΛΤΑ Γάλα Πλήρες 1lt', 'ΔΕΛΤΑ Γάλα Χωρίς λακτόζη 1lt', 'ΟΛΥΜΠΟΣ Γάλα Ελαφρύ 1,5lt', 'ΦΑΡΜΑ Γάλα Αγελάδος', 'Γάλα Πλήρες 6lt']],
+    ['Τυριά & Αλλαντικά', ['Φέτα ΔΩΔΩΝΗ ΠΟΠ σε Άλμη 1kg', 'Τυρί Φέτα ΠΟΠ 400γρ.', 'Φέτα ΗΠΕΙΡΟΣ Βιολογική 400γρ']],
+    ['Κάβα', ['ΕΠΙΛΟΓΗ ΜΟΥ COLA 1.5L', 'Coca Cola Zero 1.5L', 'ΒΕΡΓΙΝΑ Μπίρα Lager 4x500ml']],
+  ];
+  const stores = ['ab', 'lidl', 'mymarket', 'masoutis', 'sklavenitis'];
+  let seed = 7;
+  const next = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const rows = Array.from({ length: 600 }, (_, i) => {
+    const [category, names] = kinds[next(kinds.length)];
+    return {
+      id: `r${i}`, category, productName: names[next(names.length)], supermarket: stores[next(stores.length)],
+      discountedPrice: (50 + next(40) * 10) / 100, hotScore: next(3),
+      recognition: { productChains: 1 + next(3), brandChains: 1 + next(4), comparisonCount: next(2) },
+    };
+  }).filter((r, i) => !(r.supermarket === 'lidl' && i % 7)); // one store with few offers
+
+  it('for every set of stores', () => {
+    const kept = essentialContenders(rows);
+    expect(kept.length).toBeLessThan(rows.length / 5);
+    for (let set = 0; set < 2 ** stores.length; set++) {
+      const allow = set === 0 ? null : new Set(stores.filter((_, i) => set & (1 << i)));
+      const all = pickEssentials(rows, ESSENTIALS, { allow });
+      expect(all.length).toBeGreaterThan(0);
+      expect(pickEssentials(kept, ESSENTIALS, { allow })).toEqual(all);
+    }
   });
 });

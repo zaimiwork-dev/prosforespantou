@@ -2,9 +2,12 @@
 
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
+import { unstable_cache } from 'next/cache';
 import { z } from 'zod';
 import { recallCatalogSearch, rankCatalogRows } from '@/lib/catalog-search';
+import { onceAtATime } from '@/lib/in-flight';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { getDealCounts } from '@/actions/get-deal-counts';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
 import { loadItemPrices } from '@/lib/list-prices';
@@ -76,6 +79,33 @@ export type CatalogProduct = {
   // not) → /item/<chain>/<code>. null only for a product with no store item.
   item: null | { chain: string; code: string };
 };
+
+// How many products with a photo we hold, in all and per store. Counting them
+// (91,000 rows, twice, per store) on every visit made /catalog wait 5-38 s for
+// a number that moves by a few a day. Kept for 6 hours and refreshed in the
+// background: not tied to price updates, so nobody ever waits for it.
+const catalogTotals = unstable_cache(
+  () => onceAtATime('catalog-totals', async () => {
+    // Same rule as the store filter in getCatalogProducts: first surfaced there OR sold there.
+    const rows = await prisma.$queryRaw<{ supermarket: string | null; n: number }[]>`
+      WITH listed AS MATERIALIZED (
+        SELECT id, supermarket FROM products WHERE image_url IS NOT NULL AND merged_into IS NULL
+      )
+      SELECT supermarket, count(*)::int AS n FROM (
+        SELECT id, supermarket FROM listed WHERE supermarket IS NOT NULL
+        UNION
+        SELECT l.id, m.supermarket FROM listed l JOIN chain_product_mappings m ON m.product_id = l.id
+      ) x GROUP BY supermarket
+      UNION ALL
+      SELECT NULL, count(*)::int FROM listed`;
+    const bySupermarket: Record<string, number> = {};
+    let total = 0;
+    for (const r of rows) if (r.supermarket) bySupermarket[r.supermarket] = r.n; else total = r.n;
+    return { total, bySupermarket };
+  }),
+  ['catalog-totals:v1'],
+  { revalidate: 6 * 3600 },
+);
 
 function compactWhere(parts: any[]) {
   return parts.length ? { AND: parts } : {};
@@ -342,7 +372,9 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
             skip: offset,
             take: limit,
           }),
-          prisma.product.count({ where: baseWhere }),
+          scope === 'withImage'
+            ? catalogTotals().then((t) => (!supermarket || supermarket === 'all' ? t.total : t.bySupermarket[supermarket] ?? 0))
+            : prisma.product.count({ where: baseWhere }),
         ]);
         return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), chains), total };
       }
@@ -384,31 +416,15 @@ export async function getCatalogFacets(): Promise<{
   byCategory: Record<string, number>;
 }> {
   return await Sentry.withServerActionInstrumentation('getCatalogFacets', { recordResponse: true }, async () => {
-    const now = new Date();
-    const where = activePublicDealWhere(now);
     try {
-      const [offerTotal, catalogTotal, bySm, byCat] = await Promise.all([
-        prisma.discount.count({ where }),
-        prisma.product.count({ where: { imageUrl: { not: null }, mergedIntoId: null } }),
-        // Same rule as the store filter above: first surfaced there OR sold there.
-        prisma.$queryRaw<{ supermarket: string; n: number }[]>`
-          SELECT supermarket, count(*)::int AS n FROM (
-            SELECT p.id, p.supermarket FROM products p
-              WHERE p.image_url IS NOT NULL AND p.merged_into IS NULL AND p.supermarket IS NOT NULL
-            UNION
-            SELECT p.id, m.supermarket FROM products p JOIN chain_product_mappings m ON m.product_id = p.id
-              WHERE p.image_url IS NOT NULL AND p.merged_into IS NULL
-          ) x GROUP BY supermarket`,
-        prisma.discount.groupBy({ by: ['category'], where, _count: { _all: true } }),
-      ]);
-      const bySupermarket: Record<string, number> = {};
-      for (const r of bySm) if (r.supermarket) bySupermarket[r.supermarket] = r.n;
-      const byOfferSm = await prisma.discount.groupBy({ by: ['supermarket'], where, _count: { _all: true } });
-      const offerBySupermarket: Record<string, number> = {};
-      for (const r of byOfferSm) if (r.supermarket) offerBySupermarket[r.supermarket] = r._count._all;
-      const byCategory: Record<string, number> = {};
-      for (const r of byCat) if (r.category) byCategory[r.category] = r._count._all;
-      return { offerTotal, catalogTotal, bySupermarket, offerBySupermarket, byCategory };
+      const [offers, products] = await Promise.all([getDealCounts(), catalogTotals()]);
+      return {
+        offerTotal: offers.total,
+        catalogTotal: products.total,
+        bySupermarket: products.bySupermarket,
+        offerBySupermarket: offers.bySupermarket,
+        byCategory: offers.byCategory,
+      };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error fetching catalog facets:', error);

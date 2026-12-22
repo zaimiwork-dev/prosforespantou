@@ -27,18 +27,20 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 - **Importers wait for a free database connection** (up to ~4 minutes, `src/lib/db-retry.ts`). Every import that died on the database between 12-17 and 12-22 did so on one of two messages the old retry did not know.
 - **Backups had failed five days in a row** (12-17 to 12-21, no free connection or hung). They now run at a quiet hour, try four times and are restored as a test.
 - **Swollen indexes:** updates leave dead entries behind; five indexes of `discounts` took 71 MB instead of 9. `rebuild-indexes.mjs` finds and rebuilds them (`APPLY=1`, not during imports).
+- **Slow first visit.** Every import threw all ready-made lists away and the next visitor waited for them (home 14–18 s, app home up to 46 s). Now the previous copy answers while the new one is built (`src/lib/shared-list.ts`), the import itself has them built (`api/warm-lists`), and so does every deploy (`warm-after-deploy.yml`). The lists share one read of the offers: 157 → 47 queries for the main pages together.
 - **Software updated** (Next 16.5.3, Prisma 7.10.1 and others), the unused login removed, at most 5 database connections per web server and 3 per script.
 - CI also checks website types and the phone app.
 
 ## Next, in order
 
-1. **Look at the first night after publishing:** `gh run list --workflow scrape-chains.yml`; Discount Markt's new leaflet (from 12-24); that connection errors (`ECHECKOUTTIMEOUT`) went down. There were 17 failed runs on 12-17 and 19 on 12-20.
-2. **Barcodes (the owner's main item).** Every product should carry its real barcode, from the store's own data only. Σκλαβενίτης photo reading works (night of 12-22: 792 new, 0 errors). Then: link the ~11,000 items whose barcode we already know, use the photo barcodes in the other stores' search, look for a legal source for Market In, Lidl, Discount Markt.
-3. **Wrong comparisons.** 70 random comparisons read by eye: 4 clearly wrong rows on 2 products (Trata smoked tuna ↔ tuna salads, Γιώτης pancakes ↔ protein pancakes) and about 5 unclear (ΦΑΓΕ Total lactose-free ↔ a row that does not say so). Then the older audit list: ~2,900 name-matched links with very different names.
-4. **Make the shared importer faster.** It handles one item at a time with ~3 database trips each (0.4 s per item from a US-west machine): read existing rows, mappings and last prices in bulk first.
-5. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it.
-6. Clean-up: ~77 scripts nothing uses, the June matchers, Capacitor packages, the empty login tables. Unused indexes: judge after 12-29 (their counters restarted on 12-21).
-7. Zod 3 → 4 (security notice, a major version).
+1. **Look at the first night after publishing:** `gh run list --workflow scrape-chains.yml`; Discount Markt's new leaflet (from 12-24); that connection errors (`ECHECKOUTTIMEOUT`) went down. There were 17 failed runs on 12-17 and 19 on 12-20. Each import should end with «lists ready in … s».
+2. **First search on a fresh server.** Each web server reads all 66,658 product names from the database before its first search (`catalogIndex` in `src/lib/catalog-search.ts`): 13 s on average, 41 s at worst, 13 MB each time out of a 5 GB monthly allowance (9 times in 14 hours on 12-22, some of them our tests). Build that file once a day and keep it outside the database (private, it holds our barcodes).
+3. **Barcodes (the owner's main item).** Every product should carry its real barcode, from the store's own data only. Σκλαβενίτης photo reading works (night of 12-22: 792 new, 0 errors). Then: link the ~11,000 items whose barcode we already know, use the photo barcodes in the other stores' search, look for a legal source for Market In, Lidl, Discount Markt.
+4. **Wrong comparisons.** 70 random comparisons read by eye: 4 clearly wrong rows on 2 products (Trata smoked tuna ↔ tuna salads, Γιώτης pancakes ↔ protein pancakes) and about 5 unclear (ΦΑΓΕ Total lactose-free ↔ a row that does not say so). Then the older audit list: ~2,900 name-matched links with very different names.
+5. **Make the shared importer faster.** It handles one item at a time with ~3 database trips each (0.4 s per item from a US-west machine): read existing rows, mappings and last prices in bulk first.
+6. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it.
+7. Clean-up: ~77 scripts nothing uses, the June matchers, Capacitor packages, the empty login tables. Unused indexes: judge after 12-29 (their counters restarted on 12-21).
+8. Zod 3 → 4 (security notice, a major version).
 
 ## Waiting for the owner
 
@@ -60,7 +62,9 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 
 ## Known limits, so nobody rediscovers them
 
-- The first visit after a quiet spell or a deploy is slow: usually 5–8 s, the app's home feed sometimes 30 s and more (46 s on 12-22), then under 1 s. Cause not measured yet. `keep-awake.yml` helps only partly because GitHub runs it late.
+- The free database has a small allowance of fast processor time. After heavy work the same query takes 20 times longer (0.6 s → 21 s) until it recovers. So repeated work is what makes the site slow, not one slow query. Do not run several heavy measurements in a row.
+- Free plans have monthly limits: Vercel counts reads (1,000,000) and writes (200,000) of ready-made lists in 8 KB pieces, Supabase 5 GB of data read. Above them the site can be paused. Only the two «Usage» pages show the real numbers.
+- After a quiet spell the server itself needs a few seconds to wake. `keep-awake.yml` helps only partly because GitHub runs it late.
 - All web servers and importers share 15 database connections. Several uncached pages at once during an import can wait a long time.
 - Σκλαβενίτης and Market In print no barcodes on their pages. Market In and Lidl have no barcode search.
 - A barcode misread from a photo can still pass the check digit; keep the guards in `src/lib/photo-barcode-rules.ts`.

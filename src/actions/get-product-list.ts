@@ -4,11 +4,10 @@
 // 2026-12-16): every product of a search or of a browse branch, each with the
 // price at every store today, its kind («Τι είδους;») and its brand
 // (lib/product-list). The phone narrows, counts and sorts on its own, so a
-// chip tap never waits for the network. One cache entry per search / branch for
-// 5 minutes, on the tag every listing change already revalidates.
+// chip tap never waits for the network. One shared list per search / branch
+// (lib/shared-list), built again after every import.
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
-import { unstable_cache } from 'next/cache';
 import { z } from 'zod';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
@@ -18,6 +17,7 @@ import { isStrongMatch } from '@/lib/search-rank';
 import { planTypeFacets, typeOf } from '@/lib/search-facets';
 import { isBrowsePath } from '@/lib/browse-tree';
 import { resolveImage } from '@/lib/api/deal-card';
+import { sharedList } from '@/lib/shared-list';
 import { LIST_CAP, assignBrands, orderList, storePrices, type ListProduct, type ProductListResponse } from '@/lib/product-list';
 
 const Id = z.string().regex(/^[a-z]{2,20}$/);
@@ -142,7 +142,7 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
   };
 }
 
-const cached = unstable_cache(load, ['product-list:v1'], { tags: ['deals:default'], revalidate: 300 });
+const cached = sharedList('product-list:v2', load);
 
 export async function getProductList(raw: ProductListInput): Promise<{ success: boolean; data: ProductListResponse | null; error?: string }> {
   return await Sentry.withServerActionInstrumentation('getProductList', { recordResponse: false }, async () => {

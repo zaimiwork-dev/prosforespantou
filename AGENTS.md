@@ -47,6 +47,7 @@ CI runs all of these on every push. App test build: `gh workflow run build-andro
 - Server actions (`src/actions/`): `Sentry.withServerActionInstrumentation`, Zod `safeParse`, `{ success: false, error }` instead of throwing, `requireAdmin()` first in admin actions, `checkRateLimit` in public ones, `revalidateTag('deals:default', 'max')` after changing offers.
 - The app API (`src/app/api/v1/`) only grows: installed phones keep calling the old shape.
 - On `/catalog`, count products in full-catalogue mode and offers in offer mode; do not mix them.
+- A list every shopper sees the same goes through `sharedList` (`src/lib/shared-list.ts`), not a bare `unstable_cache`, and is never read inside another one. A list on a first screen also goes into `src/lib/warm-lists.ts`.
 - Measure before and after. Test against live data read-only, or inside a transaction that rolls back.
 
 ## Ending a session

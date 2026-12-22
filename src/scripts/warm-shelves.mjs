@@ -1,14 +1,15 @@
-// Open every «Όλα τα προϊόντα» shelf once, so the first shopper after a
-// nightly run (which hard-expires the site's cached lists, see
-// lib/revalidate-site.mjs) or a deploy gets a ready answer instead of a 3–6 s
-// cold build (owner 2026-12-16: «it takes so long to load»).
+// Open the main «Όλα τα προϊόντα» shelves once, so the first shopper gets a
+// ready answer instead of a 2–5 s build (owner 2026-12-16: «it takes so long to
+// load»). Runs after the LAST imports of the morning (scrape-chains.yml,
+// comparison-counts and retry-failed): every import expires the shelves, and the
+// run at 05:46 UTC, 143 shelves long, was wiped by the next import at 06:33.
+// Only the 15 groups: the way in, and a subgroup is small enough to build fast.
 //
 // Reads the tree from /api/v1/browse, then GETs /api/v1/products?v=2 for each
-// group, subgroup and leaf, two at a time and under the API's 120/min limit.
-// A `w=` stamp makes each request reach the server (not a CDN copy), so the
-// server's own cache is the one that gets built. Read-only, needs no secrets;
-// never fails the run. Usage: node src/scripts/warm-shelves.mjs
-// (SITE_URL to point elsewhere; WARM_SHELVES=0 to skip).
+// group, two at a time and under the API's 120/min limit. A `w=` stamp makes
+// each request reach the server (not a CDN copy), so the server's own cache is
+// the one that gets built. Read-only, needs no secrets; never fails the run.
+// Usage: node src/scripts/warm-shelves.mjs (SITE_URL to point elsewhere).
 const SITE = process.env.SITE_URL || 'https://prosforespantou.gr';
 const PARALLEL = 2;
 const GAP_MS = 700; // ≈ 85 requests a minute at most
@@ -26,24 +27,7 @@ async function get(path) {
   }
 }
 
-/** Every shelf path of the tree: cat, cat/sub, cat/sub/leaf. */
-export function shelfPaths(groups) {
-  const out = [];
-  for (const g of groups ?? []) {
-    out.push({ cat: g.id });
-    for (const s of g.subs ?? []) {
-      out.push({ cat: g.id, sub: s.id });
-      for (const l of s.subs ?? []) out.push({ cat: g.id, sub: s.id, leaf: l.id });
-    }
-  }
-  return out;
-}
-
 export async function warmShelves() {
-  if (process.env.WARM_SHELVES === '0') {
-    console.log('   ↻ shelves: WARM_SHELVES=0, skipped');
-    return;
-  }
   const stamp = Date.now();
   let groups;
   try {
@@ -53,7 +37,7 @@ export async function warmShelves() {
     console.log(`   ↻ shelves: could not read the tree (non-fatal): ${e.message}`);
     return;
   }
-  const paths = shelfPaths(groups);
+  const paths = (groups ?? []).map((g) => ({ cat: g.id }));
   const started = Date.now();
   const times = [];
   let failed = 0;

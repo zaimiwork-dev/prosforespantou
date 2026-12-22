@@ -1,57 +1,38 @@
 'use server';
 
 import prisma from '@/lib/prisma';
-import { unstable_cache } from 'next/cache';
 import * as Sentry from '@sentry/nextjs';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { sharedList } from '@/lib/shared-list';
 
-const getCountsCached = unstable_cache(
-  async () => {
-    const now = new Date();
-    const where = activePublicDealWhere(now);
+// One count per aisle × store; every other number is a sum of these, so the
+// tiles, the filters and the total can never disagree.
+const getCounts = sharedList('deal-counts:v3', async () => {
+  const rows = await prisma.discount.groupBy({
+    by: ['category', 'supermarket'],
+    where: activePublicDealWhere(new Date()),
+    _count: { _all: true },
+  });
 
-    const [bySm, byCat, byBoth, total] = await Promise.all([
-      prisma.discount.groupBy({
-        by: ['supermarket'],
-        where,
-        _count: { _all: true },
-      }),
-      prisma.discount.groupBy({
-        by: ['category'],
-        where,
-        _count: { _all: true },
-      }),
-      // Aisle × store, so the app's aisle tiles can count only the shopper's
-      // stores — the tile said 564 and the list it opened 284 (persona r6).
-      prisma.discount.groupBy({
-        by: ['category', 'supermarket'],
-        where,
-        _count: { _all: true },
-      }),
-      prisma.discount.count({ where }),
-    ]);
-
-    const bySupermarket: Record<string, number> = {};
-    for (const r of bySm) if (r.supermarket) bySupermarket[r.supermarket] = r._count._all;
-
-    const byCategory: Record<string, number> = {};
-    for (const r of byCat) if (r.category) byCategory[r.category] = r._count._all;
-
-    const byCategoryChain: Record<string, Record<string, number>> = {};
-    for (const r of byBoth) {
-      if (!r.category || !r.supermarket) continue;
-      (byCategoryChain[r.category] ??= {})[r.supermarket] = r._count._all;
-    }
-
-    return { bySupermarket, byCategory, byCategoryChain, total };
-  },
-  ['deals:counts:v2'],
-  { tags: ['deals:default'], revalidate: 300 }
-);
+  const bySupermarket: Record<string, number> = {};
+  const byCategory: Record<string, number> = {};
+  // Aisle × store, so the app's aisle tiles can count only the shopper's
+  // stores — the tile said 564 and the list it opened 284 (persona r6).
+  const byCategoryChain: Record<string, Record<string, number>> = {};
+  let total = 0;
+  for (const r of rows) {
+    const n = r._count._all;
+    total += n;
+    if (r.supermarket) bySupermarket[r.supermarket] = (bySupermarket[r.supermarket] ?? 0) + n;
+    if (r.category) byCategory[r.category] = (byCategory[r.category] ?? 0) + n;
+    if (r.category && r.supermarket) (byCategoryChain[r.category] ??= {})[r.supermarket] = n;
+  }
+  return { bySupermarket, byCategory, byCategoryChain, total };
+}, { warmed: true });
 
 export async function getDealCounts() {
   try {
-    return await getCountsCached();
+    return await getCounts();
   } catch (error) {
     Sentry.captureException(error);
     return { bySupermarket: {}, byCategory: {}, byCategoryChain: {}, total: 0 };

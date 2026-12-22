@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { freshShelfChains, SHELF_FEED_MAX_AGE_DAYS } from './feed-freshness';
+import { describe, it, expect, vi } from 'vitest';
+import { freshShelfChains, loadFreshShelfChains, SHELF_FEED_MAX_AGE_DAYS } from './feed-freshness';
 
 const NOW = new Date('2026-09-15T12:00:00Z');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000).toISOString();
@@ -71,5 +71,22 @@ describe('freshShelfChains', () => {
       NOW
     );
     expect(fresh.size).toBe(0);
+  });
+});
+
+describe('loadFreshShelfChains', () => {
+  it('asks the database once for callers of the same five minutes', async () => {
+    const findMany = vi.fn(async () => [run('ab', 'catalog', 1, 11442)]);
+    const db = { ingestRun: { findMany } };
+    const [a, b] = await Promise.all([loadFreshShelfChains(db, NOW), loadFreshShelfChains(db, NOW)]);
+    expect([...a.keys(), ...b.keys()]).toEqual(['ab', 'ab']);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed read is not remembered', async () => {
+    const findMany = vi.fn(async () => [run('ab', 'catalog', 1, 11442)]).mockRejectedValueOnce(new Error('no connection'));
+    const db = { ingestRun: { findMany } };
+    await expect(loadFreshShelfChains(db, NOW)).rejects.toThrow('no connection');
+    expect((await loadFreshShelfChains(db, NOW)).has('ab')).toBe(true);
   });
 });

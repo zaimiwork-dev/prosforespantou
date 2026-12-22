@@ -456,3 +456,23 @@ export function pickEssentials<T extends EssentialRow>(
   }
   return out;
 }
+
+/**
+ * The rows pickEssentials can ever choose: each store's own best offer per kind
+ * (a few hundred of ~2,000). The best of any set of stores is the best of those
+ * stores' bests, so picking from these gives the same cards AND the same chain
+ * counts as picking from every row, whichever stores the shopper has
+ * (weekly-essentials.test «contenders»).
+ */
+export function essentialContenders<T extends EssentialRow>(rows: T[], defs: EssentialDef[] = ESSENTIALS): T[] {
+  const byChain = new Map<string, T[]>();
+  for (const r of rows) {
+    if (!r.supermarket) continue;
+    const own = byChain.get(r.supermarket);
+    if (own) own.push(r);
+    else byChain.set(r.supermarket, [r]);
+  }
+  const keep = new Set<T>();
+  for (const own of byChain.values()) for (const pick of pickEssentials(own, defs)) keep.add(pick.deal);
+  return [...keep];
+}
