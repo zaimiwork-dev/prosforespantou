@@ -30,18 +30,43 @@ export async function leafletPdfUrl() {
 
 export const fetchPdf = (url) => get(url, 'buffer');
 
-// Image-only PDF: each page is one DCTDecode (JPEG) stream, in page order.
-export function pageJpegs(pdf) {
-  const s = pdf.toString('latin1');
-  const out = [];
-  const re = /\/Filter\s*\/DCTDecode[\s\S]{0,400}?stream\r?\n/g;
-  let m;
-  while ((m = re.exec(s))) {
-    const start = m.index + m[0].length;
-    const end = s.indexOf('endstream', start);
-    out.push(pdf.subarray(start, end));
+// A weekly leaflet has 16–32 pages. Anything far outside that means the file is
+// not what we think it is, and must not reach the paid readers.
+export const PAGE_LIMITS = { min: 4, max: 60 };
+export function checkPageCount(n) {
+  if (n >= PAGE_LIMITS.min && n <= PAGE_LIMITS.max) return n;
+  throw new Error(`the leaflet has ${n} pages (expected ${PAGE_LIMITS.min}–${PAGE_LIMITS.max}) — not sent to the readers`);
+}
+
+// Every page drawn as one JPEG, as a reader would see it. Until 2026-12-22 this
+// pulled the JPEG streams out of the file, which only works when each page IS
+// one JPEG. The 12-22 upload was the print version (text, fonts, layers): its
+// 561 image pieces went to the readers as "pages" and nothing could be read.
+const PAGE_WIDTH = 1090; // what leaflet-reading-rules.md tells the readers
+export async function renderPages(pdf) {
+  const { PDFiumLibrary } = await import('@hyzyla/pdfium');
+  const { default: sharp } = await import('sharp');
+  const library = await PDFiumLibrary.init();
+  try {
+    const document = await library.loadDocument(pdf);
+    try {
+      checkPageCount(document.getPageCount());
+      const out = [];
+      for (const page of document.pages()) {
+        const { data } = await page.render({
+          scale: PAGE_WIDTH / page.getOriginalSize().originalWidth,
+          render: (o) => sharp(o.data, { raw: { width: o.width, height: o.height, channels: 4 } })
+            .flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer(),
+        });
+        out.push(Buffer.from(data));
+      }
+      return out;
+    } finally {
+      document.destroy();
+    }
+  } finally {
+    library.destroy();
   }
-  return out;
 }
 
 // «ΑΠΟ ΔΕΥΤΕΡΑ 23/11 ΕΩΣ ΣΑΒΒΑΤΟ 28/11» → the Greek calendar days as ISO

@@ -10,7 +10,7 @@
 // Writes `retried=<n>` to $GITHUB_OUTPUT. Exit 1 when a retried job failed
 // again — a red step the owner sees.
 import fs from 'node:fs';
-import { pickRetries, scheduledJobs } from '../lib/retry-failed.ts';
+import { jobConclusion, jobTimeouts, pickRetries, scheduledJobs } from '../lib/retry-failed.ts';
 
 const token = process.env.GH_TOKEN;
 const repo = process.env.GITHUB_REPOSITORY || 'zaimiwork-dev/prosforespantou';
@@ -20,7 +20,9 @@ const GAP_MS = Number(process.env.RETRY_GAP_MS ?? 120000);
 const WAIT_MINUTES = Number(process.env.WAIT_MINUTES ?? 150);
 const WORKFLOW = 'scrape-chains.yml';
 // Only jobs that run on a schedule; probes and one-off tools are never retried.
-const allowed = scheduledJobs(fs.readFileSync(`.github/workflows/${WORKFLOW}`, 'utf8'));
+const workflowYaml = fs.readFileSync(`.github/workflows/${WORKFLOW}`, 'utf8');
+const allowed = scheduledJobs(workflowYaml);
+const timeouts = jobTimeouts(workflowYaml);
 if (!token) { console.error('❌ GH_TOKEN is not set'); process.exit(1); }
 
 const api = async (path, init = {}) => {
@@ -50,7 +52,11 @@ async function jobsOf(runs) {
   const jobs = [];
   for (const run of runs) {
     const r = await api(`/actions/runs/${run.id}/jobs?per_page=100`);
-    for (const j of r.jobs) jobs.push({ name: j.name, conclusion: j.status === 'completed' ? j.conclusion : null, startedAt: j.started_at ?? run.created_at, runId: run.id });
+    for (const j of r.jobs) {
+      const startedAt = j.started_at ?? run.created_at;
+      const conclusion = j.status === 'completed' ? jobConclusion({ name: j.name, conclusion: j.conclusion, startedAt, completedAt: j.completed_at }, timeouts) : null;
+      jobs.push({ name: j.name, conclusion, startedAt, runId: run.id });
+    }
   }
   return jobs;
 }

@@ -457,7 +457,7 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
 async function recordBaselineRun(prisma, chain, runStart, out, dryRun) {
   if (dryRun) return;
   try {
-    await prisma.ingestRun.create({
+    await withDbRetry('record run', () => prisma.ingestRun.create({
       data: {
         chain,
         source: 'baseline',
@@ -472,7 +472,7 @@ async function recordBaselineRun(prisma, chain, runStart, out, dryRun) {
         healthOk: out.healthOk,
         warnings: out.warnings,
       },
-    });
+    }));
   } catch (e) {
     console.log(`   ⚠️ could not record baseline IngestRun: ${e.message}`);
   }
@@ -687,7 +687,7 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
   async function recordRun() {
     if (dryRun) return;
     try {
-      await prisma.ingestRun.create({
+      await withDbRetry('record run', () => prisma.ingestRun.create({
         data: {
           chain, source, startedAt: runStart,
           scrapedItems: report.scrapedItems, matched: report.matched,
@@ -696,7 +696,7 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
           deactivated: report.deactivated, errors: report.errors,
           healthOk: report.healthOk, warnings: report.warnings,
         },
-      });
+      }));
     } catch (e) {
       console.log(`   ⚠️ could not record IngestRun: ${e.message}`);
     }

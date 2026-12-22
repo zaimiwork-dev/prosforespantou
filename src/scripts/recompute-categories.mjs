@@ -21,6 +21,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { categorize, categorizeForChain, DEPARTMENTS } from '../lib/categories.ts';
+import { updateOffers } from './lib/update-offers.mjs';
 
 const DEPT_SET = new Set(DEPARTMENTS);
 
@@ -29,7 +30,6 @@ const DEPT_SET = new Set(DEPARTMENTS);
 const ADAPTER_TAXONOMY_CHAINS = new Set(['sklavenitis']);
 
 const DRY_RUN = process.env.DRY_RUN === '1';
-const CONCURRENCY = parseInt(process.env.CONCURRENCY || '10', 10);
 
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
@@ -42,66 +42,49 @@ async function run() {
   console.log(`🔢 active deals to recategorize: ${deals.length}${DRY_RUN ? ' (DRY_RUN)' : ''}`);
 
   const tally = {};
-  let updated = 0, unchanged = 0, failed = 0;
-  const queue = [...deals];
-
-  async function worker() {
-    while (queue.length) {
-      const d = queue.pop();
-      // True native = an existing granular subcategory, else the category if it
-      // still holds a raw native label (not a department). NEVER treat a
-      // department as native — that's what made a 2nd run overwrite real natives.
-      // Idempotent: once category=dept and subcategory=native|null, stable.
-      const native =
-        d.subcategory && !DEPT_SET.has(d.subcategory) ? d.subcategory
-        : !DEPT_SET.has(d.category) ? d.category
-        : null;
-      let dept;
-      if (native) {
-        // Per-chain native map first (the strongest signal), then the
-        // alias/keyword chain. NOT the current category — feeding it back
-        // would freeze wrong categories and make the backfill a no-op.
-        dept = categorizeForChain(d.supermarket, d.productName, native).dept;
-      } else if (
-        ADAPTER_TAXONOMY_CHAINS.has(d.supermarket) &&
-        d.category && d.category !== 'Άλλο' && DEPT_SET.has(d.category)
-      ) {
-        // PROVENANCE RULE — but ONLY for chains whose adapter derives the
-        // department from the chain's own taxonomy (sklavenitis href slugs).
-        // Re-deriving those from the NAME is a strictly weaker signal and is
-        // exactly how "Klinex Λεμόνι" once landed in Φρούτα & Λαχανικά.
-        // Keyword-derived chains (masoutis, lidl) must stay re-derivable, or
-        // old keyword mistakes freeze forever.
-        dept = d.category;
-      } else {
-        dept = categorize(d.productName, null);
-      }
-      // Never demote a specific category to Άλλο: the keyword engine's Άλλο
-      // means "no signal", not evidence — the stored label may carry knowledge
-      // the keywords don't have (LLM resolver / admin / a richer past native).
-      if (dept === 'Άλλο' && d.category && d.category !== 'Άλλο' && DEPT_SET.has(d.category)) {
-        dept = d.category;
-      }
-      tally[dept] = (tally[dept] || 0) + 1;
-      if (dept === d.category && native === (d.subcategory ?? null)) { unchanged++; continue; }
-      if (!DRY_RUN) {
-        // Do NOT swallow failures silently — flaky pooled connections once ate
-        // writes here while the script still reported them as updated.
-        try {
-          await prisma.discount.update({ where: { id: d.id }, data: { category: dept, subcategory: native } });
-        } catch {
-          failed++;
-          continue;
-        }
-      }
-      updated++;
-      if (updated % 500 === 0) process.stdout.write(`\r   updated ${updated}…   `);
+  const changed = [];
+  for (const d of deals) {
+    // True native = an existing granular subcategory, else the category if it
+    // still holds a raw native label (not a department). NEVER treat a
+    // department as native — that's what made a 2nd run overwrite real natives.
+    // Idempotent: once category=dept and subcategory=native|null, stable.
+    const native =
+      d.subcategory && !DEPT_SET.has(d.subcategory) ? d.subcategory
+      : !DEPT_SET.has(d.category) ? d.category
+      : null;
+    let dept;
+    if (native) {
+      // Per-chain native map first (the strongest signal), then the
+      // alias/keyword chain. NOT the current category — feeding it back
+      // would freeze wrong categories and make the backfill a no-op.
+      dept = categorizeForChain(d.supermarket, d.productName, native).dept;
+    } else if (
+      ADAPTER_TAXONOMY_CHAINS.has(d.supermarket) &&
+      d.category && d.category !== 'Άλλο' && DEPT_SET.has(d.category)
+    ) {
+      // PROVENANCE RULE — but ONLY for chains whose adapter derives the
+      // department from the chain's own taxonomy (sklavenitis href slugs).
+      // Re-deriving those from the NAME is a strictly weaker signal and is
+      // exactly how "Klinex Λεμόνι" once landed in Φρούτα & Λαχανικά.
+      // Keyword-derived chains (masoutis, lidl) must stay re-derivable, or
+      // old keyword mistakes freeze forever.
+      dept = d.category;
+    } else {
+      dept = categorize(d.productName, null);
     }
+    // Never demote a specific category to Άλλο: the keyword engine's Άλλο
+    // means "no signal", not evidence — the stored label may carry knowledge
+    // the keywords don't have (LLM resolver / admin / a richer past native).
+    if (dept === 'Άλλο' && d.category && d.category !== 'Άλλο' && DEPT_SET.has(d.category)) {
+      dept = d.category;
+    }
+    tally[dept] = (tally[dept] || 0) + 1;
+    if (dept !== d.category || native !== (d.subcategory ?? null)) changed.push({ id: d.id, category: dept, subcategory: native });
   }
+  // A failed batch throws: this script once reported writes the database lost.
+  if (!DRY_RUN) await updateOffers(prisma, changed);
 
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-
-  console.log(`\n🏁 recategorize done — updated=${updated} unchanged=${unchanged} failed=${failed}${failed ? '  ⚠ RE-RUN (idempotent) to retry failures' : ''}`);
+  console.log(`🏁 recategorize done — updated=${changed.length} unchanged=${deals.length - changed.length}`);
   const sorted = Object.entries(tally).sort((a, b) => b[1] - a[1]);
   console.log('   resulting department distribution:');
   for (const [dept, n] of sorted) console.log('   ', String(n).padStart(5), dept);

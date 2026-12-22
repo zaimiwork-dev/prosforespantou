@@ -586,7 +586,10 @@ jobs:
   mymarket-offers:
     if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 0 * * *' || github.event.inputs.chain == 'mymarket-offers'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # ~180 paced pages (15 min), then ~6,000 items one by one: 0.4 s each when
+    # GitHub picks a US-west machine (the database is in Ireland). 12-22 was cut
+    # off at 60 min with 5,400 of 5,982 written.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -1061,6 +1064,11 @@ jobs:
             claude -p "Read the rules in src/scripts/leaflet-reading-rules.md and follow them exactly. Then read these leaflet page images with the Read tool, one at a time:$files (the page number is the number in each file name). Write ONE JSON object {\"headers\": [...], \"offers\": [...]} covering exactly these pages with the Write tool to dm-work/read-$k.json. It must be valid JSON. Do nothing else." \
               --model sonnet --allowedTools "Read,Write" --permission-mode acceptEdits --max-turns 40
             node -e "const j=JSON.parse(require('fs').readFileSync('dm-work/read-$k.json','utf8')); console.log('   read-$k:', (j.offers||[]).length, 'offers,', (j.headers||[]).length, 'headers')"
+            # Two batches (16 pages) without one offer = unreadable pages, not an
+            # empty leaflet. Stop: 12-22 read 71 such batches on the owner's plan.
+            if [ "$k" -eq 2 ]; then
+              node -e "const n=[1,2].reduce((s,i)=>s+(JSON.parse(require('fs').readFileSync('dm-work/read-'+i+'.json','utf8')).offers||[]).length,0); if(!n){console.log('::error::no offer on the first 16 pages — the page images are unreadable, stopped');process.exit(1)}"
+            fi
           done
           ls dm-work/read-*.json | paste -sd, > dm-work/inputs.txt
       - name: Photo crops on numbered contact sheets

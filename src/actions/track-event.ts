@@ -118,13 +118,11 @@ export async function trackEvent(input: unknown) {
       // CLICK_WEIGHT mirrors the per-click term in computeHotScore; the nightly
       // recompute then re-derives hotScore authoritatively (windowed clicks).
       if (d.eventType === 'deal_click' && d.discountId) {
-        await prisma.discount.update({
-          where: { id: d.discountId },
-          data: {
-            clickCount: { increment: 1 },
-            hotScore: { increment: CLICK_WEIGHT },
-          },
-        }).catch(() => {}); // a deleted/expired discount shouldn't fail tracking
+        // Raw SQL: Prisma's update() would also move updated_at, which means
+        // «the store still had this offer» (scripts/lib/update-offers.mjs).
+        await prisma.$executeRaw`
+          UPDATE discounts SET click_count = click_count + 1, hot_score = hot_score + ${CLICK_WEIGHT}
+          WHERE id = ${d.discountId}::uuid`.catch(() => {}); // a deleted/expired discount shouldn't fail tracking
       }
       return { success: true };
     } catch (error) {

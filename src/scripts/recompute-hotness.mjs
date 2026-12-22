@@ -22,10 +22,10 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { computeHotScore } from '../lib/hotness.ts';
+import { updateOffers } from './lib/update-offers.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const RECENT_DAYS = parseInt(process.env.RECENT_DAYS || '14', 10);
-const CONCURRENCY = parseInt(process.env.CONCURRENCY || '10', 10);
 
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
@@ -56,35 +56,24 @@ async function run() {
   });
   console.log(`🔢 active deals to score: ${deals.length}${DRY_RUN ? ' (DRY_RUN)' : ''}`);
 
-  let updated = 0, unchanged = 0;
-  const queue = [...deals];
-
-  async function worker() {
-    while (queue.length) {
-      const d = queue.pop();
-      const score = computeHotScore({
-        productName: d.productName,
-        description: d.description,
-        category: d.category,
-        discountPercent: d.discountPercent,
-        createdAt: d.createdAt,
-        clicks: clicksById.get(d.id) || 0,
-        listAdds: addsById.get(d.id) || 0,
-        priceVerdict: d.priceVerdict,
-        cheapestInCluster: d.isCheapestInCluster,
-        jitterKey: d.id,
-      });
-      if (Math.abs((d.hotScore ?? 0) - score) < 0.01) { unchanged++; continue; }
-      if (!DRY_RUN) {
-        await prisma.discount.update({ where: { id: d.id }, data: { hotScore: score } }).catch(() => {});
-      }
-      updated++;
-      if (updated % 500 === 0) process.stdout.write(`\r   updated ${updated}…   `);
-    }
+  const changed = [];
+  for (const d of deals) {
+    const hotScore = computeHotScore({
+      productName: d.productName,
+      description: d.description,
+      category: d.category,
+      discountPercent: d.discountPercent,
+      createdAt: d.createdAt,
+      clicks: clicksById.get(d.id) || 0,
+      listAdds: addsById.get(d.id) || 0,
+      priceVerdict: d.priceVerdict,
+      cheapestInCluster: d.isCheapestInCluster,
+      jitterKey: d.id,
+    });
+    if (Math.abs((d.hotScore ?? 0) - hotScore) >= 0.01) changed.push({ id: d.id, hotScore });
   }
-
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-  console.log(`\n🏁 hotScore recompute done — updated=${updated} unchanged=${unchanged}`);
+  if (!DRY_RUN) await updateOffers(prisma, changed);
+  console.log(`🏁 hotScore recompute done — updated=${changed.length} unchanged=${deals.length - changed.length}`);
   await prisma.$disconnect();
 }
 

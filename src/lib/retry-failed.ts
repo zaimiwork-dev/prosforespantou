@@ -30,6 +30,29 @@ export function scheduledJobs(workflowYaml: string): Set<string> {
   return ids;
 }
 
+/** Job id → its `timeout-minutes`. */
+export function jobTimeouts(workflowYaml: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const re = /^ {2}([a-z0-9-]+):\r?\n(?:(?: {4}.*| *)\r?\n)*? {4}timeout-minutes: *(\d+)/gm;
+  for (const m of workflowYaml.matchAll(re)) out.set(m[1], Number(m[2]));
+  return out;
+}
+
+/**
+ * GitHub reports a job that hit its `timeout-minutes` as «cancelled», the same
+ * word as a run someone stopped. The running time tells them apart (12-22: the
+ * My Market import was cut off after 60 min and the retry pass skipped it).
+ */
+export function jobConclusion(
+  job: { name: string; conclusion: string | null; startedAt: string; completedAt?: string | null },
+  timeouts: Map<string, number>
+): string | null {
+  if (job.conclusion !== 'cancelled' || !job.completedAt) return job.conclusion;
+  const limit = timeouts.get(job.name.replace(/\s*\(.*\)\s*$/, '').trim());
+  const ran = (Date.parse(job.completedAt) - Date.parse(job.startedAt)) / 60e3;
+  return limit && ran >= limit ? 'timed_out' : 'cancelled';
+}
+
 /**
  * The `chain` inputs to start again: each job whose latest run failed. With
  * `allowed`, only those job ids (scheduledJobs of the workflow file).

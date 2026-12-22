@@ -29,10 +29,10 @@ import { computeVerdict } from '../lib/price-verdict.ts';
 import { computeBaseline } from '../lib/baseline-price.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
 import { SHELF_PRICE_MAX_AGE_DAYS } from '../lib/shelf-comparison.ts';
+import { updateOffers } from './lib/update-offers.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const DAYS = parseInt(process.env.DAYS || '90', 10);
-const CONCURRENCY = parseInt(process.env.CONCURRENCY || '10', 10);
 
 function chunk(arr, n) {
   const out = [];
@@ -105,57 +105,47 @@ async function run() {
 
   const tally = {};
   const baselineTally = { withBaseline: 0, belowShelf: 0, notBelowShelf: 0, cleared: 0 };
-  let updated = 0, unchanged = 0;
-  const queue = [...deals];
+  const changed = [];
+  for (const d of deals) {
+    const prices = (d.productId && priceMap.get(key(d.productId, d.supermarket))) || [];
+    const { verdict } = computeVerdict(d.discountedPrice, prices);
+    tally[verdict || 'none'] = (tally[verdict || 'none'] || 0) + 1;
 
-  async function worker() {
-    while (queue.length) {
-      const d = queue.pop();
-      const prices = (d.productId && priceMap.get(key(d.productId, d.supermarket))) || [];
-      const { verdict } = computeVerdict(d.discountedPrice, prices);
-      tally[verdict || 'none'] = (tally[verdict || 'none'] || 0) + 1;
-
-      const base = d.productId
-        ? computeBaseline({
-            supermarket: d.supermarket,
-            discountedPrice: d.discountedPrice,
-            offerType: d.offerType,
-            originalPrice: d.originalPrice,
-            normalSnapshots: shelfMap.get(key(d.productId, d.supermarket)) || [],
-            monoSnapshots: monoMap.get(key(d.productId, d.supermarket)) || [],
-            freshChains,
-            now,
-          })
-        : null;
-      if (base) {
-        baselineTally.withBaseline++;
-        if (base.impliedPercent > 0) baselineTally.belowShelf++; else baselineTally.notBelowShelf++;
-      } else if (d.baselinePrice != null) {
-        baselineTally.cleared++;
-      }
-
-      const next = {
-        priceVerdict: verdict,
-        baselinePrice: base ? base.baselinePrice : null,
-        baselineAt: base ? base.baselineAt : null,
-        impliedPercent: base ? base.impliedPercent : null,
-      };
-      const same =
-        next.priceVerdict === (d.priceVerdict ?? null) &&
-        next.baselinePrice === (d.baselinePrice ?? null) &&
-        next.impliedPercent === (d.impliedPercent ?? null) &&
-        (next.baselineAt?.getTime() ?? null) === (d.baselineAt?.getTime() ?? null);
-      if (same) { unchanged++; continue; }
-      if (!DRY_RUN) {
-        await prisma.discount.update({ where: { id: d.id }, data: next }).catch(() => {});
-      }
-      updated++;
-      if (updated % 500 === 0) process.stdout.write(`\r   updated ${updated}…   `);
+    const base = d.productId
+      ? computeBaseline({
+          supermarket: d.supermarket,
+          discountedPrice: d.discountedPrice,
+          offerType: d.offerType,
+          originalPrice: d.originalPrice,
+          normalSnapshots: shelfMap.get(key(d.productId, d.supermarket)) || [],
+          monoSnapshots: monoMap.get(key(d.productId, d.supermarket)) || [],
+          freshChains,
+          now,
+        })
+      : null;
+    if (base) {
+      baselineTally.withBaseline++;
+      if (base.impliedPercent > 0) baselineTally.belowShelf++; else baselineTally.notBelowShelf++;
+    } else if (d.baselinePrice != null) {
+      baselineTally.cleared++;
     }
-  }
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
-  console.log(`\n🏁 verdicts + baselines done — updated=${updated} unchanged=${unchanged}`);
+    const next = {
+      priceVerdict: verdict,
+      baselinePrice: base ? base.baselinePrice : null,
+      baselineAt: base ? base.baselineAt : null,
+      impliedPercent: base ? base.impliedPercent : null,
+    };
+    const same =
+      next.priceVerdict === (d.priceVerdict ?? null) &&
+      next.baselinePrice === (d.baselinePrice ?? null) &&
+      next.impliedPercent === (d.impliedPercent ?? null) &&
+      (next.baselineAt?.getTime() ?? null) === (d.baselineAt?.getTime() ?? null);
+    if (!same) changed.push({ id: d.id, ...next });
+  }
+  if (!DRY_RUN) await updateOffers(prisma, changed);
+
+  console.log(`🏁 verdicts + baselines done — updated=${changed.length} unchanged=${deals.length - changed.length}`);
   for (const [v, n] of Object.entries(tally).sort((a, b) => b[1] - a[1])) {
     console.log('   ', String(n).padStart(5), v);
   }

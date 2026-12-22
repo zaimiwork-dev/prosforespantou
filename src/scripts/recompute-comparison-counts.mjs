@@ -26,6 +26,7 @@ import { SHELF_PRICE_MAX_AGE_DAYS, ownItemSnapshots } from '../lib/shelf-compari
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
 import { itemKey, loadVerdictLookup } from '../lib/comparison-verdict.ts';
 import { linkedItems, loadAllLinks } from '../lib/item-links.ts';
+import { updateOffers } from './lib/update-offers.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 
@@ -217,10 +218,7 @@ async function run() {
   for (const { count, isCheapest, ids } of changedByValue.values()) {
     for (const batch of chunk(ids, 1000)) {
       if (!DRY_RUN) {
-        await prisma.discount.updateMany({
-          where: { id: { in: batch } },
-          data: { comparisonCount: count, isCheapestInCluster: isCheapest },
-        });
+        await updateOffers(prisma, batch.map((id) => ({ id, comparisonCount: count, isCheapestInCluster: isCheapest })));
       }
       updated += batch.length;
     }

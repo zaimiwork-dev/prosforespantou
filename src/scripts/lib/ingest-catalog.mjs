@@ -46,7 +46,7 @@ import { sizeConflict } from '../../lib/pack-info.ts';
 async function recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabel) {
   if (dryRun) return;
   try {
-    await prisma.ingestRun.create({
+    await withDbRetry('record run', () => prisma.ingestRun.create({
       data: {
         chain,
         source: sourceLabel,
@@ -61,7 +61,7 @@ async function recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabe
         healthOk: out.healthOk,
         warnings: out.warnings,
       },
-    });
+    }));
   } catch (e) {
     console.log(`   ⚠️ could not record catalog IngestRun: ${e.message}`);
   }

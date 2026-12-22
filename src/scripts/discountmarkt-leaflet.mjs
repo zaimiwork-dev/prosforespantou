@@ -40,13 +40,13 @@ const STATE_KEY = 'discountmarkt.leaflet';
 async function fetchStep() {
   const out = process.env.OUT;
   if (!out) throw new Error('OUT is required');
-  const { leafletPdfUrl, fetchPdf, pageJpegs } = await import('./lib/discountmarkt-leaflet.mjs');
+  const { leafletPdfUrl, fetchPdf, renderPages } = await import('./lib/discountmarkt-leaflet.mjs');
   const crypto = await import('node:crypto');
   fs.mkdirSync(out, { recursive: true });
   const url = await leafletPdfUrl();
   const pdf = await fetchPdf(url);
   const sha1 = crypto.createHash('sha1').update(pdf).digest('hex');
-  const pages = pageJpegs(pdf);
+  const pages = await renderPages(pdf);
   pages.forEach((jpg, i) => fs.writeFileSync(path.join(out, `p${String(i + 1).padStart(2, '0')}.jpg`), jpg));
   fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify({ pdfUrl: url, sha1, pages: pages.length, fetchedAt: new Date().toISOString() }, null, 1));
   let isNew = true;

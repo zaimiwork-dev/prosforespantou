@@ -498,11 +498,11 @@ async function run() {
         // Claim at ANY source. PendingMatch is keyed (rawName, chain) with no
         // source, so the masoutis web and leaflet steps read the same queue;
         // a product identity is the same fact for both rows.
-        const claimed = await prisma.discount.updateMany({
-          where: { supermarket: CHAIN, productName: pm.rawName, productId: null },
-          data: { productId: chosenProductId },
-        });
-        if (claimed.count === 0) {
+        // Raw SQL so updated_at («ελέγχθηκε») stays the importer's.
+        const claimed = await prisma.$executeRaw`
+          UPDATE discounts SET product_id = ${chosenProductId}::uuid
+          WHERE supermarket = ${CHAIN} AND product_name = ${pm.rawName} AND product_id IS NULL`;
+        if (claimed === 0) {
           // No live productless row for this name at any source: the offer
           // expired since the row was queued, or the chain dropped it. Until
           // 2026-09-15 this fell into a legacy path that CREATED a fresh
@@ -529,7 +529,7 @@ async function run() {
 
         // PriceSnapshot — only when the offer is live (a queued price from an
         // expired offer is not today's price) and only when it actually moved.
-        if (claimed.count > 0) {
+        if (claimed > 0) {
           const last = await prisma.priceSnapshot.findFirst({
             where: { productId: chosenProductId, supermarket: CHAIN },
             orderBy: { recordedAt: 'desc' },

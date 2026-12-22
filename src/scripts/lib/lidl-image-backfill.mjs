@@ -20,6 +20,7 @@
 // Idempotent: only fills Discounts whose imageUrl is still null. Safe to re-run.
 // Called at the end of runLidlAdapter (auto-applies each weekly scrape) and
 // runnable standalone via scripts/backfill-lidl-images.mjs.
+import { updateOffers } from './update-offers.mjs';
 
 function normalize(s) {
   return String(s || '')
@@ -109,10 +110,7 @@ export async function backfillLidlImages({ dryRun = false, prisma } = {}) {
     return out;
   }
 
-  for (const u of updates) {
-    await prisma.discount.update({ where: { id: u.id }, data: { imageUrl: u.imageUrl } });
-    out.updated++;
-  }
+  out.updated = await updateOffers(prisma, updates.map((u) => ({ id: u.id, imageUrl: u.imageUrl })));
   console.log(`   🖼️ Lidl image backfill: ${out.updated} offers imaged (${out.fromLinkedProduct} linked, ${out.fromFuzzy} fuzzy; ${out.unmatched} left null)`);
   return out;
 }

@@ -1,5 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { parseHeaderDates, unitPriceCheck, multiBuy, displayName, itemCode, prepareOffers, validBox } from './discountmarkt-leaflet.mjs';
+import sharp from 'sharp';
+import { parseHeaderDates, unitPriceCheck, multiBuy, displayName, itemCode, prepareOffers, validBox, checkPageCount, renderPages } from './discountmarkt-leaflet.mjs';
+
+// A PDF with `n` pages, each drawing a red square in its lower half: vector
+// content, no JPEG inside (like the print version uploaded on 12-22).
+function pdfWithPages(n: number): Buffer {
+  const draw = '1 0 0 rg 50 50 100 100 re f';
+  const kids = Array.from({ length: n }, (_, i) => `${4 + i} 0 R`).join(' ');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${n} >>`,
+    `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`,
+    ...Array.from({ length: n }, () => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents 3 0 R >>'),
+  ];
+  let out = '%PDF-1.4\n';
+  const at = objects.map((o, i) => { const offset = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return offset; });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, 'latin1');
+}
+
+describe('renderPages', () => {
+  it('draws whole pages, also when the PDF holds no page image', async () => {
+    const pages = await renderPages(pdfWithPages(5));
+    expect(pages).toHaveLength(5);
+    const meta = await sharp(pages[0]).metadata();
+    expect(meta.format).toBe('jpeg');
+    expect(Math.abs((meta.width ?? 0) - 1090)).toBeLessThanOrEqual(1);
+    const pixel = async (x: number, y: number) =>
+      [...(await sharp(pages[0]).extract({ left: x, top: y, width: 1, height: 1 }).raw().toBuffer())];
+    const [r, g, b] = await pixel(545, 1090); // inside the square: red, not blue
+    expect(r).toBeGreaterThan(220);
+    expect(Math.max(g, b)).toBeLessThan(40);
+    expect(Math.min(...(await pixel(545, 200)))).toBeGreaterThan(240); // the page is white
+  });
+
+  it('refuses a page count no weekly leaflet has (561 on 12-22)', async () => {
+    expect(checkPageCount(24)).toBe(24);
+    expect(() => checkPageCount(561)).toThrow(/561 pages/);
+    await expect(renderPages(pdfWithPages(1))).rejects.toThrow(/1 pages/);
+  });
+});
 
 describe('validBox — a reader\'s photo box', () => {
   it('keeps a sane box and rejects slivers, out-of-page and malformed ones', () => {

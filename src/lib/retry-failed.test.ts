@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickRetries, scheduledJobs } from './retry-failed';
+import { jobConclusion, jobTimeouts, pickRetries, scheduledJobs } from './retry-failed';
 
 const job = (name: string, conclusion: string | null, startedAt: string) => ({ name, conclusion, startedAt });
 
@@ -73,5 +73,40 @@ describe('scheduledJobs', () => {
       '',
     ].join('\n');
     expect([...scheduledJobs(yml)].sort()).toEqual(['barcode-lookups', 'resolvers']);
+  });
+});
+
+describe('a job cut off by its time limit', () => {
+  const yml = [
+    'jobs:',
+    '  mymarket-offers:',
+    "    if: github.event.inputs.cron == '0 0 * * *'",
+    '    # comment',
+    '    timeout-minutes: 60',
+    '    steps:',
+    '      - run: x',
+    '  no-limit:',
+    '    runs-on: ubuntu-latest',
+    '  barcode-lookups:',
+    '    timeout-minutes: 350',
+    '',
+  ].join('\n');
+  const timeouts = jobTimeouts(yml);
+
+  it('reads each job\'s own limit', () => {
+    expect([...timeouts]).toEqual([['mymarket-offers', 60], ['barcode-lookups', 350]]);
+  });
+
+  it('counts as failed, although GitHub calls it cancelled (My Market, 12-22)', () => {
+    const cut = { name: 'mymarket-offers', conclusion: 'cancelled', startedAt: '2026-12-22T00:28:03Z', completedAt: '2026-12-22T01:28:19Z' };
+    expect(jobConclusion(cut, timeouts)).toBe('timed_out');
+    expect(pickRetries([{ ...cut, conclusion: jobConclusion(cut, timeouts) }])).toEqual(['mymarket-offers']);
+  });
+
+  it('a run someone stopped earlier stays cancelled; other results are untouched', () => {
+    const at = { startedAt: '2026-12-22T00:28:00Z', completedAt: '2026-12-22T00:40:00Z' };
+    expect(jobConclusion({ name: 'barcode-lookups (ab)', conclusion: 'cancelled', ...at }, timeouts)).toBe('cancelled');
+    expect(jobConclusion({ name: 'no-limit', conclusion: 'cancelled', ...at }, timeouts)).toBe('cancelled');
+    expect(jobConclusion({ name: 'mymarket-offers', conclusion: 'success', ...at }, timeouts)).toBe('success');
   });
 });
