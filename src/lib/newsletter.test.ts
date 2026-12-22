@@ -52,7 +52,7 @@ describe('pickNewsletter', () => {
 describe('text', () => {
   it('says what the card says about the saving', () => {
     expect(savingLine(card({ price: 1, originalPrice: 2, percent: 50 }))).toBe(`αντί ${formatPrice(2)} (−50%)`);
-    expect(savingLine(card({ baseline: { price: 2.5, percent: 20, checkedAt: null } }))).toBe(`κανονικά ~${formatPrice(2.5)} (−20%)`);
+    expect(savingLine(card({ baseline: { price: 2.5, percent: 20, checkedAt: null } }))).toBe(`συνήθως ${formatPrice(2.5)} (−20%)`);
     expect(savingLine(card({ isCheapest: true, compareChains: 4 }))).toBe('φθηνότερο από άλλα 3 καταστήματα');
     expect(savingLine(card({ sticker: '1+1' }))).toBe('1+1');
     expect(savingLine(card({ unit: { value: 0.83, per: 'λίτρο' } }))).toBe(`${formatPrice(0.83)}/λίτρο`);

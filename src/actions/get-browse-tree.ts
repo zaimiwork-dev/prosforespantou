@@ -8,13 +8,13 @@
 // rows»): of the products with a photo that the most stores sell (shortest
 // name first: «Lacta 85g», not a gift box), the first whose own name alone
 // puts it on this shelf — a strudel a store filed under shaving must never be
-// the face of «Ξύρισμα».
+// the face of «Ξύρισμα». A group's own tile takes its set kind (BrowseGroup.face).
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import { unstable_cache } from 'next/cache';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
-import { BROWSE_TREE, browsePlace } from '@/lib/browse-tree';
+import { BROWSE_TREE, browsePlace, isFace } from '@/lib/browse-tree';
 import { resolveImage } from '@/lib/api/deal-card';
 import { sharedList } from '@/lib/shared-list';
 
@@ -63,19 +63,27 @@ const imagesCached = unstable_cache(
     // Per branch: the first candidate its own name places here, else the first.
     const chosen = new Map<string, Candidate>();
     const fits = new Set<string>();
+    const faces = new Map<string, Candidate>();
     for (const r of rows) {
+      if (isFace(r.cat, r.sub, r.name)) {
+        const f = faces.get(r.cat);
+        if (!f || r.stores > f.stores || (r.stores === f.stores && r.name.length < f.name.length)) faces.set(r.cat, r);
+      }
       const key = `${r.cat}/${r.sub}/${r.leaf ?? ''}`;
       if (fits.has(key)) continue;
       const at = browsePlace(r.name, null);
       const ok = !!at && at.cat === r.cat && at.sub === r.sub && (at.leaf ?? null) === (r.leaf ?? null);
       if (ok) { chosen.set(key, r); fits.add(key); } else if (!chosen.has(key)) chosen.set(key, r);
     }
-    return [...chosen.values()].map((r) => ({ cat: r.cat, sub: r.sub, leaf: r.leaf, image: r.image, stores: r.stores, len: r.name.length, fit: fits.has(`${r.cat}/${r.sub}/${r.leaf ?? ''}`) }));
+    return {
+      branches: [...chosen.values()].map((r) => ({ cat: r.cat, sub: r.sub, leaf: r.leaf, image: r.image, stores: r.stores, len: r.name.length, fit: fits.has(`${r.cat}/${r.sub}/${r.leaf ?? ''}`) })),
+      faces: [...faces].map(([cat, r]) => ({ cat, image: r.image })),
+    };
   },
   // Not tied to price updates (deals:default is hard-expired by every ingest
   // run, and this query takes ~7 s): the photos refresh in the background
   // every 6 hours, so no shopper ever waits for them.
-  ['browse:images:v2'],
+  ['browse:images:v3'],
   { revalidate: 6 * 3600 },
 );
 
@@ -91,12 +99,13 @@ export async function getBrowseTree(raw: unknown = {}): Promise<BrowseNode[]> {
       // One whose name fits its shelf beats one that does not, then the most stores.
       if (!b || (x.fit && !b.fit) || (x.fit === b.fit && (x.stores > b.stores || (x.stores === b.stores && x.len < b.len)))) photo.set(key, x);
     };
-    for (const r of images) {
+    for (const r of images.branches) {
       const x = { image: r.image, stores: r.stores, len: r.len, fit: r.fit };
       offer(r.cat, x);
       offer(`${r.cat}/${r.sub}`, x);
       if (r.leaf) offer(`${r.cat}/${r.sub}/${r.leaf}`, x);
     }
+    for (const f of images.faces) photo.set(f.cat, { image: f.image, stores: 0, len: 0, fit: true });
     const at = new Map<string, BrowseCount>();
     const add = (key: string, r: BrowseCount) => {
       const c = at.get(key) ?? { products: 0, offers: 0 };

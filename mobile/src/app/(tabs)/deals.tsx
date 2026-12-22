@@ -383,7 +383,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
           {/* The whole catalogue by category, on offer or not (owner 2026-12-11);
               from a store's offers, that store's catalogue (owner 2026-12-16). */}
           {place ? null : (
-            <View style={{ marginBottom: Space[3] }}>
+            <View style={{ marginBottom: Space[3], paddingHorizontal: Space[4] }}>
               <BrowseEntry stores={stores} />
             </View>
           )}

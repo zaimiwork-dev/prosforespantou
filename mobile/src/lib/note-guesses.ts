@@ -4,9 +4,9 @@
 // only when that search found full matches (`exact`); otherwise the line stays
 // unpriced. Never blocks the list: it fills in as the searches come back.
 import { useEffect, useMemo, useState } from 'react';
-import { api } from './api';
+import { api, type DealCard } from './api';
 import { getSettings, useSettings } from './settings';
-import { noteQuery, pickChoices } from '@/components/list/pick-choices';
+import { noteQuery, pickChoices, quantityFor } from '@/components/list/pick-choices';
 import type { ListItem } from './shopping-list';
 
 export type Guess = {
@@ -18,7 +18,8 @@ export type Guess = {
   quantity: number;
 };
 
-type Hit = Omit<Guess, 'quantity'> | null;
+// The unit price tells how many packs «2 λίτρα» is (quantityFor).
+type Hit = (Omit<Guess, 'quantity'> & Pick<DealCard, 'unit'>) | null;
 
 // By query + store scope, for the session: reopening the tab does not search again.
 const cache = new Map<string, Hit>();
@@ -34,8 +35,8 @@ export function useNoteGuesses(notes: ListItem[]): Record<string, Guess | null> 
 
   const wanted = useMemo(
     () => notes.map((n) => {
-      const { query, quantity } = noteQuery(n.name);
-      return { id: n.id, query, key: `${scope}|${normalize(query)}`, quantity: n.quantity > 1 ? n.quantity : (quantity ?? 1) };
+      const { query } = noteQuery(n.name);
+      return { id: n.id, query, key: `${scope}|${normalize(query)}`, text: n.name, quantity: n.quantity };
     }),
     [notes, scope],
   );
@@ -55,7 +56,7 @@ export function useNoteGuesses(notes: ListItem[]): Record<string, Guess | null> 
           const res = await api.search(query, scoped ? st.myChains.join(',') : undefined, ctrl.signal, scoped ? undefined : st.myChains);
           const { deals, exact } = pickChoices(res.deals, res.strong);
           const first = exact ? deals[0] : undefined;
-          cache.set(key, first ? { id: first.id, chain: first.chain, price: first.price, name: first.title || first.name } : null);
+          cache.set(key, first ? { id: first.id, chain: first.chain, price: first.price, name: first.title || first.name, unit: first.unit } : null);
         } catch {
           // Offline, or left the screen: not cached, tried again next time.
           if (ctrl.signal.aborted) return;
@@ -73,7 +74,9 @@ export function useNoteGuesses(notes: ListItem[]): Record<string, Guess | null> 
     const out: Record<string, Guess | null> = {};
     for (const w of wanted) {
       const hit = cache.get(w.key);
-      if (hit !== undefined) out[w.id] = hit && Number.isFinite(hit.price) && hit.price > 0 ? { ...hit, quantity: w.quantity } : null;
+      if (hit !== undefined) out[w.id] = hit && Number.isFinite(hit.price) && hit.price > 0
+        ? { id: hit.id, chain: hit.chain, price: hit.price, name: hit.name, quantity: w.quantity > 1 ? w.quantity : (quantityFor(w.text, hit) ?? 1) }
+        : null;
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps

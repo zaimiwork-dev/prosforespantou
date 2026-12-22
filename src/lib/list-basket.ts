@@ -49,6 +49,9 @@ export type ChainBasket = {
   listCost: number;
   // How many of them sit on the list at ANOTHER chain now.
   moved: number;
+  // Which items those are, with one unit's price there (added 2026-12-22: «4
+  // από τα 11» did not say which four, and a tester could not check the sums).
+  lines: { id: string; price: number }[];
 };
 
 export type BasketComparison = {
@@ -110,13 +113,14 @@ export function compareBasket(items: BasketItem[], prices: Record<string, ItemPr
     for (const [chain, price] of at) {
       let b = byChain.get(chain);
       if (!b) {
-        b = { chain, found: 0, cost: 0, listCost: 0, moved: 0 };
+        b = { chain, found: 0, cost: 0, listCost: 0, moved: 0, lines: [] };
         byChain.set(chain, b);
       }
       b.found++;
       b.cost += price * qty;
       b.listCost += listCost;
       if (chain !== item.chain) b.moved++;
+      b.lines.push({ id: item.id, price });
     }
   }
 

@@ -75,14 +75,20 @@ function barcodeFromImage(url) {
   return m ? normalizeBarcode(m[1]) : null;
 }
 
-function extractItems(html) {
+// cards: every product on the page, priced or not. The page is full or short by
+// that number: food sold by weight stands there without a price (6 of 254 on
+// 2026-12-22), and one such card on page 1 must not read as «last page» — the
+// offers of the pages after it would be ended.
+export function extractItems(html) {
   const $ = loadHtml(html);
   const items = [];
+  const cards = new Set();
 
   $('.product-thumb[data-product-id]').each((_, el) => {
     const $card = $(el);
     const sku = $card.attr('data-product-id');
     if (!sku) return;
+    cards.add(sku);
 
     const $a = $card.find('h4 a').first();
     const name = $a.text().replace(/\s+/g, ' ').trim();
@@ -116,7 +122,7 @@ function extractItems(html) {
 
   const byCode = new Map();
   for (const it of items) if (!byCode.has(it.chainItemcode)) byCode.set(it.chainItemcode, it);
-  return [...byCode.values()];
+  return { items: [...byCode.values()], cards: [...cards] };
 }
 
 async function fetchPage(page) {
@@ -132,6 +138,7 @@ export async function runBazaarAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {})
   installProxyFromEnv();
 
   const byCode = new Map();
+  const seen = new Set();
   let totalCount = null;
   let drained = false;
 
@@ -141,9 +148,11 @@ export async function runBazaarAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {})
       totalCount = readTotalCount(html);
       console.log(`   total reported: ${totalCount ?? '?'} offers`);
     }
-    const items = extractItems(html);
-    if (items.length === 0) {
-      drained = true;
+    const { items, cards } = extractItems(html);
+    for (const c of cards) seen.add(c);
+    if (cards.length === 0) {
+      // Nothing on page 1 is a broken page, not an empty shop.
+      drained = page > 1 && (totalCount == null || seen.size >= totalCount * 0.95);
       process.stdout.write(`\r   page ${page} — empty, stopping       \n`);
       break;
     }
@@ -151,11 +160,16 @@ export async function runBazaarAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {})
     process.stdout.write(`\r   page ${page} — unique so far: ${byCode.size}${totalCount ? '/' + totalCount : ''}   `);
 
     if (byCode.size >= limit) { drained = true; break; }                 // LIMIT smoke mode
-    if (totalCount != null && byCode.size >= totalCount) { drained = true; break; }
-    if (items.length < PAGE_SIZE) { drained = true; break; }             // short page = end
+    if (totalCount != null && seen.size >= totalCount) { drained = true; break; }
+    if (cards.length < PAGE_SIZE) {                                      // short page = end
+      drained = totalCount == null || seen.size >= totalCount * 0.95;
+      break;
+    }
     await pace(PACE_MS, JITTER_MS);
   }
   console.log('');
+  if (seen.size > byCode.size) console.log(`   ${seen.size - byCode.size} without a price on the list (sold by weight), left out`);
+  if (!drained) console.log(`   ⚠️ saw ${seen.size} of ${totalCount} products: partial, no offer is ended`);
 
   let offers = [...byCode.values()];
   if (offers.length > limit) offers = offers.slice(0, limit);

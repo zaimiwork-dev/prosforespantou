@@ -70,7 +70,11 @@ describe('compareBasket', () => {
       c: at('masoutis', 10),
     });
     expect(c.whole).toBeNull();
-    expect(c.chains).toEqual([{ chain: 'sklavenitis', found: 2, cost: 4.5, listCost: 5, moved: 2 }]);
+    expect(c.chains).toMatchObject([{ chain: 'sklavenitis', found: 2, cost: 4.5, listCost: 5, moved: 2 }]);
+    // Which two, so the shopper can check: their prices add up to the row's cost.
+    expect(c.chains[0].lines).toHaveLength(2);
+    const qty = 1;
+    expect(c.chains[0].lines.reduce((s, l) => s + l.price * qty, 0)).toBeCloseTo(4.5);
     const t = basketText(c, fmt, nameOf);
     expect(t.lead).toBe('Βρήκαμε 2 από τα 3 προϊόντα σου και σε άλλα καταστήματα.');
     expect(t.rows[0].label).toBe('Έχει τα 2 από τα 3 προϊόντα σου');
@@ -124,7 +128,7 @@ describe('compareBasket', () => {
     const c = compareBasket([{ id: 'a', chain: 'ab', price: 2, quantity: 3 }], {
       a: at('ab', 2, [['ab', 1], ['lidl', 1.8], ['lidl', 1.5]]),
     });
-    expect(c.chains).toEqual([{ chain: 'lidl', found: 1, cost: 4.5, listCost: 6, moved: 1 }]);
+    expect(c.chains).toMatchObject([{ chain: 'lidl', found: 1, cost: 4.5, listCost: 6, moved: 1 }]);
     const t = basketText(c, fmt, nameOf);
     expect(t.lead).toBe('Όλη η λίστα κοστίζει λιγότερο στα Lidl: 4,50 € αντί 6,00 €.');
     expect(t.rows[0].label).toBe('Έχει το προϊόν σου');

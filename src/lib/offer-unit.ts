@@ -48,6 +48,14 @@ const KILO_IN_NAME = /\s*[(,\-–]?\s*(?:τιμ[ήη]\s+κιλο[ύυ]|(?<!με\
 /** «Τομάτες Τιμή Κιλού» → «Τομάτες»; null when the name does not say «by the kilo». */
 export const nameByKilo = (name: string): string | null => (KILO_IN_NAME.test(name) ? name.replace(KILO_IN_NAME, '') || name : null);
 
+// «ΠΙΝΔΟΣ Φτερούγες … Έκπτωση 20%» beside a «−10%» badge (7 chickens at ΑΒ,
+// tester 2026-12-22): the first is printed on the pack by the producer, the
+// second is what the store takes off. With a badge of its own the card leaves
+// the pack's words out; without one they stay, they are the store's only claim.
+const PACK_DISCOUNT = /\s*\(?\s*[-–]?\s*(?:[έε]κπτωση\s+\d{1,2}\s?%|\d{1,2}\s?%\s*(?:[έε]κπτωση|φθην[όο]τερ[αηο]))\s*\)?/giu;
+export const withoutPackDiscount = (title: string, percent: number | null | undefined): string =>
+  percent && percent > 0 ? title.replace(PACK_DISCOUNT, '').trim() || title : title;
+
 /**
  * The two lines of a card: the name, and the size or unit under it. By the kilo
  * a size stays in the name («Πατάτες 3kg») and a closing «Τιμή Κιλού» or «(το

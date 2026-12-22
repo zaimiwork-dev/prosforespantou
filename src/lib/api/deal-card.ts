@@ -17,7 +17,7 @@
 import { baselineForCard } from '../baseline-price.ts';
 import { isPositiveVerdict } from '../price-verdict.ts';
 import type { PiecePrice, UnitPrice } from '../pack-info.ts';
-import { cardLines, offerPiecePrice, offerUnitPrice } from '../offer-unit.ts';
+import { cardLines, offerPiecePrice, offerUnitPrice, withoutPackDiscount } from '../offer-unit.ts';
 import { displayCategoryForProduct } from '../display-category.js';
 import { stickerText } from '../sticker.ts';
 
@@ -144,7 +144,7 @@ export function toDealCard(row: Row): DealCard {
     productId: row.productId ?? null,
     chain: row.supermarket ?? null,
     name,
-    title: lines.title,
+    title: withoutPackDiscount(lines.title, percent),
     size: lines.size,
     category: displayCategoryForProduct(name, row.category ?? '') ?? row.category ?? '',
     price,

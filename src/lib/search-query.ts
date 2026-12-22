@@ -10,6 +10,7 @@
 //     offers (correctQuery).
 // Pure and strip-safe: the scripts and the app may import it.
 import { expandSearch, normalizeSearchText } from './search-rank.ts';
+import { amountsAsNumbers } from './written-amount.ts';
 
 export type QueryWord = { text: string; variants: string[] };
 // size: written as a size number («νούμερο 5», «Νο5», «μέγεθος 5»).
@@ -94,8 +95,9 @@ export function apostropheForms(word: string): string[] {
 export function parseQuery(query: string): ParsedQuery {
   const raw = normalizeSearchText(query.trim()).replace(/\s+/g, ' ');
   const foreign = /[äöüßéèàçñ]/i.test(query);
-  // A comma between digits is a decimal («1,5 lt»), anywhere else a separator.
-  const tokens = raw.replace(/(?<!\d),|,(?!\d)/g, ' ').split(/[\s;:/()+]+/).filter(Boolean);
+  // A comma between digits is a decimal («1,5 lt»), anywhere else a separator;
+  // «μισό κιλό» is a size, not words (lib/written-amount).
+  const tokens = amountsAsNumbers(raw).replace(/(?<!\d),|,(?!\d)/g, ' ').split(/[\s;:/()+]+/).filter(Boolean);
   const words: QueryWord[] = [];
   const numbers: QueryNumber[] = [];
   const trimmed = tokens.map((tok) => tok.replace(/^[.\-'"«»#]+|[.\-'"«»]+$/g, ''));
@@ -310,6 +312,8 @@ export function latinFromGreek(word: string, vocab: Map<string, number>): string
 // is corrected too when a near word is far more common («απορρυπαντικο», 900).
 const RARE = 5;
 export function correctWord(word: string, vocab: Map<string, number>): string | null {
+  // A key held down («ααααααα») is no word: it sounded like «AAA» batteries.
+  if (/^(.)\1{3,}$/.test(word)) return null;
   const own = vocab.get(word) ?? 0;
   if (own >= RARE) return null;
   // Greeklish first: a Latin word no offer uses is most likely Greek in Latin letters.

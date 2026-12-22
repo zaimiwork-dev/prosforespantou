@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { basketText, type BasketComparison } from '@shared/list-basket';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
+import type { ListItem } from '@/lib/shopping-list';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 // The card says the one thing (the lead) and the per-store rows wait behind a
@@ -17,12 +18,15 @@ import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/c
 // `comparison`: the list's offers only (compared in the list screen). Typed
 // lines stay out of it, as in the total under it («Χωρίς …»); only the line at
 // the top of the list prices them by their closest offer (owner 12-13).
-export function ListBasketCard({ comparison, unpriced = 0 }: { comparison: BasketComparison; unpriced?: number }) {
+// `items`: the lines compared, so a store's row can name its products («Έχει τα
+// 4 από τα 11» did not say which, tester 2026-12-22).
+export function ListBasketCard({ comparison, items, unpriced = 0 }: { comparison: BasketComparison; items: ListItem[]; unpriced?: number }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
 
   const nameOf = (id: string) => chains.find((c) => c.id === id)?.name ?? id;
   const text = basketText(comparison, formatPrice, nameOf, unpriced);
@@ -39,6 +43,15 @@ export function ListBasketCard({ comparison, unpriced = 0 }: { comparison: Baske
             <Text style={styles.chain}>{nameOf(r.chain)}</Text>
             <Text style={styles.label}>{r.label}</Text>
             <Text style={r.tone === 'cheaper' ? styles.cheaper : styles.other}>{r.detail}</Text>
+            <Pressable
+              onPress={() => setOpen((o) => (o === r.chain ? null : r.chain))}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open === r.chain }}
+              accessibilityLabel={`${open === r.chain ? 'Κλείσε τα προϊόντα' : 'Δες ποια προϊόντα'}: ${nameOf(r.chain)}`}
+              style={styles.which}>
+              <Text style={styles.moreText}>{open === r.chain ? 'Κλείσιμο' : 'Δες ποια'}</Text>
+            </Pressable>
+            {open === r.chain ? <StoreLines lines={comparison.chains.find((c) => c.chain === r.chain)?.lines ?? []} items={items} /> : null}
           </View>
         </View>
       ))}
@@ -48,6 +61,32 @@ export function ListBasketCard({ comparison, unpriced = 0 }: { comparison: Baske
         </Pressable>
       ) : null}
       <Text style={styles.note}>{text.note}</Text>
+    </View>
+  );
+}
+
+// The products behind one row: what each costs there (all its pieces), and what
+// it costs on the list now when that is another price.
+function StoreLines({ lines, items }: { lines: { id: string; price: number }[]; items: ListItem[] }) {
+  const T = useType();
+  const styles = useMemo(() => makeStyles(T), [T]);
+  return (
+    <View>
+      {lines.map((l) => {
+        const item = items.find((i) => i.id === l.id);
+        if (!item) return null;
+        const there = l.price * item.quantity;
+        const now = item.price * item.quantity;
+        return (
+          <View key={l.id} style={styles.line}>
+            <Text style={styles.lineName}>{item.quantity > 1 ? `${item.quantity} × ` : ''}{item.name}</Text>
+            <View style={styles.linePrices}>
+              <Text style={styles.linePrice}>{formatPrice(there)}</Text>
+              {Math.abs(there - now) > 0.004 ? <Text style={styles.lineNow}>τώρα {formatPrice(now)}</Text> : null}
+            </View>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -66,5 +105,11 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     other: { ...T.text.body, color: C.ink2, fontVariant: ['tabular-nums'] },
     more: { minHeight: 48, justifyContent: 'center', borderTopWidth: 1, borderTopColor: C.line },
     moreText: { ...T.text.bodyStrong, fontFamily: Fonts.sans700, color: C.brandText },
+    which: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center', paddingRight: Space[4] },
+    line: { flexDirection: 'row', alignItems: 'flex-start', gap: Space[3], paddingVertical: Space[2], borderTopWidth: 1, borderTopColor: C.line },
+    lineName: { ...T.text.secondary, color: C.ink, flex: 1, minWidth: 0 },
+    linePrices: { alignItems: 'flex-end' },
+    linePrice: { ...T.text.bodyStrong, color: C.ink, fontVariant: ['tabular-nums'] },
+    lineNow: { ...T.text.secondary, color: C.ink2, fontVariant: ['tabular-nums'] },
     note: { ...T.text.caption, color: C.ink3Text, marginTop: Space[2] },
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BROWSE_TREE, browsePlace, browseType, isBrowsePath, browseLabels } from './browse-tree';
+import { BROWSE_TREE, browsePlace, browseType, isBrowsePath, browseLabels, isFace } from './browse-tree';
 
 const at = (name: string, dept: string | null) => {
   const p = browsePlace(name, dept);
@@ -320,6 +320,30 @@ describe('milk and cheese kinds', () => {
     expect(at('Μπάρμπα Στάθης Σαλάτα Δροσερή Οικογενειακή 400γρ.', 'Φρούτα & Λαχανικά')).toBe('fresh/salads');
     expect(at('ΑΓΡΟΚΗΠΟΣ ΧΑΛΒΑΤΖΗ Παντζάρια Μπουκιές στον Ατμό 250g', 'Φρούτα & Λαχανικά')).toBe('canned/veg');
     expect(at('Χαλβάς Μακεδονικός Βανίλια 400g', 'Σνακ & Γλυκά')).toBe('snacks/candy');
+  });
+
+  it('goes by what the product is before its flavour and its aisle (12-22)', () => {
+    expect(at('Maggi Noodles Κοτόπουλο 59,2γρ.', 'Κρέας & Ψάρι')).toBe('pasta/pasta');
+    expect(at('MAGGI Κύβοι Ζωμού Λαχανικών 18 Τεμάχια 180g', 'Φρούτα & Λαχανικά')).toBe('cooking/stock');
+    expect(at('KNORR Ζωμός Οσπρίων 12 Κύβοι 120g', 'Είδη Παντοπωλείου')).toBe('cooking/stock');
+    expect(at('MAGGI Air Fryer Mix Cheesy Crispy Chicken 70g', 'Είδη Παντοπωλείου')).toBe('cooking/spices');
+    expect(at('Αλλατίνη Goody Κανέλα 185gr', 'Σνακ & Γλυκά')).toBe('snacks/biscuits');
+    expect(at('TABBY Μπούτι Κοτόπουλο με Γέμιση Κρέμας Πραλίνας Φουντουκιού 50γρ', 'Κρέας & Ψάρι')).toBe('snacks/chocolate');
+    expect(at('ΟΛΥΜΠΟΣ Γάλα Κατσικίσιο Freelact Ελαφρύ 1lt', 'Κρέας & Ψάρι')).toBe('dairy/milk/goat');
+    expect(at('Δωδώνη Παραδοσιακό Γιαούρτι Κατσικίσιο 200γρ', 'Κρέας & Ψάρι')).toBe('dairy/yogurt');
+    expect(at('Γιαούρτι Απλά Στραγγάτο 2% 1kg', 'Άλλο')).toBe('dairy/yogurt');
+    // The same words where they are not the product.
+    expect(at('Κατσίκι Μπούτι Ελληνικό Νωπό', 'Κρέας & Ψάρι')).toBe('meat/meat');
+    expect(at('Κύβοι Νεαρού Μοσχαριού Ολλανδίας 700g', 'Κρέας & Ψάρι')).toBe('meat/meat');
+    expect(at('Noodles Κοτόπουλο High Protein Meals 350g', 'Κατεψυγμένα')).toBe('frozen/meat');
+  });
+
+  it('knows whose photo may stand for a whole group', () => {
+    expect(isFace('meat', 'poultry', 'Mimikos Κοπανάκια Κοτόπουλο Ελληνικό Νωπό 590gr')).toBe(true);
+    expect(isFace('meat', 'poultry', 'MAGGI Air Fryer Mix Cheesy Crispy Chicken 70g')).toBe(false);
+    expect(isFace('dairy', 'cream', 'ΦΑΓΕ Κρέμα Γάλακτος Πλήρες')).toBe(false);
+    // Every set kind names a real subgroup.
+    for (const g of BROWSE_TREE) if (g.face) expect(g.subs.map((s) => s.id)).toContain(g.face.sub);
   });
 
   it('leaves out what has no shelf instead of filing protein powder under make-up', () => {

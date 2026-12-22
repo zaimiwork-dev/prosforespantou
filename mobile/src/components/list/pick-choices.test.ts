@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DealCard } from '@/lib/api';
-import { MAX_CHOICES, noteQuery, pickChoices } from './pick-choices';
+import { MAX_CHOICES, noteQuery, pickChoices, quantityFor } from './pick-choices';
 
 const deal = (id: string, over: Partial<DealCard> = {}): DealCard =>
   ({ id, productId: id, name: id, title: id, chain: 'ab', category: 'Γαλακτοκομικά & Είδη Ψυγείου', price: 1, unit: null, ...over }) as DealCard;
@@ -56,5 +56,16 @@ describe('noteQuery («γάλα x3», Γιώργος round 7)', () => {
     expect(noteQuery('γάλα 1,5lt')).toEqual({ query: 'γάλα 1,5lt', quantity: null });
     expect(noteQuery('ψωμί')).toEqual({ query: 'ψωμί', quantity: null });
     expect(noteQuery('pampers 5')).toEqual({ query: 'pampers 5', quantity: null });
+  });
+});
+
+describe('quantityFor («2 λίτρα γάλα», Μαρία 2026-12-22)', () => {
+  const carton = { price: 1.54, unit: { per: 'λίτρο' as const, value: 1.54 } };
+  it('a count wins, else the amount in packs, else nothing', () => {
+    expect(quantityFor('γάλα x3', carton)).toBe(3);
+    expect(quantityFor('δύο γάλατα', carton)).toBe(2);
+    expect(quantityFor('γάλα φρέσκο 2 λίτρα', carton)).toBe(2);
+    expect(quantityFor('γάλα', carton)).toBeNull();
+    expect(noteQuery('δύο λίτρα γάλα')).toEqual({ query: 'δύο λίτρα γάλα', quantity: null });
   });
 });

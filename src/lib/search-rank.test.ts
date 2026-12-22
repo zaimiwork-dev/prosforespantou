@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { expandSearch, isStrongMatch, rankSearchResults, rankSearchScored } from './search-rank';
+import { departmentsNamed, expandSearch, isStrongMatch, rankSearchResults, rankSearchScored, thingWords } from './search-rank';
+import { parseQuery } from './search-query';
 
 // Real rows from the live DB — searching "γάλα" used to return the lotion and
 // the soaps before any milk (substring match + expiry ordering).
@@ -329,5 +330,47 @@ describe('a meat search means the meat; «κρασί» = «οίνος» (persona
   it('«μακαρόνια χωρίς γλουτένη» finds the spaghetti; «μερέντα» finds Merenda', () => {
     expect(strong('μακαρόνια χωρίς γλουτένη', [deal('ΜΕΛΙΣΣΑ Σπαγγέτι Χωρίς Γλουτένη 400g', 'Είδη Παντοπωλείου')])).toHaveLength(1);
     expect(expandSearch('μερέντα')).toContain('merenda');
+  });
+});
+
+describe('everyday list words (testers 2026-12-22)', () => {
+  const DAIRY = 'Γαλακτοκομικά & Είδη Ψυγείου';
+  const names = (q: string, rows: { productName: string; category: string }[]) => rankSearchResults(q, rows).map((r) => r.productName);
+  const strong = (q: string, rows: { productName: string; category: string }[]) => {
+    const s = rankSearchScored(q, rows);
+    return s.filter((r) => isStrongMatch(r.score, s[0].score, r.plain)).map((r) => r.deal.productName);
+  };
+
+  it('«γάλα» is not the start of «Γαλακτοκομικά»: pastry sheets are not milk', () => {
+    const rows = [
+      { productName: 'ΖΥΜΗ ΨΑΧΝΩΝ Φρέσκο Φύλλο Κρούστας 500g', category: DAIRY },
+      { productName: 'Τρίκκη Φρέσκο Γάλα Πλήρες 1lt', category: DAIRY },
+      { productName: 'ΝΟΥΝΟΥ Family Γάλα 1,5lt', category: DAIRY },
+    ];
+    expect(names('γάλα φρέσκο', rows)[0]).toBe('Τρίκκη Φρέσκο Γάλα Πλήρες 1lt');
+    expect(strong('γάλα φρέσκο', rows)).toEqual(['Τρίκκη Φρέσκο Γάλα Πλήρες 1lt']);
+    expect(names('γάλα', rows)).not.toContain('ΖΥΜΗ ΨΑΧΝΩΝ Φρέσκο Φύλλο Κρούστας 500g');
+    expect(departmentsNamed(['γαλα', 'gala'])).toEqual([]);
+  });
+  it('a department that says the word still counts («τυρί» → «Τυριά & Αλλαντικά»)', () => {
+    expect(names('τυρί', [{ productName: 'Γραβιέρα Κρήτης ΠΟΠ', category: 'Τυριά & Αλλαντικά' }])).toHaveLength(1);
+    expect(departmentsNamed(['τυρι', 'tyri'])).toBeNull();
+  });
+  it('the thing in a query of several words', () => {
+    expect(thingWords(parseQuery('γάλα φρέσκο')).map((w) => w.text)).toEqual(['γαλα']);
+    expect(thingWords(parseQuery('γάλα'))).toEqual([]);
+  });
+  it('organic bananas are bananas, after the plain ones', () => {
+    const rows = [{ productName: 'Μπανάνες DOLE Βιολογικές', category: 'Φρούτα & Λαχανικά' }, { productName: 'Μπανάνες Chiquita', category: 'Φρούτα & Λαχανικά' }];
+    expect(strong('μπανάνες', rows)).toEqual(['Μπανάνες Chiquita', 'Μπανάνες DOLE Βιολογικές']);
+  });
+  it('a feta spread is not feta, a tuna salad is not lentils', () => {
+    expect(strong('φέτα', [{ productName: 'Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά 190g', category: 'Τυριά & Αλλαντικά' }, { productName: 'Φέτα Ηπείρου ΠΟΠ 400g', category: 'Τυριά & Αλλαντικά' }])).toEqual(['Φέτα Ηπείρου ΠΟΠ 400g']);
+    expect(names('φακές', [{ productName: 'TRATA ΤΟΝΟΣΑΛΑΤΑ ΦΑΚΕΣ 2x160g', category: 'Κονσέρβες' }, { productName: '3 ΑΛΦΑ Φακές Χονδρές 500g', category: 'Κονσέρβες' }])[0]).toBe('3 ΑΛΦΑ Φακές Χονδρές 500g');
+  });
+  it('«κρέας», «φρούτα» and «σακούλες σκουπιδιών» find what stores call by other names', () => {
+    expect(strong('κρέας', [{ productName: 'Μπριζόλα Χοιρινή Με Οστό', category: 'Κρέας & Ψάρι' }, { productName: 'BERTAGNI Ραβιόλι Κρέας 250g', category: 'Κατεψυγμένα' }])).toEqual(['Μπριζόλα Χοιρινή Με Οστό']);
+    expect(names('φρούτα', [{ productName: 'Μήλα Φούτζι Εγχώρια', category: 'Φρούτα & Λαχανικά' }])).toHaveLength(1);
+    expect(names('σακούλες σκουπιδιών', [{ productName: 'SANITAS Σακούλες Απορριμμάτων 20τεμ', category: 'Είδη Καθαρισμού & Σπιτιού' }])).toHaveLength(1);
   });
 });

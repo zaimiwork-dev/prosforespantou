@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UNCLEAR_PACK_NOTE, unitPrice } from './pack-info';
-import { cardLines, giftOffer, isPerKilo, isUnclearPack, nameByKilo, offerPiecePrice, offerUnitPrice, packFromStorePrice, PER_KILO_NOTE, sizeTextOf, statesSize, withUnitNote } from './offer-unit';
+import { cardLines, giftOffer, isPerKilo, isUnclearPack, nameByKilo, offerPiecePrice, offerUnitPrice, packFromStorePrice, PER_KILO_NOTE, sizeTextOf, statesSize, withoutPackDiscount, withUnitNote } from './offer-unit';
 
 describe('what the price is for', () => {
   it('the store\'s «το κιλό» wins over a size in the name (Μασούτης, 12-22)', () => {
@@ -126,5 +126,16 @@ describe('what the price is for', () => {
   it('statesSize', () => {
     expect(statesSize('Γάλα 1lt')).toBe(true);
     expect(statesSize('Μπανάνες DOLE Εισαγωγής')).toBe(false);
+  });
+});
+
+describe('a discount printed on the pack beside the store\'s own (ΑΒ, 2026-12-22)', () => {
+  it('leaves it out only when the card has its own badge', () => {
+    expect(withoutPackDiscount('ΠΙΝΔΟΣ Μπούτια Κοτόπουλου Νωπό Ελληνικό Έκπτωση 20%', 10)).toBe('ΠΙΝΔΟΣ Μπούτια Κοτόπουλου Νωπό Ελληνικό');
+    expect(withoutPackDiscount('Πίνδος Σνίτσελ Κοτόπουλο (-20% Φθηνότερα)', 15)).toBe('Πίνδος Σνίτσελ Κοτόπουλο');
+    expect(withoutPackDiscount('Πίνδος Σνίτσελ Κοτόπουλο (-20% Φθηνότερα)', null)).toBe('Πίνδος Σνίτσελ Κοτόπουλο (-20% Φθηνότερα)');
+  });
+  it('never touches fat, strength or alcohol', () => {
+    for (const t of ['ΔΕΛΤΑ Γάλα 3,5%', 'Κύκνος Τοματοπολτός 28% -30%', 'FIX Μπύρα 5% Vol.', 'NUTRI VALLEY GRAN.-30%ΛΙΓ.Ζ.']) expect(withoutPackDiscount(t, 25)).toBe(t);
   });
 });

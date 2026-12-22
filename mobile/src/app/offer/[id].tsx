@@ -198,7 +198,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
         </Text>
       ) : null}
       {!struck && !offer.points && offer.baseline ? (
-        <Text style={styles.baseline}>κανονικά ~{formatPrice(offer.baseline.price)}</Text>
+        <Text style={styles.baseline}>συνήθως {formatPrice(offer.baseline.price)}</Text>
       ) : null}
       {offer.unit ? (
         <View style={styles.unitBox}>

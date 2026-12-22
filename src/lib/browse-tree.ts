@@ -38,14 +38,16 @@ export type BrowseSub = { id: string; label: string; terms: string[]; leaves?: B
 // «Σοκολάτα … Μπισκότο» chocolate). Brand terms there carry '@' and count only
 // when no product word is found («ΙΟΝ Σοκοφρέτα» is a wafer, «ΙΟΝ 100g» a
 // chocolate). Not in dairy, where brands are not marked («Φάγε Κρέμα» is cream).
-export type BrowseGroup = { id: string; label: string; subs: BrowseSub[]; fallback?: string; exclude?: string[]; unless?: string[]; weak?: boolean; locked?: boolean; byWord?: boolean };
+// face: whose photo stands for the group on its tile — a kind everyone knows it
+// by (the most sold product put a packet of Maggi on «Κρέας», 2026-12-22).
+export type BrowseGroup = { id: string; label: string; face?: { sub: string; words: string[] }; subs: BrowseSub[]; fallback?: string; exclude?: string[]; unless?: string[]; weak?: boolean; locked?: boolean; byWord?: boolean };
 export type BrowsePlace = { cat: string; sub: string; leaf: string | null };
 
 const OTHER = 'other';
 
 export const BROWSE_TREE: BrowseGroup[] = [
   {
-    id: 'fresh', label: 'Φρούτα & Λαχανικά', weak: true, exclude: [
+    id: 'fresh', label: 'Φρούτα & Λαχανικά', face: { sub: 'fruit', words: ['=μηλα', '=μπανανεσ', '=πορτοκαλια', '=νεκταρινια'] }, weak: true, exclude: [
       'νερο', '=ποτο', '=χυμοσ', '=χυμοι', 'φρουτοχυμ', 'αφεψημ', '=τσαι', 'γευσ', 'αρωμα', 'μαντηλ', 'σαπουν', 'αφρολουτρ', 'σπρει', 'spray', 'κρεμα',
       'γιαουρτ', '=γαλα', 'παγωτ', 'γρανιτ', 'ζελε', 'μαρμελαδ', 'κομποστ', 'χαλβα', 'marshmallow', 'σοκολατ', 'μπισκοτ',
       'καραμελ', 'chips', 'τσιπς', 'μπαρα', 'βαλιτσ', 'τροφη', 'βρεφ', 'κοκτειλ', 'λεμοναδ', 'πορτοκαλαδ', 'αποξηραμ',
@@ -70,7 +72,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
     ],
   },
   {
-    id: 'meat', label: 'Κρέας, Πουλερικά & Ψάρι', exclude: ['=γατ', '=σκυλ', 'μειγμα', 'μιγμα', 'humus', '=πιτα', 'πιτεσ', 'ραβιολ', 'τορτελ', 'φετεσ', 'χαμον', 'παστουρμ', 'σαλαμ', 'ζαμπον', 'καπνιστ', 'κονσερβ', 'σε ηλιελαι', 'σε ελαιολαδ', 'σαλτσ'],
+    id: 'meat', label: 'Κρέας, Πουλερικά & Ψάρι', face: { sub: 'poultry', words: ['=νωπο'] }, exclude: ['=γατ', '=σκυλ', 'μειγμα', 'μιγμα', 'humus', '=πιτα', 'πιτεσ', 'ραβιολ', 'τορτελ', 'φετεσ', 'χαμον', 'παστουρμ', 'σαλαμ', 'ζαμπον', 'καπνιστ', 'κονσερβ', 'σε ηλιελαι', 'σε ελαιολαδ', 'σαλτσ'],
     unless: ['σολομ', 'πεστροφ', 'σκουμπρ', 'ρεγγα', 'χελι', 'ψαρ', 'fish', 'σαρδελ', 'μπακαλιαρ'], subs: [
       { id: 'poultry', label: 'Πουλερικά', terms: ['κοτοπουλ', '=κοτα', 'γαλοπουλ', 'chicken', 'φτερουγ', 'παπια', 'ορνιθ', 'κοτομπουκ', 'μπουτακ'] },
       { id: 'fish', label: 'Ψάρια & θαλασσινά', terms: [
@@ -85,7 +87,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
     ],
   },
   {
-    id: 'dairy', label: 'Γάλα, Γιαούρτι & Αυγά', exclude: ['νηπιακ', 'ηλικια', 'sanilac', 'γαλα παιδικ', 'πρ. γαλα', 'πρ.γαλα', 'προελευση γαλ', 'πεκοριν', '=τυρ', 'κασερ', 'γραβιερ', 'κεφαλοτ', '=φετα', 'μυζηθρ'], unless: ['γιαουρτ'], subs: [
+    id: 'dairy', label: 'Γάλα, Γιαούρτι & Αυγά', face: { sub: 'milk', words: ['=γαλα πληρεσ'] }, exclude: ['νηπιακ', 'ηλικια', 'sanilac', 'γαλα παιδικ', 'πρ. γαλα', 'πρ.γαλα', 'προελευση γαλ', 'πεκοριν', '=τυρ', 'κασερ', 'γραβιερ', 'κεφαλοτ', '=φετα', 'μυζηθρ'], unless: ['γιαουρτ'], subs: [
       { id: 'eggs', label: 'Αυγά', terms: ['=αυγα', '=αυγο=', '=αυγουλ', '=αυγοδ/', 'ασπραδι', 'eggs'] },
       { id: 'cream', label: 'Κρέμα γάλακτος', terms: ['κρεμα γαλακτ', 'κρεμα μαγειρ', 'cooking cream', 'μαγειρικησ', 'σαντιγ', 'κρεμα για μαγειρ', 'κρεμα γαλ', 'φυτικη κρεμα', 'κρεμα φυτικη'] },
       { id: 'yogurt', label: 'Γιαούρτι', terms: ['γιαουρτ', 'yogurt', 'yoghurt', 'skyr', 'κεφιρ', 'kefir', 'activia', 'danone', 'total 2', 'fage', 'φαγε', 'fruyo', 'κρι κρι'] },
@@ -138,7 +140,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
     ],
   },
   {
-    id: 'bakery', label: 'Αρτοποιείο & Πρωινό', subs: [
+    id: 'bakery', label: 'Αρτοποιείο & Πρωινό', face: { sub: 'bread', words: ['=ψωμι'] }, subs: [
       { id: 'spreads', label: 'Μαρμελάδα, μέλι & άλειμμα', terms: ['μαρμελαδ', '=μελι=', '=μελι ', 'honey', 'πραλιν', 'nutella', 'merenda', 'αλειμμα', 'φυστικοβουτ', 'φιστικοβουτ', 'αμυγδαλοβουτ', 'φουντουκοβουτ', 'κασιουβουτ', 'βουτυρο φυστικ', 'βουτυρο φιστικ', 'βουτυρο αμυγδ', 'βουτυρο φουντουκ', 'βουτυρο κασιου', 'αμυγδαλοπαστ', 'παστα αμυγδ', 'παστα φουντουκ', 'παστα φυστικ', 'ταχιν', 'jam', 'πετιμεζ', 'κομποστ', 'κρεμα φουντουκ', '~κρεμα κακαο', 'φουντουκοπαστ', '~κρεμα φιστικ', '~κρεμα φυστικ', '~κρεμα pistac', '~κρεμα καστανο', 'κρ.φουντουκ', 'κρ. φουντουκ', 'spread', 'επαλειμ', 'επαλλειμ', 'γλυκα εδεσσ', 'γλυκο κουταλ', 'γλυκα κουταλ', 'γλ.κουτ', 'γλ. κουτ'] },
       { id: 'cereal', label: 'Δημητριακά', terms: ['δημητριακ', 'δημητρ.', 'flakes', 'μουσλι', 'musli', 'muesli', 'granola', 'γκρανολ', 'βρωμ', 'νιφαδ', 'cereal', 'kellogg', 'fitness', 'cheerios', 'coco pops', 'chocapic', 'nesquik'] },
       { id: 'bars', label: 'Μπάρες', terms: ['μπαρα', 'μπαρες', '=bar=', 'bars'] },
@@ -152,7 +154,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
     ],
   },
   {
-    id: 'cooking', label: 'Μαγειρική & Βασικά', subs: [
+    id: 'cooking', label: 'Μαγειρική & Βασικά', face: { sub: 'oil', words: ['=ελαιολαδο'] }, subs: [
       { id: 'oil', label: 'Λάδι & ξύδι', terms: ['=λαδι', 'ελαιολαδ', 'ηλιελαι', 'σπορελαι', 'αραβοσιτελ', 'πυρηνελ', 'ελαιο', '=oil', 'ξυδι', 'ξιδι', 'βαλσαμικ', 'μηλοξιδ', 'μηλοξυδ', 'balsamic', 'οξυμελ', 'vinegar'] },
       { id: 'sauces', label: 'Τομάτα, σάλτσες & μαγιονέζα', terms: ['τοματ', 'πελτ', 'πασσατ', 'passata', 'κετσαπ', 'ketchup', 'μαγιονεζ', 'mayo', 'μουσταρδ', 'mustard', 'σαλτσ', 'sauce', 'ντρεσιν', 'dressing', 'hellmann', 'heinz', 'barbecue', 'bbq', 'pesto', 'πεστο', 'σοια', 'σογια', '=σωσ', 'soy', 'μπεσαμελ', '=ντιπ', 'παστα τοματ', 'παστα ντοματ', 'παστα πιπερ', 'παστα γλυκοπικ'] },
       { id: 'flour', label: 'Αλεύρι', terms: ['αλευρ', 'φαριν', 'σιμιγδαλ', 'κορν φλαουρ', 'corn flour', 'νισεστ', 'για παναρισμα', 'παναρισματοσ', 'flour'] },
@@ -312,7 +314,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
     ], fallback: 'clean',
   },
   {
-    id: 'baby', label: 'Βρεφικά', exclude: ['ακρατει', 'tena', 'ενηλικ', '=σκυλ', '=γατ'], subs: [
+    id: 'baby', label: 'Βρεφικά', face: { sub: 'nappies', words: ['=πανεσ'] }, exclude: ['ακρατει', 'tena', 'ενηλικ', '=σκυλ', '=γατ'], subs: [
       { id: 'wipes', label: 'Μωρομάντηλα', terms: ['μωρομαντ', 'wipes', 'υγρα μαντηλ', 'μαντηλακ'] },
       { id: 'nappies', label: 'Πάνες', terms: ['=πανα=', '=πανες', 'pampers', 'babylino', 'huggies', 'pants', 'βρακακ', 'nappies', 'diaper'] },
       { id: 'food', label: 'Βρεφικές τροφές', terms: [
@@ -459,6 +461,26 @@ const NON_GROCERY = [
 ];
 const NON_GROCERY_KEY = 'non-grocery';
 
+// What the product IS, before its aisle and its flavour: noodles «Κοτόπουλο»
+// stood with the poultry, stock cubes «Ζυμαρικών» with the pasta, a chocolate
+// in the shape of a chicken leg with the chicken (2026-12-22). Only words that
+// mean one thing in every name; frozen meals keep their own aisle.
+const KNOWN: { cat: string; sub: string; terms: string[] }[] = [
+  { cat: 'pasta', sub: 'pasta', terms: ['noodle', 'νουντλ', 'νουτλ'] },
+  // «σε φυσικό ζωμό» (tuna) is not «ζωμός».
+  { cat: 'cooking', sub: 'stock', terms: ['ζωμοσ', 'ζωμου', 'knorr κυβοι'] },
+  { cat: 'cooking', sub: 'spices', terms: ['air fryer mix', 'air fryer μειγμα', 'μειγμα air fryer', 'maggi παναρισμα', 'knorr παναρισμα'] },
+  { cat: 'snacks', sub: 'biscuits', terms: ['goody'] },
+  { cat: 'snacks', sub: 'chocolate', terms: ['tabby μπουτι', 'tabby σοκολατα γαλ', 'tabby σε σχημα'] },
+  { cat: 'bakery', sub: 'spreads', terms: ['tabby κρεμα', 'ζωγραφοσ μαρμ', 'μαρμελαδα φρουτα'] },
+  // Goat's milk is not goat; «Στραγγάτο» and «Ρεγγάτο» are no cat («γάτο»).
+  { cat: 'dairy', sub: 'milk', terms: ['=γαλα κατσικισ', '=γαλα esl'] },
+  { cat: 'dairy', sub: 'yogurt', terms: ['=γιαουρτι κατσικισ', 'επιδορπιο γιαουρτι', 'απλα στραγγατο'] },
+  { cat: 'cheese', sub: 'yellow', terms: ['ρεγγατο', 'regato'] },
+  { cat: 'pasta', sub: 'rice', terms: ['ρυζι risotto'] },
+  { cat: 'pets', sub: 'dog', terms: ['μπισκοτα σκυλ'] },
+];
+
 // Groups tried, in this order, when a product's own department finds no
 // words: the specific ones first, fresh last (its words are the most common).
 // Frozen is not here: a frozen product is known by its aisle or its name
@@ -534,6 +556,12 @@ function place(g: BrowseGroup, sub: BrowseSub, head: string, full: string): Brow
   return { cat: g.id, sub: sub.id, leaf: leaf?.id ?? null };
 }
 
+/** True for a product whose photo may stand for its whole group (BrowseGroup.face). */
+export function isFace(cat: string, sub: string, name: string): boolean {
+  const face = GROUP_BY_ID.get(cat)?.face;
+  return !!face && face.sub === sub && hits(`face:${cat}`, face.words, ` ${norm(name)} `);
+}
+
 /** Where a product sits in the browse tree; null = not placed. */
 export function browsePlace(name: string | null | undefined, dept: string | null | undefined): BrowsePlace | null {
   if (!name) return null;
@@ -553,6 +581,11 @@ export function browsePlace(name: string | null | undefined, dept: string | null
     own = GROUP_BY_ID.get(id);
   }
   if (isFrozen(dept, head, full)) own = GROUP_BY_ID.get('frozen');
+  const known = own?.id === 'frozen' ? undefined : KNOWN.find((k, i) => hits(`known${i}`, k.terms, full));
+  if (known) {
+    const g = GROUP_BY_ID.get(known.cat)!;
+    return place(g, g.subs.find((x) => x.id === known.sub)!, head, full);
+  }
   // 2. The words before «με» decide first, then the whole name. Each time the
   //    store's own group with all its words, then every other group with
   //    product words, then every other group with flavour words too.

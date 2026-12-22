@@ -13,7 +13,7 @@ import { surfaceFromPath } from '@/lib/impression-queue';
 import { isPositiveVerdict } from '@/lib/price-verdict';
 import { displayCategoryForProduct } from '@/lib/display-category';
 import { expiryInfo } from '@/lib/expiry-label';
-import { cardLines, offerPiecePrice, offerUnitPrice } from '@/lib/offer-unit';
+import { cardLines, offerPiecePrice, offerUnitPrice, withoutPackDiscount } from '@/lib/offer-unit';
 import { baselineForCard } from '@/lib/baseline-price';
 import { stickerText } from '@/lib/sticker';
 
@@ -224,7 +224,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
         {/* «Τα βασικά της εβδομάδας» names the staple the card answers for —
             the product title alone («GMUNDNER MILCH …») doesn't say «Γάλα». */}
         {d.essential?.label && <div className="card-eyebrow">{d.essential.label}</div>}
-        <h3 className="card-title" title={displayName}>{nameParts.title}</h3>
+        <h3 className="card-title" title={displayName}>{withoutPackDiscount(nameParts.title, pct)}</h3>
         {nameParts.size && <div className="card-size">{nameParts.size}</div>}
 
         {/* Source tags only when a product is genuinely in BOTH the weekly
@@ -276,7 +276,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
             {unit && <div className="price-unit">{formatUnitPrice(unit.value, unit.per)}</div>}
             {baseline && (
               <div className="price-baseline" title={baselineTitle}>
-                κανονικά ~{formatPrice(baseline.price)}
+                συνήθως {formatPrice(baseline.price)}
               </div>
             )}
           </div>

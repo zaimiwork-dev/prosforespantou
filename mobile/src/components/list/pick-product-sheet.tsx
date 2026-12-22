@@ -13,7 +13,7 @@ import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { getSettings, useSettings } from '@/lib/settings';
 import { replaceNoteWithOffer } from '@/lib/shopping-list';
-import { noteQuery, pickChoices } from './pick-choices';
+import { noteQuery, pickChoices, quantityFor } from './pick-choices';
 import { showToast } from '@/components/ui/toast';
 import { tap } from '@/lib/haptics';
 import { Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
@@ -29,8 +29,8 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
   const [attempt, setAttempt] = useState(0);
   const settings = useSettings();
   const onlyMine = settings.onlyMine && settings.myChains.length > 0;
-  // «γάλα x3»: search «γάλα», keep the 3.
-  const { query, quantity } = useMemo(() => noteQuery(text), [text]);
+  // «γάλα x3»: search «γάλα», keep the 3 (quantityFor).
+  const { query } = useMemo(() => noteQuery(text), [text]);
 
   useEffect(() => {
     const c = new AbortController();
@@ -47,9 +47,14 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
 
   const pick = (d: DealCard) => {
     tap();
+    const quantity = quantityFor(text, d);
     void replaceNoteWithOffer(noteId, d, quantity);
     onClose();
-    showToast({ message: `Στη λίστα: ${d.title || d.name}, ${formatPrice(d.price)} ${atChain(d.chain ?? '', nameOf(d.chain))}.` });
+    // More than one: the price said is for all of them, as on the row.
+    const what = quantity && quantity > 1
+      ? `${quantity} × ${d.title || d.name}, σύνολο ${formatPrice(d.price * quantity)}`
+      : `${d.title || d.name}, ${formatPrice(d.price)}`;
+    showToast({ message: `Στη λίστα: ${what} ${atChain(d.chain ?? '', nameOf(d.chain))}.` });
   };
 
   return (
@@ -85,12 +90,14 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
               keyExtractor={(d) => d.id}
               style={styles.list}
               ItemSeparatorComponent={() => <View style={styles.sep} />}
-              renderItem={({ item: d }) => (
+              renderItem={({ item: d }) => {
+                const count = quantityFor(text, d) ?? 1;
+                return (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
                   onPress={() => pick(d)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Διάλεξε: ${d.title || d.name}, ${formatPrice(d.price)} ${atChain(d.chain ?? '', nameOf(d.chain))}`}>
+                  accessibilityLabel={`Διάλεξε: ${d.title || d.name}, ${formatPrice(d.price)} ${atChain(d.chain ?? '', nameOf(d.chain))}${count > 1 ? `, ${count} τεμάχια ${formatPrice(d.price * count)}` : ''}`}>
                   {d.imageUrl ? (
                     <Image source={{ uri: d.imageUrl }} style={styles.thumb} contentFit="contain" />
                   ) : (
@@ -106,9 +113,12 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
                   <View style={styles.right}>
                     <Text style={styles.price}>{formatPrice(d.price)}</Text>
                     {d.unit ? <Text style={styles.unit}>{formatUnitPrice(d.unit)}</Text> : null}
+                    {/* «2 λίτρα» with 1-litre cartons: what tapping puts on the list. */}
+                    {count > 1 ? <Text style={styles.unit}>{count} τεμ.: {formatPrice(d.price * count)}</Text> : null}
                   </View>
                 </Pressable>
-              )}
+                );
+              }}
             />
           )}
 

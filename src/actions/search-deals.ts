@@ -3,7 +3,7 @@
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import * as Sentry from "@sentry/nextjs";
-import { expandSearch, isStrongMatch, rankSearchScored } from '@/lib/search-rank';
+import { departmentsNamed, expandSearch, isStrongMatch, rankSearchScored, thingWords } from '@/lib/search-rank';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
@@ -40,11 +40,22 @@ const ROW_TEXT = Prisma.sql`translate(public.f_unaccent(lower(product_name || ' 
 // Several words (persona test 2026-12-02): each word must appear somewhere, in
 // any order ('all'); 'any' is the fallback when that finds too little. A query
 // of only numbers keeps the old one-phrase match.
+const OWN_TEXT = Prisma.sql`translate(public.f_unaccent(lower(product_name || ' ¦ ' || COALESCE(description, ''))), 'ς', 'σ')`;
+function wordClause(variants: string[]) {
+  const like = variants.map((v) => `%${v}%`);
+  const found = Prisma.sql`${ROW_TEXT} LIKE ANY (${like}::text[])`;
+  // «γάλα» stands inside «Γαλακτοκομικά»: then the name or the description must
+  // have it (the indexed condition above still picks the rows).
+  const named = departmentsNamed(variants);
+  if (named === null) return found;
+  return Prisma.sql`(${found} AND (${OWN_TEXT} LIKE ANY (${like}::text[]) OR category = ANY (${named}::text[])))`;
+}
+
 function matchClause(query: string, parsed: ParsedQuery, mode: 'all' | 'any') {
   if (parsed.words.length === 0) {
     return Prisma.sql`${ROW_TEXT} LIKE ANY (${expandSearch(query).map((t) => `%${t}%`)}::text[])`;
   }
-  const parts = parsed.words.map((w) => Prisma.sql`${ROW_TEXT} LIKE ANY (${w.variants.map((v) => `%${v}%`)}::text[])`);
+  const parts = parsed.words.map((w) => wordClause(w.variants));
   return Prisma.join(parts, mode === 'all' ? ' AND ' : ' OR ');
 }
 
@@ -81,6 +92,13 @@ async function recallBoth(query: string, parsed: ParsedQuery, supermarket?: Stor
   // all must reach the app's «not on offer → the products» view.
   if (rows.length === 0 || rows.length >= FEW || parsed.words.length < 2) return rows;
   const seen = new Set(rows.map((r) => r.id));
+  // «γάλα φρέσκο»: other milks, not other fresh things.
+  const things = thingWords(parsed);
+  if (things.length > 0) {
+    const thing = things.map((w) => w.text).join(' ');
+    const found = rankSearchScored(thing, await recall(query, { ...parsed, words: things }, supermarket, 'all'));
+    return [...rows, ...found.filter((r) => isStrongMatch(r.score, found[0].score, r.plain) && !seen.has(r.deal.id)).map((r) => r.deal)];
+  }
   return [...rows, ...(await recall(query, parsed, supermarket, 'any')).filter((r) => !seen.has(r.id))];
 }
 

@@ -74,7 +74,7 @@ export function savingLine(d: DealCard): string | null {
   if (d.originalPrice && d.originalPrice > d.price) {
     return `αντί ${formatPrice(d.originalPrice)}${d.percent ? ` (−${d.percent}%)` : ''}`;
   }
-  if (d.baseline) return `κανονικά ~${formatPrice(d.baseline.price)} (−${d.baseline.percent}%)`;
+  if (d.baseline) return `συνήθως ${formatPrice(d.baseline.price)} (−${d.baseline.percent}%)`;
   if (d.isCheapest && d.compareChains >= 3) return `φθηνότερο από άλλα ${d.compareChains - 1} καταστήματα`;
   if (d.sticker) return d.sticker;
   // «Τα βασικά της εβδομάδας» are chosen by price per kilo/litre: say it.
