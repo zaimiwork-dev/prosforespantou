@@ -6,7 +6,7 @@ Last rewritten: 2026-12-22. Keep this under two pages: **replace** what changed,
 
 Website and app API are live (Vercel, Dublin). The Android app is ready as a test build and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.**
 
-Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from another store. Database 438 MB; the free plan becomes read-only above 500 MB.
+Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from another store. The free plan allows 500 MB, measured as the average over the billing month; above it Supabase warns, then blocks (refused requests or read-only). Check the size with `node src/scripts/rebuild-indexes.mjs`.
 
 | Store | How it is read |
 |---|---|
@@ -16,7 +16,7 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 
 Κρητικός is retired (owner). Wolt only adds product details.
 
-**A normal night (UTC):** imports 22:10–07:30 → product links 05:00 → «N καταστήματα / Φθηνότερο» counts and ranking 08:30 → every failed import runs once more 09:00. Backup to Cloudflare R2 every night. `data-check.yml` compares our data with the stores and is red when it finds something serious: read it, it is not noise.
+**A normal night (UTC):** imports 22:10–07:30 → product links 05:00 → «N καταστήματα / Φθηνότερο» counts and ranking 08:30 → every failed import runs once more 09:00. Backup to Cloudflare R2 every day at 12:30 (GitHub may start it hours later), restored into a throw-away database each time to prove it works. `data-check.yml` compares our data with the stores and is red when it finds something serious: read it, it is not noise.
 
 ## What changed on 2026-12-22
 
@@ -25,6 +25,8 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 - **Discount Markt reader** draws each PDF page itself. The 12-22 upload is the print version of the same 17–24 December leaflet, with hundreds of small pictures and no page images; the old reader paid Claude to read 561 fragments and got nothing. It now refuses odd page counts and stops after 16 empty pages.
 - **My Market was cut off** on 12-22 at its 60-minute limit, 5,400 of 5,982 offers in, so ended offers stayed on. GitHub calls that «cancelled», and our retry skipped cancelled jobs. Limit now 120 minutes; the retry recognises a cut-off job. Writing «this run succeeded» is retried too (its loss on 12-20 kept the health check red for a week over nothing).
 - **Importers wait for a free database connection** (up to ~4 minutes, `src/lib/db-retry.ts`). Every import that died on the database between 12-17 and 12-22 did so on one of two messages the old retry did not know.
+- **Backups had failed five days in a row** (12-17 to 12-21, no free connection or hung). They now run at a quiet hour, try four times and are restored as a test.
+- **Swollen indexes:** updates leave dead entries behind; five indexes of `discounts` took 71 MB instead of 9. `rebuild-indexes.mjs` finds and rebuilds them (`APPLY=1`, not during imports).
 - **Software updated** (Next 16.5.3, Prisma 7.10.1 and others), the unused login removed, at most 5 database connections per web server and 3 per script.
 - CI also checks website types and the phone app.
 
@@ -34,16 +36,15 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 2. **Barcodes (the owner's main item).** Every product should carry its real barcode, from the store's own data only. Σκλαβενίτης photo reading works (night of 12-22: 792 new, 0 errors). Then: link the ~11,000 items whose barcode we already know, use the photo barcodes in the other stores' search, look for a legal source for Market In, Lidl, Discount Markt.
 3. **Wrong comparisons.** 70 random comparisons read by eye: 4 clearly wrong rows on 2 products (Trata smoked tuna ↔ tuna salads, Γιώτης pancakes ↔ protein pancakes) and about 5 unclear (ΦΑΓΕ Total lactose-free ↔ a row that does not say so). Then the older audit list: ~2,900 name-matched links with very different names.
 4. **Make the shared importer faster.** It handles one item at a time with ~3 database trips each (0.4 s per item from a US-west machine): read existing rows, mappings and last prices in bulk first.
-5. **Restore one backup** into an empty database. It has never been tried.
-6. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it.
-7. Clean-up: ~77 scripts nothing uses, the June matchers, Capacitor packages, the empty login tables. Unused indexes: judge after 12-29 (their counters restarted on 12-21).
-8. Zod 3 → 4 (security notice, a major version).
+5. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it.
+6. Clean-up: ~77 scripts nothing uses, the June matchers, Capacitor packages, the empty login tables. Unused indexes: judge after 12-29 (their counters restarted on 12-21).
+7. Zod 3 → 4 (security notice, a major version).
 
 ## Waiting for the owner
 
 - Google Play account ($25) and 12 Android testers for 14 days in a row. This is the longest wait before launch. Drafts: `.local-scratch/play/`.
 - In Supabase: replace the publishable key, or switch the Data API off (nothing of ours uses it).
-- Supabase Pro ($25/month) before the database reaches 500 MB.
+- Supabase Pro ($25/month): **not now** (owner, 12-22: no budget). Bring it up when real users arrive, when the database passes 450 MB again after a rebuild, or when Supabase sends a warning. It starts with the same 15 pooled connections, so it does not cure crowding by itself.
 - An always-on small computer at home for Σκλαβενίτης, or keep the laptop.
 - A free outside monitor that emails when the site is down. Parked by the owner on 12-19.
 
@@ -59,7 +60,7 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 
 ## Known limits, so nobody rediscovers them
 
-- The first visit after a quiet spell takes 5–8 s (the server wakes up). `keep-awake.yml` helps only partly because GitHub runs it late.
+- The first visit after a quiet spell or a deploy is slow: usually 5–8 s, the app's home feed sometimes 30 s and more (46 s on 12-22), then under 1 s. Cause not measured yet. `keep-awake.yml` helps only partly because GitHub runs it late.
 - All web servers and importers share 15 database connections. Several uncached pages at once during an import can wait a long time.
 - Σκλαβενίτης and Market In print no barcodes on their pages. Market In and Lidl have no barcode search.
 - A barcode misread from a photo can still pass the check digit; keep the guards in `src/lib/photo-barcode-rules.ts`.

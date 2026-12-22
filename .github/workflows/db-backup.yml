@@ -13,15 +13,23 @@
 # domain) — unlike chain-images, which is public on images.prosforespantou.gr.
 # The R2 token in secrets must have Object Read & Write on this bucket too.
 #
+# Every backup is proven: the uploaded file is downloaded again and restored
+# into a throw-away Postgres on the runner («Restore test»).
+#
 # Restore (never straight onto production without thinking — it replaces data):
 #   aws s3 cp s3://prosfores-db-backups/prosfores-YYYY-MM-DD.dump . --endpoint-url https://<account>.r2.cloudflarestorage.com
 #   pg_restore --list prosfores-YYYY-MM-DD.dump                 # what is inside
+#   whole database into an empty one: follow the «Restore test» step. The dump
+#   has no extensions; without pg_trgm + unaccent created first it fails.
 #   pg_restore --no-owner --no-privileges --data-only -t products -d "<scratch db url>" prosfores-YYYY-MM-DD.dump
 name: Nightly database backup
 
 on:
   schedule:
-    - cron: '30 1 * * *' # 03:30/04:30 Greek time, before the morning scrapes
+    # A quiet hour. It was 01:30, but GitHub started it 5-6 h late, in the middle
+    # of the morning imports: 12-17 to 12-21 got no free connection or hung, and
+    # there was no backup for five days.
+    - cron: '30 12 * * *'
   workflow_dispatch:
 
 permissions:
@@ -34,7 +42,7 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     env:
       BUCKET: prosfores-db-backups
       KEEP_DAYS: 14
@@ -68,8 +76,15 @@ jobs:
           # quotes from .env.local); libpq then asks for database "postgres\n".
           DB_URL=$(printf '%s' "$DIRECT_URL" | tr -d '\r\n' | sed -e 's/^"//' -e 's/"$//')
           FILE="prosfores-$(date -u +%F).dump"
-          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --schema=public \
-            --no-owner --no-privileges --file="$FILE"
+          # Normally under a minute. A busy database refuses the connection or
+          # hangs: give up after 8 minutes, wait, try again.
+          for PAUSE in 120 300 600 0; do
+            if timeout 8m /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --schema=public \
+              --no-owner --no-privileges --lock-wait-timeout=60s --file="$FILE"; then break; fi
+            [ "$PAUSE" -gt 0 ] || { echo "::error::no backup after 4 attempts"; exit 1; }
+            echo "::warning::backup attempt failed, trying again in $PAUSE s"
+            sleep "$PAUSE"
+          done
           # A dump that "succeeded" but lacks the core tables is not a backup.
           LIST=$(/usr/lib/postgresql/17/bin/pg_restore --list "$FILE")
           for t in products discounts chain_product_mappings price_snapshots; do
@@ -89,8 +104,35 @@ jobs:
           [ "$STORED" = "$BYTES" ] || { echo "::error::stored $STORED bytes, dumped $BYTES"; exit 1; }
           echo "uploaded s3://$BUCKET/$FILE ($STORED bytes)"
 
-      # Only reached when today's backup is verified, so pruning can never
-      # leave the bucket empty.
+      # A backup nobody has restored is a hope. Uses the copy from the bucket.
+      - name: Restore test
+        run: |
+          set -euo pipefail
+          BIN=/usr/lib/postgresql/17/bin
+          aws s3 cp "s3://$BUCKET/$FILE" stored.dump --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          docker run -d --name restore -e POSTGRES_PASSWORD=restore -p 5433:5432 postgres:17 > /dev/null
+          export PGHOST=localhost PGPORT=5433 PGUSER=postgres PGPASSWORD=restore PGDATABASE=postgres
+          for _ in $(seq 60); do $BIN/psql -qAtc 'select 1' > /dev/null 2>&1 && break; sleep 1; done
+          # Where the live database has them; the dump does not carry extensions.
+          $BIN/psql -q -v ON_ERROR_STOP=1 -c 'create schema extensions' \
+            -c 'create extension pg_trgm schema extensions' -c 'create extension unaccent schema public'
+          $BIN/pg_restore --list stored.dump | grep -vE ' SCHEMA - public | COMMENT - SCHEMA public ' > contents.txt
+          $BIN/pg_restore --no-owner --no-privileges --exit-on-error -L contents.txt -d postgres stored.dump
+          $BIN/psql -q -c 'analyze'
+          IFS='|' read -r TABLES OFFERS PRODUCTS PRICES AGE <<< "$($BIN/psql -qAtc "select
+            (select count(*) from pg_tables where schemaname = 'public'),
+            (select count(*) from discounts where is_active),
+            (select count(*) from products),
+            (select count(*) from price_snapshots),
+            (select extract(day from now() - max(updated_at))::int from discounts)")"
+          echo "restored: $TABLES tables, $OFFERS live offers, $PRODUCTS products, $PRICES prices, newest offer $AGE day(s) old"
+          EXPECTED=$(grep -c ' TABLE DATA public ' contents.txt)
+          [ "$TABLES" -eq "$EXPECTED" ] || { echo "::error::$TABLES tables restored, $EXPECTED in the backup"; exit 1; }
+          [ "$OFFERS" -gt 5000 ] && [ "$PRODUCTS" -gt 10000 ] && [ "$PRICES" -gt 100000 ] && [ "$AGE" -le 3 ] \
+            || { echo "::error::the restored database looks incomplete or old"; exit 1; }
+
+      # Only reached when today's backup is verified and restores, so pruning can
+      # never leave the bucket empty.
       - name: Delete backups older than ${{ env.KEEP_DAYS }} days
         run: |
           set -euo pipefail
