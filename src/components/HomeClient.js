@@ -68,10 +68,11 @@ function PublicSite({ initial, onAdmin }) {
   // sets it from this page's header, so carousels that ignore it read as
   // broken. With a selection we refetch both rails filtered; without one the
   // server-rendered lists stand.
-  const [filtered, setFiltered] = useState(null);
+  const [storeLists, setStoreLists] = useState(null);
   const prefKey = preferredStores.join(",");
+  const filtered = prefKey ? storeLists : null;
   useEffect(() => {
-    if (!prefKey) { setFiltered(null); return; }
+    if (!prefKey) return;
     let cancelled = false;
     Promise.all([
       getActiveDeals(16, 0, "all", "all", "hot", preferredStores),
@@ -79,16 +80,16 @@ function PublicSite({ initial, onAdmin }) {
     ])
       .then(([top, ending]) => {
         if (cancelled) return;
-        setFiltered({ topDeals: dedupeDeals(top.deals), endingSoon: dedupeDeals(ending.deals) });
+        setStoreLists({ topDeals: dedupeDeals(top.deals), endingSoon: dedupeDeals(ending.deals) });
       })
-      .catch(() => { if (!cancelled) setFiltered(null); });
+      .catch(() => { if (!cancelled) setStoreLists(null); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefKey]);
 
   const topDeals = filtered?.topDeals?.length ? filtered.topDeals : initial.topDeals;
   const endingSoon = filtered?.endingSoon?.length ? filtered.endingSoon : initial.endingSoon;
-  const storesFiltered = Boolean(prefKey && filtered);
+  const storesFiltered = Boolean(filtered);
 
   // "✨ Για σένα" — the v1 recommender: declared categories (onboarding) +
   // learned ones (on-device interest profile, see lib/interest-profile) fetch

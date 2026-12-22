@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { browseSupermarketDeals } from '@/actions/browse-supermarket-deals';
 import { DealGrid } from './DealGrid';
 import { Icon } from './Icons';
 
 const PAGE_SIZE = 48;
+const EMPTY_PAGE = { key: null, deals: [], total: 0 };
 
 function CategoryCard({ node, onClick }) {
   return (
@@ -29,9 +30,7 @@ export function SupermarketCategoryBrowser({ tree, supermarket, onAdd, onSelect 
   const [topKey, setTopKey] = useState(null);
   const [groupKey, setGroupKey] = useState(null);
   const [leafKey, setLeafKey] = useState(null);
-  const [deals, setDeals] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(EMPTY_PAGE);
   const [loadingMore, setLoadingMore] = useState(false);
 
   const top = useMemo(() => tree.find((node) => node.key === topKey) || null, [tree, topKey]);
@@ -47,52 +46,36 @@ export function SupermarketCategoryBrowser({ tree, supermarket, onAdd, onSelect 
   const visibleNodes = !top ? tree : !group ? top.children : group.children;
   const currentLabel = leaf?.label || group?.label || top?.label || 'Κατηγορίες';
 
-  const loadPage = useCallback(async (append = false) => {
-    if (!group || !isFinalSelection) return;
-    append ? setLoadingMore(true) : setLoading(true);
-    try {
-      const offset = append ? deals.length : 0;
-      const result = await browseSupermarketDeals({
-        supermarket,
-        topKey,
-        groupKey,
-        leafKey: leafKey || null,
-        offset,
-        limit: PAGE_SIZE,
-      });
-      setDeals((current) => append ? [...current, ...(result.deals || [])] : (result.deals || []));
-      setTotal(result.total || 0);
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  }, [deals.length, group, groupKey, isFinalSelection, leafKey, supermarket, topKey]);
+  // One page of results, tagged with the category it belongs to: a late answer
+  // for a category the shopper has left is never shown or appended.
+  const selectionKey = isFinalSelection ? [supermarket, topKey, groupKey, leafKey].join('|') : null;
+  const { deals, total } = page.key === selectionKey ? page : EMPTY_PAGE;
+  const loading = isFinalSelection && page.key !== selectionKey;
 
   useEffect(() => {
-    if (!isFinalSelection) {
-      setDeals([]);
-      setTotal(0);
-      return;
-    }
+    if (!selectionKey) return;
     let cancelled = false;
-    setLoading(true);
-    setDeals([]);
-    browseSupermarketDeals({
-      supermarket,
-      topKey,
-      groupKey,
-      leafKey: leafKey || null,
-      offset: 0,
-      limit: PAGE_SIZE,
-    }).then((result) => {
-      if (cancelled) return;
-      setDeals(result.deals || []);
-      setTotal(result.total || 0);
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
+    browseSupermarketDeals({ supermarket, topKey, groupKey, leafKey: leafKey || null, offset: 0, limit: PAGE_SIZE })
+      .then((result) => {
+        if (!cancelled) setPage({ key: selectionKey, deals: result.deals || [], total: result.total || 0 });
+      })
+      .catch(() => { if (!cancelled) setPage({ ...EMPTY_PAGE, key: selectionKey }); });
     return () => { cancelled = true; };
-  }, [groupKey, isFinalSelection, leafKey, supermarket, topKey]);
+  }, [groupKey, leafKey, selectionKey, supermarket, topKey]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const result = await browseSupermarketDeals({
+        supermarket, topKey, groupKey, leafKey: leafKey || null, offset: deals.length, limit: PAGE_SIZE,
+      });
+      setPage((current) => current.key === selectionKey
+        ? { key: selectionKey, deals: [...current.deals, ...(result.deals || [])], total: result.total || 0 }
+        : current);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const reset = () => {
     setTopKey(null);
@@ -182,7 +165,7 @@ export function SupermarketCategoryBrowser({ tree, supermarket, onAdd, onSelect 
             loadingMore={loadingMore}
             hasMore={deals.length < total}
             totalCount={total}
-            onLoadMore={() => loadPage(true)}
+            onLoadMore={loadMore}
             onAdd={onAdd}
             onSelect={onSelect}
             emptyTitle={`Δεν βρέθηκαν ενεργές προσφορές στην κατηγορία «${currentLabel}»`}

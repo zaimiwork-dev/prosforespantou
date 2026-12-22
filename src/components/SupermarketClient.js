@@ -157,23 +157,31 @@ export default function SupermarketClient({ sm, initialDeals, totalCount, catalo
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(60);
+  // «Load more» belongs to one list: another category, search or sort starts at 60.
+  const listId = `${activeCategory}|${sortBy}|${searchQuery}`;
+  const [expanded, setExpanded] = useState({ listId: "", count: 60 });
+  const visibleCount = expanded.listId === listId ? expanded.count : 60;
   // Server-side results for searches: covers the full chain catalog (the
   // initialDeals prop is capped to top-500 best-discount items to keep the
   // RSC payload mobile-sized). Null = not searched yet; [] = empty result.
-  const [searchResults, setSearchResults] = useState(null);
-  const [searchLoading, setSearchLoading] = useState(false);
+  const query = searchQuery.trim();
+  const searching = query.length >= 2;
+  const [searchHit, setSearchHit] = useState(null); // { query, rows }
+  const searchResults = searching ? searchHit?.rows ?? null : null;
+  const searchLoading = searching && searchHit?.query !== query;
+  const changeSearch = (value) => {
+    setSearchQuery(value);
+    if (value.trim().length < 2) setSearchHit(null);
+  };
   const { items: cart, addItem } = useShoppingListStore();
 
   // Debounced server search across the chain's full catalog.
   useEffect(() => {
-    const q = searchQuery.trim();
-    if (q.length < 2) { setSearchResults(null); setSearchLoading(false); return; }
-    setSearchLoading(true);
+    if (!searching) return;
     let cancelled = false;
     const t = setTimeout(async () => {
       try {
-        const rows = await searchDeals(q, sm.id);
+        const rows = await searchDeals(query, sm.id);
         if (!cancelled) {
           const serialized = (rows || []).map((d) => ({
             ...d,
@@ -182,16 +190,14 @@ export default function SupermarketClient({ sm, initialDeals, totalCount, catalo
             createdAt: d.createdAt?.toISOString?.() ?? d.createdAt,
             updatedAt: d.updatedAt?.toISOString?.() ?? d.updatedAt,
           }));
-          setSearchResults(serialized);
+          setSearchHit({ query, rows: serialized });
         }
       } catch {
-        if (!cancelled) setSearchResults([]);
-      } finally {
-        if (!cancelled) setSearchLoading(false);
+        if (!cancelled) setSearchHit({ query, rows: [] });
       }
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [searchQuery, sm.id]);
+  }, [query, searching, sm.id]);
 
   // Per-department counts from the loaded deals — drives the dynamic grid so it
   // only shows departments this chain actually has. Based on initialDeals
@@ -222,9 +228,6 @@ export default function SupermarketClient({ sm, initialDeals, totalCount, catalo
     return dedupeDeals(keepRelevance ? byCategory : sortDeals(byCategory, sortBy));
   }, [initialDeals, searchResults, activeCategory, sortBy, sortTouched]);
 
-  // Reset visible count when filters change
-  useEffect(() => { setVisibleCount(60); }, [activeCategory, searchQuery, sortBy]);
-
   // In-store search / department / sort, recorded once the shopper pauses
   // (typing «γάλα» must not log «γ», «γα», «γαλ»). Skips the initial state.
   const filterKey = `${activeCategory}|${sortBy}|${searchQuery.trim()}`;
@@ -247,7 +250,6 @@ export default function SupermarketClient({ sm, initialDeals, totalCount, catalo
 
   const visibleDeals = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const initialPreviewCount = useMemo(() => dedupeDeals(initialDeals).length, [initialDeals]);
-  const searching = searchQuery.trim().length >= 2;
   const showCategoryBrowser = viewMode === "categories" && !searching;
   const groupedView = viewMode === "offers"
     && activeCategory === "all"
@@ -262,7 +264,7 @@ export default function SupermarketClient({ sm, initialDeals, totalCount, catalo
   const switchView = (nextView) => {
     setViewMode(nextView);
     setActiveCategory("all");
-    if (nextView === "categories") setSearchQuery("");
+    if (nextView === "categories") changeSearch("");
   };
 
   return (
@@ -328,7 +330,7 @@ export default function SupermarketClient({ sm, initialDeals, totalCount, catalo
           <div className="sm-hero-search">
             <input
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => changeSearch(e.target.value)}
               placeholder={`Αναζήτησε στις προσφορές ${sm.name}...`}
             />
             <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -465,7 +467,7 @@ export default function SupermarketClient({ sm, initialDeals, totalCount, catalo
 
           {!groupedView && visibleCount < filtered.length && (
             <div className="load-more-wrap">
-              <button className="load-more-btn" onClick={() => setVisibleCount(prev => prev + 60)}>
+              <button className="load-more-btn" onClick={() => setExpanded({ listId, count: visibleCount + 60 })}>
                 Φόρτωση περισσότερων ({filtered.length - visibleCount} υπολείπονται)
               </button>
             </div>

@@ -1,7 +1,11 @@
-import { withSentryConfig } from "@sentry/nextjs";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // `next dev` would otherwise write its own blocks into AGENTS.md on every
+  // start. Ours already points agents at node_modules/next/dist/docs.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   images: {
     // 2026-06-12: Vercel's image-optimization quota (Hobby tier) ran out —
     // /_next/image started returning 402 OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED
