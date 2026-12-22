@@ -13,7 +13,8 @@
 // How it works:
 //   1. GET /sylloges/prosfores-hamiles-times/?pg=N (30 cards a page since the
 //      2026-12 redesign; the total is in «<span class="remain">»). Paging stops at
-//      the total, an empty page, or a page that brings nothing new.
+//      the total, an empty page, or a page that brings nothing new; a walk that
+//      ends short of the total is repeated (collectOffers).
 //   2. Cards are read by lib/sklavenitis-cards (div.product, SKU at the end of the
 //      product link, `.priceProduct [data-price]` = price paid). Since the redesign
 //      an offer card prints «Βασική Τιμή» — the regular price — which becomes
@@ -46,6 +47,7 @@ const REQUIRE_PROXY = process.env.REQUIRE_PROXY === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
 const PAGE_SIZE = 30; // 30 cards per page since the 2026-12 redesign (was 24)
 const MAX_PAGES = envInt('MAX_PAGES', 200);
+const MAX_WALKS = 3;
 const PACE_MS = envInt('PACE_MS', 1200);
 const JITTER_MS = envInt('JITTER_MS', 600);
 // The old /sylloges/prosfores/ redirects here and the redirect DROPS ?pg=N
@@ -144,6 +146,58 @@ function toOfferItem(raw) {
   };
 }
 
+/**
+ * The whole offer list, page by page. The list moves while it is read (an item
+ * sells out, the rest slide one place up), so a walk can step over a few: on
+ * 2026-12-22 it read 3,256 of 3,284 and 28 live offers were ended. The store
+ * states how many it lists, so a short walk is repeated and the walks merged;
+ * still short after MAX_WALKS = partial, and a partial read ends no offer.
+ */
+export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_PAGES, wait = () => pace(PACE_MS, JITTER_MS), log = console.log }) {
+  const byCode = new Map();
+  let total = null;
+  const short = () => total != null && byCode.size < total && byCode.size < limit;
+
+  for (let walk = 1; walk <= MAX_WALKS; walk++) {
+    if (walk > 1) {
+      log(`   ${byCode.size} of the ${total} the store lists: reading the list again (${walk} of ${MAX_WALKS})`);
+      await wait();
+    }
+    const seen = new Set();
+    for (let page = 1; page <= maxPages; page++) {
+      const html = await getPage(page);
+      if (page === 1) {
+        total = readTotalCount(html);
+        log(`   total reported: ${total ?? '?'} offers`);
+      }
+      const items = extractItemsFromHtml(html);
+      const before = seen.size;
+      for (const it of items) {
+        seen.add(it.sku);
+        if (!byCode.has(it.sku)) byCode.set(it.sku, it);
+      }
+      if (page % 10 === 0) log(`   page ${page} — unique so far: ${byCode.size}${total ? '/' + total : ''}`);
+      // An empty page, or one that repeats this walk, is the end of the list.
+      if (seen.size === before) break;
+      if (byCode.size >= limit || (total != null && byCode.size >= total)) break;
+      // Short page = end, but only when the site gave no total: a card we fail
+      // to read makes a full page look short — on 2026-12-07 that ended the run
+      // at page 4 with 114 of 2,622 offers.
+      if (total == null && items.length < PAGE_SIZE && page > 1) break;
+      await wait();
+    }
+    if (!short()) break;
+  }
+
+  const partial = short();
+  return {
+    items: [...byCode.values()],
+    total,
+    partial,
+    warnings: partial ? [`Read ${byCode.size} of the ${total} offers the store lists, after ${MAX_WALKS} walks.`] : [],
+  };
+}
+
 export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {
   console.log(`🛒 Sklavenitis adapter${dryRun ? ' (DRY_RUN)' : ''}`);
   console.log(`   max pages: ${MAX_PAGES}, pace: ${PACE_MS}ms + jitter ${JITTER_MS}ms`);
@@ -166,42 +220,9 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
     return { healthOk: true, skipped: true, scrapedItems: 0, matched: 0, errors: 0, warnings: [] };
   }
 
-  const byCode = new Map();
-  let totalCount = null;
+  const { items: found, partial, warnings } = await collectOffers({ getPage: fetchPage, limit });
 
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const html = await fetchPage(page);
-    if (page === 1) {
-      totalCount = readTotalCount(html);
-      console.log(`   total reported: ${totalCount ?? '?'} offers`);
-    }
-    const items = extractItemsFromHtml(html);
-    if (items.length === 0) {
-      process.stdout.write(`\r   page ${page} — empty, stopping       \n`);
-      break;
-    }
-    const before = byCode.size;
-    for (const it of items) if (!byCode.has(it.sku)) byCode.set(it.sku, it);
-    if (page > 1 && byCode.size === before) {
-      process.stdout.write(`
-   page ${page} — nothing new, stopping       
-`);
-      break;
-    }
-    process.stdout.write(`\r   page ${page} — unique so far: ${byCode.size}${totalCount ? '/' + totalCount : ''}   `);
-
-    if (byCode.size >= limit) break;
-    if (totalCount != null && byCode.size >= totalCount) break;
-    if (totalCount != null && page * PAGE_SIZE >= totalCount) break;
-    // Short page = end, but only when the site gave no total: a card we fail
-    // to read makes a full page look short — on 2026-12-07 that ended the run
-    // at page 4 with 114 of 2,622 offers.
-    if (totalCount == null && items.length < PAGE_SIZE && page > 1) break;
-    await pace(PACE_MS, JITTER_MS);
-  }
-  console.log('');
-
-  let offers = [...byCode.values()].map(toOfferItem).filter((it) => it && it.name && it.price > 0);
+  let offers = found.map(toOfferItem).filter((it) => it && it.name && it.price > 0);
   if (offers.length > limit) offers = offers.slice(0, limit);
   console.log(`   ${offers.length} offers ready for ingest`);
 
@@ -220,7 +241,7 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
     mirrorWarnings = mirror.warnings;
   }
 
-  const report = await ingestOffers({ chain: 'sklavenitis', source: 'web', items: offers, dryRun, extraWarnings: mirrorWarnings });
+  const report = await ingestOffers({ chain: 'sklavenitis', source: 'web', items: offers, dryRun, partial, extraWarnings: [...warnings, ...mirrorWarnings] });
   printReport(report);
   return report;
 }
