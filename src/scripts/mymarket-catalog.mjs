@@ -129,6 +129,7 @@ function extractCatalogItems(html, category) {
       unitStated: Boolean(c.perKilo || c.pack),
       imageUrl: absoluteUrl(c.imageUrl),
       category: category.name,
+      aisle: [category.name, c.category].filter(Boolean).join(' > '),
       baseline: normal != null,
     };
   });

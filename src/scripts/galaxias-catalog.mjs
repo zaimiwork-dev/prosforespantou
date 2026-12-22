@@ -17,7 +17,7 @@ const DRY_RUN = process.env.DRY_RUN === '1';
 
 async function run() {
   const { ingestCatalog } = await import('./lib/ingest-catalog.mjs');
-  const { loadProducts, athensToday, imageOf } = await import('./lib/galaxias-api.mjs');
+  const { loadProducts, athensToday, imageOf, aisleOf } = await import('./lib/galaxias-api.mjs');
   const { galaxiasPrice } = await import('./lib/galaxias-promos.mjs');
   const { dropCaseCount } = await import('../lib/chain-names.ts');
   console.log(`🗂️ Γαλαξίας catalogue${DRY_RUN ? ' (DRY_RUN)' : ''}`);
@@ -36,6 +36,7 @@ async function run() {
       price: regular,
       imageUrl: imageOf(p),
       unitInfo: p.unit_measurement ?? null,
+      aisle: aisleOf(p),
       // An item on a price-cut offer still has its regular price here, so the
       // snapshot is a real shelf price either way.
       baseline: true,

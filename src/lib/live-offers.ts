@@ -5,13 +5,19 @@
 //
 // Server-only (database).
 import prisma from '@/lib/prisma';
+import { departmentOf } from '@/lib/shelf-department';
 
 export type LiveOffer = {
   id: string;
   productId: string | null;
   supermarket: string | null;
   productName: string;
+  /** The department its product's shelf belongs to (lib/shelf-department). */
   category: string;
+  /** The product's shelf (lib/browse-tree); null without one. */
+  browseCat: string | null;
+  browseSub: string | null;
+  browseLeaf: string | null;
   discountedPrice: number;
   originalPrice: number | null;
   discountPercent: number | null;
@@ -31,7 +37,8 @@ export type LiveOffer = {
 };
 
 // Same rows as activePublicDealWhere (lib/public-deal-filters).
-const read = () => prisma.$queryRaw<LiveOffer[]>`
+const read = async (): Promise<LiveOffer[]> => {
+  const rows = await prisma.$queryRaw<LiveOffer[]>`
   SELECT d.id::text AS id, d.product_id::text AS "productId", d.supermarket, d.product_name AS "productName", d.category,
     d.discounted_price AS "discountedPrice", d.original_price AS "originalPrice", d.discount_percent AS "discountPercent",
     d.baseline_price AS "baselinePrice", d.implied_percent AS "impliedPercent", d.hot_score AS "hotScore",
@@ -39,10 +46,13 @@ const read = () => prisma.$queryRaw<LiveOffer[]>`
     d.dates_from_source AS "datesFromSource", d.description,
     (extract(epoch FROM d.valid_until) * 1000)::float8 AS "validUntil",
     (extract(epoch FROM d.created_at) * 1000)::float8 AS "createdAt",
-    p.brand
+    p.brand, p.browse_cat AS "browseCat", p.browse_sub AS "browseSub", p.browse_leaf AS "browseLeaf"
   FROM discounts d LEFT JOIN products p ON p.id = d.product_id
   WHERE d.is_active AND d.valid_until > now()
     AND (d.supermarket <> 'mymarket' OR d.original_price IS NOT NULL OR d.description IS NOT NULL)`;
+  for (const r of rows) r.category = departmentOf(r.browseCat, r.browseSub, r.category);
+  return rows;
+};
 
 /** A list may join a read that began up to this long ago (lib/shared-list counts it in). */
 export const READ_SHARE_MS = 1_000;

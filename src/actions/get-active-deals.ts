@@ -8,6 +8,7 @@ import { ESSENTIALS, essentialContenders, matchesEssential, normalizeName, pickE
 import { cardUnitPrice } from '@/lib/api/deal-card';
 import { orderByUnit } from '@/lib/unit-sort';
 import { loadLiveOffers } from '@/lib/live-offers';
+import { inDepartments } from '@/lib/shelf-department';
 import { sharedList } from '@/lib/shared-list';
 
 const getDefaultDeals = sharedList(
@@ -66,12 +67,8 @@ function dealsWhere(now: Date, supermarketId: string, category: string | string[
   } else if (preferredSMs && preferredSMs.length > 0) {
     where.supermarket = { in: preferredSMs };
   }
-  if (Array.isArray(category)) {
-    if (category.length > 0) where.category = { in: category.slice(0, 8) };
-  } else if (category !== 'all') {
-    where.category = category;
-  }
-  return where;
+  const departments = Array.isArray(category) ? category.slice(0, 8) : category === 'all' ? [] : [category];
+  return departments.length > 0 ? inDepartments(where, departments) : where;
 }
 
 // «Φθηνότερο ανά κιλό» (persona round 6, Κώστας). The unit price comes from the
@@ -157,9 +154,8 @@ const getPersonalPoolCached = sharedList(
   'deals-personal-pool:v2',
   async (catsKey: string, storesKey: string, limit: number) => {
     const now = new Date();
-    const where: any = activePublicDealWhere(now);
     const cats = catsKey ? catsKey.split('\u0000') : [];
-    if (cats.length > 0) where.category = { in: cats };
+    const where: any = cats.length > 0 ? inDepartments(activePublicDealWhere(now), cats) : activePublicDealWhere(now);
     const stores = storesKey ? storesKey.split('\u0000') : [];
     if (stores.length > 0) where.supermarket = { in: stores };
 

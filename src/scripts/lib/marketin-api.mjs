@@ -44,10 +44,12 @@ const DEPARTMENTS = [
   ['katoikidia', 'Κατοικίδια'],
 ];
 
+// The shop's own aisle: «trofima-dhmhtriaka-dhmhtriaka-mpares».
+export const aisleSlug = (url) => String(url ?? '').match(/\/el-gr\/([^/?#]+)/)?.[1] ?? null;
+
 export function departmentOf(url) {
-  const m = String(url ?? '').match(/\/el-gr\/([^/?#]+)/);
-  if (!m) return null;
-  const seg = m[1];
+  const seg = aisleSlug(url);
+  if (!seg) return null;
   for (const [prefix, name] of DEPARTMENTS) if (seg === prefix || seg.startsWith(prefix + '-')) return name;
   return null;
 }

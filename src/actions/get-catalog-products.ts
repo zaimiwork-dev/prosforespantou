@@ -8,6 +8,7 @@ import { recallCatalogSearch, rankCatalogRows } from '@/lib/catalog-search';
 import { onceAtATime } from '@/lib/in-flight';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { inDepartments } from '@/lib/shelf-department';
 import { getDealCounts } from '@/actions/get-deal-counts';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
@@ -256,8 +257,8 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
       // store item folded onto a GTIN Product first seen elsewhere vanished.
       baseParts.push({ OR: [{ supermarket }, { chainMappings: { some: { supermarket } } }] });
     }
-    const currentOfferWhere: any = activePublicDealWhere(now);
-    if (mode === 'offers' && category && category !== 'all') currentOfferWhere.category = category;
+    const currentOfferWhere: any = mode === 'offers' && category && category !== 'all'
+      ? inDepartments(activePublicDealWhere(now), [category]) : activePublicDealWhere(now);
     if (supermarket && supermarket !== 'all') currentOfferWhere.supermarket = supermarket;
     else if (chains?.length) currentOfferWhere.supermarket = { in: chains };
     const filteredToOffers = mode === 'offers';

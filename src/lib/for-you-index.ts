@@ -17,7 +17,7 @@ const KNOWN = new Set<string>(DEPARTMENTS);
 const getShard = sharedList('for-you-shard:v3', async (category: string): Promise<Candidate[]> => {
   const rows = (await loadLiveOffers()).filter((r) => (category ? r.category === category : !KNOWN.has(r.category)));
   return rows.map((r) => {
-    const place = browsePlace(r.productName, r.category);
+    const place = r.browseCat && r.browseSub ? { cat: r.browseCat, sub: r.browseSub, leaf: r.browseLeaf } : browsePlace(r.productName, r.category);
     return {
       id: r.id,
       productId: r.productId,

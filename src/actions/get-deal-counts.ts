@@ -2,17 +2,19 @@
 
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
-import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { departmentOf } from '@/lib/shelf-department';
 import { sharedList } from '@/lib/shared-list';
 
 // One count per aisle × store; every other number is a sum of these, so the
 // tiles, the filters and the total can never disagree.
 const getCounts = sharedList('deal-counts:v3', async () => {
-  const rows = await prisma.discount.groupBy({
-    by: ['category', 'supermarket'],
-    where: activePublicDealWhere(new Date()),
-    _count: { _all: true },
-  });
+  // Same offers as activePublicDealWhere, by the department their shelf belongs to.
+  const rows = await prisma.$queryRaw<{ category: string; supermarket: string | null; cat: string | null; sub: string | null; n: number }[]>`
+    SELECT d.category, d.supermarket, p.browse_cat AS cat, p.browse_sub AS sub, count(*)::int AS n
+    FROM discounts d LEFT JOIN products p ON p.id = d.product_id
+    WHERE d.is_active AND d.valid_until > now()
+      AND (d.supermarket <> 'mymarket' OR d.original_price IS NOT NULL OR d.description IS NOT NULL)
+    GROUP BY 1, 2, 3, 4`;
 
   const bySupermarket: Record<string, number> = {};
   const byCategory: Record<string, number> = {};
@@ -21,11 +23,15 @@ const getCounts = sharedList('deal-counts:v3', async () => {
   const byCategoryChain: Record<string, Record<string, number>> = {};
   let total = 0;
   for (const r of rows) {
-    const n = r._count._all;
+    const { n } = r;
+    const category = departmentOf(r.cat, r.sub, r.category);
     total += n;
     if (r.supermarket) bySupermarket[r.supermarket] = (bySupermarket[r.supermarket] ?? 0) + n;
-    if (r.category) byCategory[r.category] = (byCategory[r.category] ?? 0) + n;
-    if (r.category && r.supermarket) (byCategoryChain[r.category] ??= {})[r.supermarket] = n;
+    if (category) byCategory[category] = (byCategory[category] ?? 0) + n;
+    if (category && r.supermarket) {
+      const chains = (byCategoryChain[category] ??= {});
+      chains[r.supermarket] = (chains[r.supermarket] ?? 0) + n;
+    }
   }
   return { bySupermarket, byCategory, byCategoryChain, total };
 }, { warmed: true });

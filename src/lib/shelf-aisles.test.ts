@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { learnAisles, placeAll, placeByAisles, ruleOf, type StoreAisle } from './shelf-aisles';
+
+type A = [store: string, aisle: string];
+const aisles = (list: A[]): StoreAisle[] => list.map(([store, aisle]) => ({ store, aisle }));
+const path = (p: ReturnType<typeof placeByAisles>) => (p ? [p.cat, p.sub, p.leaf].filter(Boolean).join('/') : null);
+const at = (name: string, dept: string | null, ...list: A[]) => path(placeByAisles(name, dept, aisles(list), new Map()));
+
+const CEREAL: A = ['mymarket', 'Πρωινό, Ροφήματα & Καφές > Δημητριακά'];
+const FRUIT = 'Φρούτα & Λαχανικά';
+
+describe('placeByAisles', () => {
+  it('puts a cereal with apple where the store keeps it, not with the fruit', () => {
+    expect(at('Crunchy Apple Κανέλα 375g', FRUIT, CEREAL)).toBe('bakery/cereal');
+    expect(at('Μήλα Φούτζι 1kg', FRUIT, ['mymarket', 'Φρούτα & Λαχανικά > Φρούτα & Λαχανικά'])).toBe('fresh/fruit');
+  });
+
+  it('lets the name choose among the shelves of one aisle', () => {
+    const produce: A = ['mymarket', 'Φρούτα & Λαχανικά > Φρούτα & Λαχανικά'];
+    expect(at('Τομάτες Κιλού', FRUIT, produce)).toBe('fresh/veg');
+    expect(at('Μπανάνες Κιλού', FRUIT, produce)).toBe('fresh/fruit');
+  });
+
+  it('is the name alone when no store says anything', () => {
+    expect(at('Μήλα Φούτζι 1kg', FRUIT)).toBe('fresh/fruit');
+    expect(at('Άγνωστο Προϊόν 100g', null)).toBeNull();
+  });
+
+  it('does not guess from a broad aisle alone', () => {
+    const learned = new Map([['ab|βασικα', new Map<string, string[] | null>([['pasta', null], ['cooking', null], ['canned', null]])]]);
+    expect(placeByAisles('Άγνωστο Προϊόν 100g', null, aisles([['ab', 'Βασικά']]), learned)).toBeNull();
+    expect(path(placeByAisles('Ρύζι Καρολίνα 500g', null, aisles([['ab', 'Βασικά']]), learned))).toBe('pasta/rice');
+  });
+
+  it('keeps appliances off the shelves and coffee filters with the coffee', () => {
+    expect(at('Βραστήρας 1.7lt', null, ['mymarket', 'Κουζίνα, Μικροσυσκευές & Σπίτι > Μικροσυσκευές'])).toBeNull();
+    expect(at('Φίλτρα Καφέ Νο4', null, ['masoutis', 'Είδη Οικιακής > Εργαλεία Κουζίνας'])).toBe('drinks/coffee/filter');
+  });
+
+  it('reads «για Σάντουιτς» in an aisle as bread', () => {
+    expect(at('Καρβέλι Ολικής 500g', null, ['mymarket', 'Αρτοζαχαροπλαστείο & Snacks > Ψωμί για Σάντουιτς'])).toBe('bakery/bread');
+  });
+
+  it('gives each store one voice, and the same answer in any order', () => {
+    const list: A[] = [CEREAL, ['galaxias', 'Σνακς > Μπισκότα'], ['bazaar', 'glyka-almyra-snak-zacharodi'], ['masoutis', 'Πρωινά > Δημητριακά']];
+    const first = at('Crunchy Bites 300g', null, ...list);
+    expect(first).toBe('bakery/cereal');
+    expect(at('Crunchy Bites 300g', null, ...[...list].reverse())).toBe(first);
+    // Two against one.
+    expect(at('Crunchy Bites 300g', null, CEREAL, ['masoutis', 'Πρωινά > Δημητριακά'], ['galaxias', 'Σνακς > Μπισκότα'])).toBe('bakery/cereal');
+  });
+});
+
+describe('ruleOf', () => {
+  it('reads an aisle in Greek and in the slugs of the shops', () => {
+    expect([...(ruleOf({ store: 'mymarket', aisle: CEREAL[1] }) as Map<string, unknown>).keys()]).toEqual(['bakery']);
+    expect([...(ruleOf({ store: 'marketin', aisle: 'trofima-dhmhtriaka-dhmhtriaka-mpares' }) as Map<string, unknown>).keys()]).toContain('bakery');
+  });
+});
+
+describe('learnAisles', () => {
+  const X: StoreAisle = { store: 'masoutis', aisle: 'Χ > Άγνωστος' };
+  const put = (n: number, cat: string, sub: string, a = X) => Array.from({ length: n }, () => ({ place: { cat, sub, leaf: null }, aisles: [a] }));
+
+  it('learns an aisle nearly all of which is one thing', () => {
+    expect([...learnAisles(put(9, 'snacks', 'nuts')).get('masoutis|χ > αγνωστοσ')!.keys()]).toEqual(['snacks']);
+  });
+
+  it('learns nothing from three products', () => {
+    expect(learnAisles(put(3, 'snacks', 'nuts')).size).toBe(0);
+  });
+
+  it('does not take a bare word for one thing when it is two («Λευκά»)', () => {
+    const bare: StoreAisle = { store: 'kritikos', aisle: 'Λευκά' };
+    expect(learnAisles([...put(6, 'drinks', 'wine', bare), ...put(4, 'cheese', 'white', bare)]).size).toBe(0);
+  });
+});
+
+describe('placeAll', () => {
+  it('places what the name does not tell by what stands beside it', () => {
+    const X = aisles([['masoutis', 'Χ > Άγνωστος']]);
+    const nuts = ['Φιστίκια Αιγίνης 200g', 'Αμύγδαλα Ωμά 200g', 'Κάσιους 150g', 'Καρύδια Ψίχα 200g', 'Φουντούκια 200g'];
+    const placed = placeAll([...nuts, 'Mixed Party 250g'].map((name) => ({ name, dept: null, aisles: X })));
+    expect(placed.map(path)).toEqual(Array(6).fill('snacks/nuts'));
+  });
+});

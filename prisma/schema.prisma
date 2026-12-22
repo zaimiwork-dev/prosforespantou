@@ -422,6 +422,9 @@ model ChainProductMapping {
   // (2026-11-23). Product.name can be another store's wording when the item was
   // matched by name; barcode matching (lib/barcode-links) needs this one.
   itemName      String?   @map("item_name")
+  // The aisle the store itself keeps the item in, saved by every catalog run
+  // (lib/item-aisles.mjs). It decides our shelf: src/lib/shelf-aisles.ts.
+  aisle         String?
   createdAt     DateTime @default(now()) @map("created_at")
   product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 

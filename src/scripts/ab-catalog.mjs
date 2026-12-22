@@ -90,6 +90,7 @@ function toCatalogItem(p) {
     imageUrl: pickImage(p.images),
     brand: p.manufacturerName?.trim() || null,
     barcode: null,                           // AB exposes no GTIN
+    aisle: p.firstLevelCategory?.name?.trim() || null, // the department; AB tells no more
     baseline: true,
   };
 }

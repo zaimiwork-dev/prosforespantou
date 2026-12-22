@@ -23,7 +23,7 @@ const DRY_RUN = process.env.DRY_RUN === '1';
 
 async function run() {
   const { ingestCatalog } = await import('./lib/ingest-catalog.mjs');
-  const { loadCatalog, loadOffers } = await import('./lib/marketin-api.mjs');
+  const { loadCatalog, loadOffers, aisleSlug } = await import('./lib/marketin-api.mjs');
   console.log(`🗂️ Market In catalogue${DRY_RUN ? ' (DRY_RUN)' : ''}`);
   const { items: listed, stated, partial } = await loadCatalog({ cachePath: process.env.MARKETIN_CACHE });
   const onOffer = new Set();
@@ -37,6 +37,7 @@ async function run() {
     price: it.price,
     imageUrl: it.imageUrl,
     brand: it.brand,
+    aisle: aisleSlug(it.url),
     baseline: !onOffer.has(it.id),
   }));
   console.log(`   ${items.length} items (departments state ${stated}), ${onOffer.size} on offer today`);

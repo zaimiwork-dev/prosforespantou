@@ -16,7 +16,9 @@
 // fills in.
 //
 // items: [{ chainItemcode, name, price, imageUrl?, brand?, unitInfo?, barcode?,
-//           description?, baseline? }]
+//           description?, baseline?, aisle? (or category?) }]
+//   aisle           → where the store keeps it («Πρωινά > Δημητριακά»), saved for
+//                     lib/shelf-aisles; see lib/item-aisles.
 //   baseline:false  → create/keep the Product + SKU mapping but DON'T snapshot a
 //                     shelf price (use for rows whose `price` is a promo price,
 //                     e.g. an on-offer card — its real shelf price arrives on a
@@ -32,6 +34,7 @@
 import { revalidateSite } from './revalidate-site.mjs';
 import { SM_MAPPING, normalizeBarcode, matchableBarcode, withDbRetry } from './ingest-offers.mjs';
 import { recordItemBarcodes, recordItemNames } from './item-barcodes.mjs';
+import { recordItemAisles } from './item-aisles.mjs';
 import { normItemcode, fetchLatestRows, bumpLastSeen, pickSnapshotIdsToBump, planNormalSnapshots } from './snapshot-seen.mjs';
 import {
   evaluateVolume,
@@ -445,6 +448,14 @@ export async function ingestCatalog({
     console.log(`      barcodes recorded: ${bc.rows} (source ${source})${writeMappings ? `, store names updated: ${out.namesUpdated}` : ''}`);
   } catch (e) {
     out.warnings.push(`barcode/name recording failed (non-fatal): ${e.message}`);
+  }
+  if (writeMappings) {
+    try {
+      const a = await recordItemAisles(prisma, chain, valid);
+      if (a.items) console.log(`      aisles: ${a.items} items, ${a.updated} updated`);
+    } catch (e) {
+      out.warnings.push(`aisle recording failed (non-fatal): ${e.message}`);
+    }
   }
 
   if (out.errors > 0) {

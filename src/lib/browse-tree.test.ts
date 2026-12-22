@@ -338,6 +338,30 @@ describe('milk and cheese kinds', () => {
     expect(at('Noodles Κοτόπουλο High Protein Meals 350g', 'Κατεψυγμένα')).toBe('frozen/meat');
   });
 
+  it('keeps fruit in the name of other things out of the fruit (12-22)', () => {
+    const FRUIT = 'Φρούτα & Λαχανικά';
+    expect(at('Δημητριακά με Μήλο & Κανέλα 375g', FRUIT)).toBe('bakery/cereal');
+    expect(at('ΦΑΓΕ Fruyo Επιδόρπιο Γιαουρτιού Μπανάνα 170g', FRUIT)).toBe('dairy/yogurt');
+    expect(at('Ντόνατ Φράουλα 60g', FRUIT)).toBe('bakery/pastry');
+    expect(at('Μαρμελάδα Βερίκοκο 370g', FRUIT)).toBe('bakery/spreads');
+    expect(at('Liposan Κεράσι 4.8g', FRUIT)).toBe('care/women');
+    expect(at('Ξύδι από Κρασί 400ml', 'Κάβα')).toBe('cooking/oil');
+    expect(at('Πατάτες Baby 1kg', 'Βρεφικά Είδη')).toBe('fresh/veg');
+    expect(at('Αρνάκι Γάλακτος Νωπό', 'Κρέας & Ψάρι')).toBe('meat/meat');
+    expect(at('Φρουτοσαλάτα Ανανάς Ακτινίδιο 200g', 'Σαλάτες & Αλοιφές')).toBe('fresh/fruit');
+    expect(at('Farmer Κομπόστα Φρουτοσαλάτα 500g', 'Σαλάτες & Αλοιφές')).toBe('canned/veg');
+    expect(at('Σχοινόπρασο Εγχώριο 25g', FRUIT)).toBe('fresh/veg'); // no «οίνος»
+    expect(at('Φυστικοβούτυρο Τραγανό 350g', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('bakery/spreads');
+    expect(at('Μπάρα Χουρμά Φυστικοβούτυρο 35g', null)).toBe('bakery/bars');
+  });
+
+  it('keeps household things and food with the same words apart (12-22)', () => {
+    expect(at('Γκαζόζα ΕΨΑ 330ml', 'Κάβα')).toBe('drinks/soft');
+    expect(at('Φέτα ΠΟΠ Δοχείο 1kg', 'Τυριά & Αλλαντικά')).toBe('cheese/white/feta');
+    expect(at('Χάρτινα Καλαμάκια 50τεμ', HOME)).toBe('home/kitchen');
+    expect(at('Καλαμάκια Κοτόπουλο Νωπά 500g', 'Κρέας & Ψάρι')).toMatch(/^meat\//);
+  });
+
   it('knows whose photo may stand for a whole group', () => {
     expect(isFace('meat', 'poultry', 'Mimikos Κοπανάκια Κοτόπουλο Ελληνικό Νωπό 590gr')).toBe(true);
     expect(isFace('meat', 'poultry', 'MAGGI Air Fryer Mix Cheesy Crispy Chicken 70g')).toBe(false);
