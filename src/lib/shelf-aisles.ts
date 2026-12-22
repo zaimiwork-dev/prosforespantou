@@ -43,6 +43,7 @@ const RULES: [RegExp, string][] = [
   [/βρεφ|μωρο|vrefi/, 'baby care/oral'],
 
   // Not food and not care: no shelf here.
+  [/βαλιτσ|παντοφλ|καλσον|σακιδια|sxolika|aksesouar-(gunaikeia|ompreles)|khpou|ποτιστηρ|πιστολακια|φραπεδιερ|πολυπριζ|θερμαντικα|ηχεια|φορητα ψυγεια|τσαντεσ δωρων|κουπεσ & μπολ|> χαλια$|> πετσετεσ( >|$)|> μπαλονια/, NONE],
   [/παιχνιδ|ψυχαγωγ|ειδη σχεδιου|γραφικη υλη|στυλο|αρχειοθετ|γραφη ,|γραφειου|ζωγραφικη|τετραδια|χειροτεχν|χριστουγενν|chartopol|vivliopol/, NONE],
   [/ηλεκτρικεσ συσκευ|ηλεκτρολογ|μπαταρι|μικροσυσκευεσ$|mikrosuskeu|hlektri|hlektrolog|mpatari|τοστιερ|καφετιερ|σιδερα ατμου|χαρτοταιν|κολλητικεσ ταιν|autokollhtes/, NONE],
   [/ειδη αυτοκιν|αξεσουαρ αυτοκιν/, 'home/clean'],
@@ -122,7 +123,7 @@ const RULES: [RegExp, string][] = [
   [/σαντουιτσ|santo[uy]its/, 'canned/meals'],
   [/salates-synod/, 'fresh/salads cheese/dips'],
   [/σαλατεσ[ ,&]+αλοιφ|salates-aloif/, 'cheese/dips'],
-  [/(allantika|orektika)-delicat/, 'cheese cooking canned meat snacks pasta'],
+  [/(allantika|orektika)-delicat/, 'cheese/deli,dips,spread,white,yellow cooking canned meat snacks pasta'],
   [/ετοιμα φαγητα & ζωμοι/, 'canned/meals cooking pasta bakery/pies cheese/dips'],
   [/ετοιμ[αο] (φαγητ|γευμ)[^>]*$|etoima-(fa|ge)|etoima-freska|ετοιμα γευματα > γευμ/, 'canned/meals cheese/dips fresh/salads'],
   [/μανιταρια[,-]? .*λαχανικα$/, 'canned/veg,meals cooking/olives,sauces'],
@@ -142,6 +143,8 @@ const RULES: [RegExp, string][] = [
   [/(δημητριακ|dimitriak|dhmhtriak).*(μπαρ|mpar)|mpares-dimitr|πρωινο.*> μπαρεσ$/, 'bakery/bars,cereal snacks/crackers,nuts'],
 
   [/αλλαντικα & deli > τυρια, αλλ/, 'cheese cooking/olives'],
+  [/τυρια, αλλαντικα > αλλαντικα/, 'cheese/deli,dips,spread'],
+  [/τυρια, αλλαντικα > τυρια > λευκ/, 'cheese/white,spread,yellow'],
   [/τυρια|τυροκομ|τυρι |αλλαντικ|tyrokom|turokom|tyria-|allantik/, 'cheese'],
 
   // The fridge.
@@ -179,6 +182,7 @@ const RULES: [RegExp, string][] = [
 
   // Drinks.
   [/^ab\|καβα/, 'drinks snacks/nuts,salty'],
+  [/ποτα > (cognac|gin|liqueur|rum|sambuca|tequila|vodka|whisky|ουζο|τσιπουρο)/, 'drinks/spirits'],
   [/κρασι(α|ων)[^>]*$|κρασιων >|krasia-/, 'drinks/wine,spirits'],
   [/αλκοολουχα ποτα[^>]*$|oinopneumat/, 'drinks/spirits,wine,beer'],
   [/(κρυο|παγωμενο) τσαι/, 'drinks/soft,tea'],
@@ -295,8 +299,12 @@ function mostSaid<T>(xs: T[]): T[] {
 const EXACT_FIRST = ['galaxias', 'marketin', 'mymarket', 'masoutis', 'sklavenitis', 'kritikos'];
 const rank = (store: string) => (EXACT_FIRST.indexOf(store) + 1 || (BROAD_STORES.has(store) ? 99 : 50));
 
+// Sold in supermarkets, but no shelf of ours in any aisle.
+const NEVER = /(^|\s)(βαλιτσ|παντοφλ|καλτσοπαντοφλ|σαγιοναρ|γαλοτσ|μπαλονι|σεσουαρ|multistyler|καλσον|καλτσακι|kαλτσακι|τηλεφωνο ντουσ)/;
+
 /** The product's shelf: its name, corrected by the aisles it stands in. */
 export function placeByAisles(name: string, dept: string | null | undefined, aisles: StoreAisle[], learned: Map<string, AisleShelves>): BrowsePlace | null {
+  if (NEVER.test(norm(name))) return null;
   const own = browsePlace(name, dept);
 
   // One voice per store; its most exact aisle speaks. Of two as exact («καθαριστικό
@@ -306,16 +314,18 @@ export function placeByAisles(name: string, dept: string | null | undefined, ais
   const says: AisleShelves[] = [];
   let sure = false;
   let none = 0;
+  let exact = 0; // stores with aisles, not just departments, that do have a shelf
   for (const store of [...new Set(aisles.map((a) => a.store))].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))) {
     const at = aisles.filter((a) => a.store === store).map((a) => shelvesOf(a, learned)).filter((p) => p != null);
     const best = at.filter((p) => p !== NONE)
       .sort((a, b) => Math.floor(width(a.may) / 9) - Math.floor(width(b.may) / 9) || agrees(a.may) - agrees(b.may) || width(a.may) - width(b.may))[0];
-    if (best) { says.push(best.may); sure ||= best.sure; } else if (at.length) none++;
+    if (best) { says.push(best.may); sure ||= best.sure; if (!BROAD_STORES.has(store)) exact++; } else if (at.length) none++;
   }
   // A kind that is one thing in every name («noodles») needs no aisle, but the freezer's.
   const frozen = says.length > 0 && says.every((s) => s.size === 1 && s.has('frozen'));
   if (own && !frozen && isKnownKind(name)) return own;
-  if (none > says.length) return null;
+  // «Καθαριότητα & Οικιακά» of a store that tells no more does not answer another's «Εργαλεία Κουζίνας».
+  if (none > says.length || (none > 0 && exact === 0)) return null;
   if (!says.length) return own;
   // «Γκαζόζα» is no camping gas: the shelf of drinks says so. Household aisles
   // do hold kettles, unless they are for one thing.

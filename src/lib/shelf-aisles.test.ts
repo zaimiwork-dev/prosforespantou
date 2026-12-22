@@ -76,6 +76,29 @@ describe('learnAisles', () => {
   });
 });
 
+describe('what has no shelf, and drinks by their aisle', () => {
+  const OIKIAKA: A = ['bazaar', 'kathariotita-oikiaka-eidi'];
+  it('keeps suitcases, slippers, tights, hairdryers and balloons off the shelves', () => {
+    expect(at('Artisti Italiani Oslo Βαλίτσα Ταξιδίου 52cm', null, ['masoutis', 'Είδη Οικιακής > Βαλίτσες Ταξιδίου'])).toBeNull();
+    expect(at('Mitsuko Παντόφλα Ανδρική 41-45', 'Προσωπική Φροντίδα', ['mymarket', 'Προσωπική Φροντίδα > Παπούτσια, Παντόφλες'])).toBeNull();
+    expect(at('BIC Molas Καλσόν 20D Medium', 'Προσωπική Φροντίδα', ['bazaar', 'ygeia-and-omorfia'])).toBeNull();
+    expect(at('Primo Σεσουάρ Μαύρο 2000W', null, OIKIAKA)).toBeNull();
+    expect(at('Swan Μπαλόνια No26 10τεμ.', null, ['masoutis', 'Είδη Οικιακής > Είδη Πάρτυ'])).toBeNull();
+  });
+
+  it('does not let a store with departments only answer another store\'s exact aisle', () => {
+    expect(at('Uhu Κόλλα Power 33ml', null, OIKIAKA, ['mymarket', 'Εποχιακά > Υλικά Χειροτεχνίας'])).toBeNull();
+  });
+
+  it('knows spirits, pickles, carpet cleaner and white cheese', () => {
+    expect(at('Hennessy V.S. 700ml', 'Κάβα', ['mymarket', 'Μπύρες, Αναψυκτικά, Κρασιά & Ποτά > Cognac'])).toBe('drinks/spirits');
+    expect(at('Αμβροσία Αλκοολούχο Ποτό 30% 200ml', 'Κάβα')).toBe('drinks/spirits');
+    expect(at('Αγρόκτημα Πίκλες Σε Βάζο 370g', null, ['bazaar', 'allantika-delicatessen'])).toBe('cooking/olives');
+    expect(at('Εύρηκα Καθαριστικό για Χαλιά Spray 750ml', null, ['mymarket', 'Κουζίνα, Μικροσυσκευές & Σπίτι > Χαλιά'])).toBe('home/clean');
+    expect(at('Καλαθάκι Λήμνου Π.Ο.Π. Χρυσάφης Δοχείο', null, ['galaxias', 'Τυριά, Αλλαντικά > Τυριά > Λευκό'])).toBe('cheese/white');
+  });
+});
+
 describe('placeAll', () => {
   it('places what the name does not tell by what stands beside it', () => {
     const X = aisles([['masoutis', 'Χ > Άγνωστος']]);
