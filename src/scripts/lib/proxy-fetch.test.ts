@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { getGlobalDispatcher, setGlobalDispatcher } from 'undici';
-// @ts-expect-error — plain .mjs module without type declarations
 import { installProxyFromEnv, maskProxyUrl, _resetForTest } from './proxy-fetch.mjs';
 
 describe('maskProxyUrl', () => {

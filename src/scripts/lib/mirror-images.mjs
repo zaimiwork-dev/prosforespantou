@@ -27,6 +27,7 @@ export const BUCKET = 'chain-images';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY → { url, key } or null when unset.
+/** @param {Record<string, string | undefined>} [env] */
 export function resolveStorageConfig(env = process.env) {
   const url = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const key = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();

@@ -37,6 +37,7 @@ function maskProxyUrl(url) {
 
 // Install the global proxy dispatcher if PROXY_URL is set. Idempotent.
 // Returns { enabled, url } so callers can log/branch.
+/** @param {Record<string, string | undefined>} [env] */
 export function installProxyFromEnv(env = process.env) {
   const url = (env.PROXY_URL || '').trim();
   if (!url) return { enabled: false, url: null };

@@ -76,7 +76,6 @@ export function freshShelfChains(
 // narrower structural one, and the query below is fixed anyway.
 type IngestRunReader = {
   ingestRun: {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     findMany(args: any): Promise<FeedRun[]>;
   };
 };

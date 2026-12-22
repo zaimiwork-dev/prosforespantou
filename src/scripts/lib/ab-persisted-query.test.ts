@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-// @ts-expect-error — plain .mjs helper, no types
 import { extractScriptUrls, findHashesNear, KNOWN_PQ_HASH } from './ab-persisted-query.mjs';
 
 const H1 = 'a'.repeat(64);

@@ -6,7 +6,7 @@ import { athensDate, athensDay, newsletterBody, offerCount, pickNewsletter, savi
 let n = 0;
 const card = (over: Partial<DealCard> = {}): DealCard => ({
   id: `d${++n}`, productId: null, chain: 'ab', name: 'Γάλα 1lt', title: 'Γάλα', size: '1lt', category: 'Γαλακτοκομικά',
-  price: 1.2, originalPrice: null, percent: null, unit: null, baseline: null, verdict: null, compareChains: 1,
+  price: 1.2, originalPrice: null, percent: null, unit: null, piece: null, baseline: null, verdict: null, compareChains: 1,
   isCheapest: false, imageUrl: 'https://x/img.jpg', validFrom: '', validUntil: '', datesFromSource: false, updatedAt: '',
   sources: [], featured: null, essential: null, sticker: null, points: false, ...over,
 });

@@ -221,8 +221,9 @@ describe('nameSimilarity', () => {
 
 describe('filterComparable', () => {
   const mk = (name: string, chain: string, id: string) => ({ name, chain, id });
-  const getName = (c: { name: string }) => c.name;
-  const getChain = (c: { chain: string }) => c.chain;
+  type Row = ReturnType<typeof mk>;
+  const getName = (c: Row) => c.name;
+  const getChain = (c: Row) => c.chain;
 
   it('keeps the right product and drops mis-mapped siblings (user-reported case)', () => {
     const candidates = [

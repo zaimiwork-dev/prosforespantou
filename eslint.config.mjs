@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // The Expo app has its own toolchain (mobile/package.json: expo lint).
     "mobile/**",
+    // Local experiments and saved store pages, never committed.
+    ".local-scratch/**",
   ]),
 ]);
 

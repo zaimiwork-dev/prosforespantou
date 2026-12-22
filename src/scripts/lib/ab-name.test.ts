@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error — plain .mjs script helper
 import { abItemName, abSticker } from './ab-name.mjs';
 import { unitPrice } from '../../lib/pack-info';
 

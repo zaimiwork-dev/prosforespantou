@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-// @ts-expect-error — plain .mjs module without type declarations
 import { resolveStorageConfig, mirrorImages, mirrorPathFor, publicUrlFor, BUCKET } from './mirror-images.mjs';
 
 const originalFetch = globalThis.fetch;
