@@ -52,6 +52,10 @@ export function isMonoOffer(o: { offerType?: string | null; originalPrice?: numb
 // genuine price change and becomes the usual price — the reason the earlier
 // 90-day MEDIAN was rejected (it lagged every real price rise, see above).
 export const USUAL_PRICE_WINDOW_DAYS = 90;
+/** How far back callers load regular prices: a price is written once, when it changes. */
+export const SHELF_HISTORY_DAYS = 400;
+/** How far back a ΜΟΝΟ price is evidence of a standing price (isStandingPrice). */
+export const MONO_HISTORY_DAYS = 180;
 export const NEW_NORMAL_DAYS = 30;
 
 /**
@@ -84,9 +88,11 @@ export function usualShelfPrice(snapshots: ShelfSnapshotInput[], now: Date = new
 }
 
 // The chain's normal shelf price for a product, or null: its usual price
-// (usualShelfPrice), dated by the feed run that last confirmed the catalogue,
-// and only while that feed is alive. `normalSnapshots` must already be
-// kind='normal' for that product (any chain; filtered here).
+// (usualShelfPrice), dated by the last catalogue run that had it, and only
+// while the store still lists it (pickShelfRows). `normalSnapshots` must
+// already be kind='normal' for that item (any chain; filtered here), with
+// `lastSeenAt` and SHELF_HISTORY_DAYS of history. One product record can hold
+// several items of a chain: pass the offer's own (offerItemSnapshots).
 export function shelfPriceFor({
   supermarket,
   normalSnapshots,

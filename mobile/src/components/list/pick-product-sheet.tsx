@@ -97,7 +97,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
                     <View style={styles.thumb} />
                   )}
                   <View style={styles.body}>
-                    <Text style={styles.name} numberOfLines={3}>
+                    <Text style={styles.name} numberOfLines={5}>
                       {d.title || d.name}
                       {d.size ? <Text style={styles.size}> {d.size}</Text> : null}
                     </Text>

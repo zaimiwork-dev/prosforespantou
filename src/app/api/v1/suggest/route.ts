@@ -8,6 +8,7 @@
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
+import { catalogIndex } from '@/lib/catalog-search';
 import { suggest } from '@/lib/suggest';
 import { ok, fail, param, rateLimited, timed } from '@/lib/api/respond';
 
@@ -23,6 +24,8 @@ export async function GET(req: Request) {
     // Typeahead has to feel instant, so the two halves are timed and sent as
     // Server-Timing (visible in curl -D and browser dev tools): `index` is the
     // cached index read, `match` the scan over it.
+    // Somebody is typing: get the product names ready for the search that follows.
+    void catalogIndex();
     const t0 = performance.now();
     const index = await getSuggestIndex();
     const t1 = performance.now();

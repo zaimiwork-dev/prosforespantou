@@ -11,11 +11,12 @@ import { getOfferTree } from '@/actions/get-offer-tree';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { forYouPool } from '@/lib/for-you-index';
 import { forgetCopies, listBuildTimes } from '@/lib/shared-list';
+import { similarPool } from '@/lib/similar-pool';
 
 export async function warmLists(): Promise<Record<string, number>> {
   forgetCopies();
   // Together, so that they share one read of the offers (lib/live-offers).
-  await Promise.all([getFeed({ layout: 'v2' }), forYouPool(), getSuggestIndex()]);
+  await Promise.all([getFeed({ layout: 'v2' }), forYouPool(), getSuggestIndex(), similarPool()]);
   // The first page of Προσφορές, and the website's home.
   await Promise.all([getActiveDeals(24), getTopDeals(20), getEndingSoonDeals(10)]);
   // The counts and the «Όλα τα προϊόντα» tree come with these two.

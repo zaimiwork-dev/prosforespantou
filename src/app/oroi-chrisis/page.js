@@ -77,7 +77,7 @@ export default function TermsPage() {
         την προστασία που σου παρέχει η νομοθεσία της χώρας διαμονής σου εντός της ΕΕ.
       </p>
 
-      <H2>9. Επικοινωνία</H2>
+      <div id="epikoinonia" style={{ scrollMarginTop: 90 }}><H2>9. Επικοινωνία</H2></div>
       <p>
         Για ερωτήσεις σχετικά με τους όρους:{' '}
         <a href="mailto:zaimiwork@gmail.com" style={{ color: '#009de0' }}>zaimiwork@gmail.com</a>.

@@ -89,13 +89,19 @@ export async function searchDeals(query: string, supermarket?: string | string[]
   return (await searchDealsFaceted(query, supermarket, prefer)).rows;
 }
 
+// Offers returned: the most relevant ones, or everything of one kind when the
+// shopper picked it (a chip «Φέτα (92)» must open 92, site test 2026-12-22).
+const PAGE = 60;
+const KIND_PAGE = 200;
+
+// total: how many were found for this view, shown or not.
 // type: one «what kind?» key from `facets` (lib/search-facets) — only results of
 // that kind. facets always describe the whole candidate set, not the filtered
 // page, so the chips stay put while one is chosen.
 export async function searchDealsFaceted(query: string, supermarket?: string | string[], prefer: string[] = [], type?: string) {
   return await Sentry.withServerActionInstrumentation('searchDeals', { recordResponse: true }, async () => {
     type Strong = Prisma.DiscountGetPayload<{ include: { store: true; leaflet: true; product: true } }> & { strongMatch: boolean };
-    const none = { rows: [] as Strong[], facets: [] as TypeFacet[] };
+    const none = { rows: [] as Strong[], facets: [] as TypeFacet[], total: 0 };
     if (!query || query.trim().length < 2) return none;
 
     try {
@@ -129,9 +135,11 @@ export async function searchDealsFaceted(query: string, supermarket?: string | s
       const kinds = all.map((r) => typeOf(r.deal));
       const { facets, pool } = planTypeFacets(kinds, all.map((r) => isStrongMatch(r.score, all[0].score, r.plain)));
       // A type filter keeps what the chip counted: the same pool, that kind.
-      const ranked = (type ? all.filter((_, i) => pool[i] && kinds[i]?.key === type) : all).slice(0, 60);
+      const matched = type ? all.filter((_, i) => pool[i] && kinds[i]?.key === type) : all;
+      const total = matched.length;
+      const ranked = matched.slice(0, type ? KIND_PAGE : PAGE);
       const topIds = ranked.map((r) => r.deal.id);
-      if (topIds.length === 0) return { rows: [] as Strong[], facets };
+      if (topIds.length === 0) return { rows: [] as Strong[], facets, total };
       // About as good as the best match (lib/search-rank isStrongMatch); the
       // app's price sorts keep these first. The website ignores it.
       const strong = new Set(ranked.filter((r) => isStrongMatch(r.score, ranked[0].score, r.plain)).map((r) => r.deal.id));
@@ -160,7 +168,7 @@ export async function searchDealsFaceted(query: string, supermarket?: string | s
         const sources = foldedSources.get(id);
         return [{ ...row, strongMatch: strong.has(id), ...(sources ? { sources } : {}) }];
       });
-      return { rows, facets };
+      return { rows, facets, total };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error searching deals:', error);

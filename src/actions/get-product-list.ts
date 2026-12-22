@@ -17,6 +17,7 @@ import { isStrongMatch } from '@/lib/search-rank';
 import { planTypeFacets, typeOf } from '@/lib/search-facets';
 import { isBrowsePath } from '@/lib/browse-tree';
 import { resolveImage } from '@/lib/api/deal-card';
+import { storedSize } from '@/lib/pack-info';
 import { sharedList } from '@/lib/shared-list';
 import { LIST_CAP, assignBrands, orderList, storePrices, type ListProduct, type ProductListResponse } from '@/lib/product-list';
 
@@ -124,7 +125,7 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
     product: {
       id: r.p.id,
       name: r.p.name,
-      size: r.p.unitInfo,
+      size: storedSize(r.p.unitInfo),
       image: resolveImage({ imageUrl: r.p.imageUrl, product: null }),
       brand: r.p.brand,
       type: pool[i] && kinds[i] && typeKeys.has(kinds[i]!.key) ? kinds[i]!.key : null,

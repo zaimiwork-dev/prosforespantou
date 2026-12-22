@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { netQuantity, parsePack, perUnitPrice, piecePrice, prettySize, sameNetSize, sizeConflict, sizeLinkAction, splitNameAndSize, unitPrice } from './pack-info';
+import { netQuantity, parsePack, perUnitPrice, piecePrice, prettySize, sameNetSize, sizeConflict, sizeLinkAction, splitNameAndSize, storedSize, unitPrice } from './pack-info';
 
 // €/κιλό-€/λίτρο — the shelf-label number. Names are real DB rows.
 describe('unitPrice', () => {
@@ -346,5 +346,16 @@ describe('sizeLinkAction', () => {
     expect(sizeLinkAction(true, false)).toBe('allow');
     expect(sizeLinkAction(false, true)).toBe('refuse');
     expect(sizeLinkAction(true, true)).toBe('log');
+  });
+});
+
+describe('storedSize', () => {
+  it('keeps a size, never an old price per kilo', () => {
+    expect(storedSize('650 g')).toBe('650 g');
+    expect(storedSize(' 1,5 lt ')).toBe('1,5 lt');
+    expect(storedSize('13.25€/κιλ')).toBeNull();
+    expect(storedSize('0.069€/μεζ')).toBeNull();
+    expect(storedSize('-')).toBeNull();
+    expect(storedSize(null)).toBeNull();
   });
 });

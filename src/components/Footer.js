@@ -82,6 +82,7 @@ export function Footer() {
           <a href="/aporrito" style={{ color: '#666', textDecoration: 'none' }}>Απόρρητο</a>
           <a href="/cookies" style={{ color: '#666', textDecoration: 'none' }}>Cookies</a>
           <a href="/oroi-chrisis" style={{ color: '#666', textDecoration: 'none' }}>Όροι Χρήσης</a>
+          <a href="/oroi-chrisis#epikoinonia" style={{ color: '#666', textDecoration: 'none' }}>Επικοινωνία</a>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event('open-consent'))}

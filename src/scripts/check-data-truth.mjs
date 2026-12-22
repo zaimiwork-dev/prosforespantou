@@ -40,7 +40,13 @@ import { withPublicDealVisibility } from '../lib/public-deal-filters.ts';
 import { freeFromConflict } from '../lib/free-from.ts';
 import { fetchFeedHealth, feedAlarms } from '../lib/pipeline-health.ts';
 
-const { default: prisma } = await import('../lib/prisma.ts');
+const { default: client } = await import('../lib/prisma.ts');
+const { withDbRetry } = await import('./lib/ingest-offers.mjs');
+// Only reads here, so anything may be asked again: on 2026-12-21 one slow
+// answer («statement timeout») ended the check before it had checked anything.
+const prisma = client.$extends({
+  query: { $allOperations: ({ model, operation, args, query }) => withDbRetry(`${model ?? ''} ${operation}`.trim(), () => query(args)) },
+});
 
 
 const BASE = (process.env.BASE || 'https://prosforespantou.gr').replace(/\/$/, '');

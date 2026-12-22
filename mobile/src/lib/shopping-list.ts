@@ -108,15 +108,23 @@ export function addShelfToList(it: { chain: string; code: string; name: string; 
   });
 }
 
-type ListableOffer = Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'> & Partial<Pick<DealCard, 'category'>>;
+type ListableOffer = Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'> & Partial<Pick<DealCard, 'category' | 'size'>>;
 
 // A deliberate act on an offer teaches the «Για σένα» rail (lib/taste).
 const tasteOf = (offer: ListableOffer) => ({ offerId: offer.id, productId: offer.productId, title: offer.title || offer.name, category: offer.category ?? null, chain: offer.chain });
 
+// With its size: «ΝΟΥΝΟΥ Στραγγιστό 5%» alone does not say which tub to take
+// (tester 2026-12-22). A card keeps the size apart from the title.
+export function listName(offer: Pick<DealCard, 'name' | 'title'> & { size?: string | null }): string {
+  const title = offer.title || offer.name;
+  const flat = (s: string) => s.toLowerCase().replace(/\s+/g, '');
+  return offer.size && !flat(title).includes(flat(offer.size)) ? `${title} ${offer.size}` : title;
+}
+
 const offerItem = (offer: ListableOffer, quantity: number, checked = false): ListItem => ({
   id: offer.id,
   productId: offer.productId,
-  name: offer.title || offer.name,
+  name: listName(offer),
   chain: offer.chain,
   price: offer.price,
   imageUrl: offer.imageUrl,
@@ -155,14 +163,25 @@ export function replaceNoteWithOffer(noteId: string, offer: ListableOffer, count
   });
 }
 
+/** «Αναίρεση» after a removal: the line goes back where it was. */
+export function putBack(item: ListItem, index: number) {
+  return store.update((items) => (items.some((i) => i.id === item.id) ? items : [...items.slice(0, index), item, ...items.slice(index)]));
+}
+
+/** Resolves to where the line was, for putBack. */
 export function removeFromList(id: string) {
   let gone: ListItem[] = [];
+  let index = 0;
   return store
     .update((items) => {
       gone = items.filter((i) => i.id === id);
+      index = Math.max(0, items.findIndex((i) => i.id === id));
       return items.filter((i) => i.id !== id);
     })
-    .then(() => trackRemoved(gone));
+    .then(() => {
+      trackRemoved(gone);
+      return index;
+    });
 }
 
 export function changeQuantity(id: string, delta: number) {

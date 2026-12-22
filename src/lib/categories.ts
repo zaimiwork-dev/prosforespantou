@@ -95,7 +95,8 @@ const RULES: { dept: string; terms: string[] }[] = [
     'χαρτινες θηκες', 'συλλεκτης υγρασιας',
   ] },
   // Adult incontinence must beat the Βρεφικά 'πανες' keyword.
-  { dept: 'Προσωπική Φροντίδα', terms: ['ακρατειας', 'tena'] },
+  // «Αντιπιτυριδικό σαμπουάν» holds «τυρι»: it sat with the cheeses.
+  { dept: 'Προσωπική Φροντίδα', terms: ['ακρατειας', 'tena', 'πιτυριδ'] },
   { dept: 'Βρεφικά Είδη', terms: [
     'βρεφικ', 'πανες', 'πανα ', 'pampers', 'babylino', 'μωρομαντηλ', 'μωρου',
     'βρεφικη', 'baby', 'βρεφικο γαλα', 'κρεμα αλλαγης', 'πιπιλ', 'μπιμπερο', 'babycare', 'gerber', 'μπουκιτσες',

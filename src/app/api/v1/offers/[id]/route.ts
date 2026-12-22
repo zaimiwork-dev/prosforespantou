@@ -45,6 +45,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       getPriceHistory(offer.productId, {
         days: 90,
         supermarket: offer.supermarket,
+        chainItemcode: offer.chainItemcode ?? null,
         currentPrice: Number(offer.discountedPrice),
       }),
       getPriceTimeline(offer.productId, {

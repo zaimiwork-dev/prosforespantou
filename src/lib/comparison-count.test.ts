@@ -84,12 +84,12 @@ describe('comparisonChainCount', () => {
     expect(rows.map((r) => r.supermarket)).toEqual(['ab']);
   });
 
-  it('an old snapshot from a fresh feed still counts (stable prices have no recent row)', () => {
+  it('an old snapshot the feed saw yesterday still counts (stable prices have no recent row)', () => {
     const n = comparisonChainCount({
       source,
       clusterOffers: [],
       barcodeBacked: true,
-      snapshots: [{ supermarket: 'ab', price: 1.85, recordedAt: daysAgo(40) }],
+      snapshots: [{ supermarket: 'ab', price: 1.85, recordedAt: daysAgo(190), lastSeenAt: daysAgo(1) }],
       freshChains: FRESH,
       verdictOf: ALL_SAME,
       now: NOW,

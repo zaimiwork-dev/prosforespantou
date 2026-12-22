@@ -15,19 +15,24 @@ describe('isMonoOffer', () => {
 });
 
 describe('shelfPriceFor', () => {
-  it('takes the LATEST shelf price of the offer’s own chain, dated by the feed run', () => {
+  it('takes the LATEST shelf price of the offer’s own chain, dated by the run that last had it', () => {
     const snaps = [
       { supermarket: 'ab', price: 5.56, recordedAt: daysAgo(80) },
-      { supermarket: 'ab', price: 6.95, recordedAt: daysAgo(40) }, // price rose; a median would lag
+      { supermarket: 'ab', price: 6.95, recordedAt: daysAgo(40), lastSeenAt: daysAgo(1) }, // price rose; a median would lag
       { supermarket: 'lidl', price: 4.99, recordedAt: daysAgo(3) },
     ];
     expect(shelfPriceFor({ supermarket: 'ab', normalSnapshots: snaps, freshChains: fresh, now }))
       .toEqual({ price: 6.95, checkedAt: daysAgo(1) });
   });
 
-  it('keeps a stable price older than 90 days (snapshots are written only on change)', () => {
-    const snaps = [{ supermarket: 'ab', price: 2.1, recordedAt: daysAgo(150) }];
+  it('keeps a price that never changed since the first run (snapshots are written only on change)', () => {
+    const snaps = [{ supermarket: 'ab', price: 2.1, recordedAt: daysAgo(190), lastSeenAt: daysAgo(1) }];
     expect(shelfPriceFor({ supermarket: 'ab', normalSnapshots: snaps, freshChains: fresh, now })?.price).toBe(2.1);
+  });
+
+  it('says nothing about an item the store has not listed for over a month', () => {
+    const snaps = [{ supermarket: 'ab', price: 2.1, recordedAt: daysAgo(100), lastSeenAt: daysAgo(35) }];
+    expect(shelfPriceFor({ supermarket: 'ab', normalSnapshots: snaps, freshChains: fresh, now })).toBeNull();
   });
 
   // Owner 2026-11-22: «κανονικά» is the price the product usually has.
@@ -82,9 +87,9 @@ describe('usualShelfPrice', () => {
 });
 
 describe('computeBaseline', () => {
-  const snaps = [{ supermarket: 'ab', price: 2.0, recordedAt: daysAgo(20) }];
+  const snaps = [{ supermarket: 'ab', price: 2.0, recordedAt: daysAgo(20), lastSeenAt: daysAgo(1) }];
 
-  it('ΜΟΝΟ offer below shelf → baseline, feed date, implied %', () => {
+  it('ΜΟΝΟ offer below shelf → baseline, the day it was last seen, implied %', () => {
     expect(computeBaseline({ supermarket: 'ab', discountedPrice: 1.5, offerType: 'mono', normalSnapshots: snaps, freshChains: fresh, now }))
       .toEqual({ baselinePrice: 2.0, baselineAt: new Date(daysAgo(1)), impliedPercent: 25 });
   });
@@ -137,7 +142,7 @@ describe('baselineForCard', () => {
 });
 
 describe('standing-price guard', () => {
-  const snaps = [{ supermarket: 'ab', price: 5.6, recordedAt: daysAgo(90) }];
+  const snaps = [{ supermarket: 'ab', price: 5.6, recordedAt: daysAgo(90), lastSeenAt: daysAgo(1) }];
 
   it('drops the baseline when the chain charged about this price months ago', () => {
     const mono = [{ supermarket: 'ab', price: 2.8, recordedAt: daysAgo(84) }];
@@ -159,7 +164,7 @@ describe('standing-price guard', () => {
 
 describe('shelf overtaken by the chain’s own older ΜΟΝΟ prices', () => {
   // Kritikos Softex Silk 8T, measured 2026-09-16.
-  const shelf = [{ supermarket: 'ab', price: 8.5, recordedAt: daysAgo(95) }];
+  const shelf = [{ supermarket: 'ab', price: 8.5, recordedAt: daysAgo(95), lastSeenAt: daysAgo(1) }];
   const mono = [{ supermarket: 'ab', price: 4.68, recordedAt: daysAgo(89) }];
 
   it('drops a shelf figure the shop itself stopped charging months ago', () => {

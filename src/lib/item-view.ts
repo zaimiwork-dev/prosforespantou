@@ -10,7 +10,7 @@
 import { loadItemPrices } from '@/lib/list-prices';
 import { getPriceTimeline } from '@/actions/get-price-timeline';
 import type { PricePoint } from '@/lib/watch-alerts';
-import { prettySize, splitNameAndSize } from './pack-info';
+import { prettySize, splitNameAndSize, storedSize } from './pack-info';
 
 type Reader = {
   chainProductMapping: { findUnique(args: any): Promise<any> };
@@ -52,7 +52,7 @@ export async function loadItemView(prisma: Reader, chain: string, code: string):
       brand: mapping.product.brand ?? null,
       // The store's own name states its size: «TOTAL … 1kg» showed the linked
       // product's «600 g» (Νίκος, Σοφία, round 7).
-      unitInfo: prettySize(splitNameAndSize(name).size) ?? mapping.product.unitInfo ?? null,
+      unitInfo: prettySize(splitNameAndSize(name).size) ?? storedSize(mapping.product.unitInfo),
     },
     // One row per store: its live offer when it has one, else its regular
     // price. The store's own offer AND own regular price read as «My Market

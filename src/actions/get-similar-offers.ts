@@ -5,7 +5,9 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { nameSimilarity } from '@/lib/offer-similarity';
 import { dedupeDeals } from '@/lib/dedupe-deals';
-import { dietTier, isLactoseFree, isPlantDrink, wantsPlantDrinks } from '@/lib/similar-diet';
+import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { dietTier, isLactoseFree, wantsPlantDrinks } from '@/lib/similar-diet';
+import { similarPool, type SimilarCandidate } from '@/lib/similar-pool';
 
 const InputSchema = z.string().uuid();
 
@@ -28,13 +30,26 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
         });
         if (!source?.category) return [];
 
-        const now = new Date();
-        const base = {
-          isActive: true,
-          validUntil: { gt: now },
-          NOT: { id: source.id },
-          ...(source.productId ? { OR: [{ productId: null }, { productId: { not: source.productId } }] } : {}),
-        };
+        const pool = await similarPool();
+        const others = (list: SimilarCandidate[] = []) =>
+          list.filter((c) => c.id !== source.id && !(source.productId && c.productId === source.productId));
+        // Under a lactose-free product the aisle's hottest can hold no other
+        // lactose-free one (live check 12-07), and plant milks may be filed in
+        // another aisle («Σνακ & γλυκά»): both are added.
+        const candidates = new Map([
+          ...others(pool.aisle[source.category]).slice(0, 120),
+          ...(isLactoseFree(source.productName) ? others(pool.lactoseFree[source.category]) : []),
+          ...(wantsPlantDrinks(source.productName) ? others(pool.plant) : []),
+        ].map((c) => [c.id, c]));
+
+        const ranked = dedupeDeals(
+          [...candidates.values()]
+            .map((c) => ({ ...c, sim: nameSimilarity(source.productName, c.productName), tier: dietTier(source.productName, c.productName) }))
+            .sort((x, y) => (x.tier - y.tier) || (y.sim - x.sim) || y.hotScore - x.hotScore)
+        );
+        // A few more than shown: an offer may have ended since the list was built.
+        const ids = ranked.slice(0, limit + 4).map((c) => c.id);
+
         const select = {
             id: true,
             productName: true,
@@ -61,54 +76,9 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
             comparisonCount: true,
             isCheapestInCluster: true,
         } as const;
-        const sameAisle = prisma.discount.findMany({
-          where: { ...base, category: source.category },
-          orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
-          take: 120,
-          select,
-        });
-        // Under a lactose-free milk, plant milks from any aisle (some are filed
-        // under «Σνακ & γλυκά»): the regex below keeps only real plant drinks.
-        const plant = wantsPlantDrinks(source.productName)
-          ? prisma.discount.findMany({
-              where: {
-                ...base,
-                AND: [{ OR: ['ρόφημα', 'ροφημα', 'Ρόφημα', 'ΡΟΦΗΜΑ', 'drink', 'Drink', 'DRINK', 'Alpro', 'ALPRO', 'Oatly', 'OATLY'].map((w) => ({ productName: { contains: w } })) }],
-              },
-              orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
-              take: 80,
-              select,
-            })
-          : Promise.resolve([]);
-        // The aisle's 120 hottest can hold no other lactose-free milk at all
-        // (live check 12-07: only plant drinks came up), so ask for them.
-        const lactoseFree = isLactoseFree(source.productName)
-          ? prisma.discount.findMany({
-              where: {
-                ...base,
-                category: source.category,
-                AND: [{ OR: ['λακτόζη', 'Λακτόζη', 'ΛΑΚΤΟΖΗ', 'λακτοζη', 'Λακτοζη', 'lactose', 'Lactose', 'LACTOSE'].map((w) => ({ productName: { contains: w } })) }],
-              },
-              orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
-              take: 80,
-              select,
-            })
-          : Promise.resolve([]);
-        const [aisle, plantRows, lfRows] = await Promise.all([sameAisle, plant, lactoseFree]);
-        const seen = new Set(aisle.map((c) => c.id));
-        const extra = [
-          ...lfRows.filter((c) => isLactoseFree(c.productName)),
-          ...plantRows.filter((c) => isPlantDrink(c.productName)),
-        ].filter((c) => !seen.has(c.id) && (seen.add(c.id), true));
-        const candidates = [...aisle, ...extra];
-
-        const ranked = dedupeDeals(
-          candidates
-            .map((c) => ({ ...c, sim: nameSimilarity(source.productName, c.productName), tier: dietTier(source.productName, c.productName) }))
-            .sort((a, b) => (a.tier - b.tier) || (b.sim - a.sim) || (b.hotScore ?? 0) - (a.hotScore ?? 0))
-        ).slice(0, limit);
-
-        return ranked.map(({ sim: _sim, tier: _tier, ...d }) => ({
+        const rows = await prisma.discount.findMany({ where: activePublicDealWhere(new Date(), { id: { in: ids } }), select });
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        return ids.flatMap((id) => byId.get(id) ?? []).slice(0, limit).map((d) => ({
           ...d,
           validFrom: d.validFrom.toISOString(),
           validUntil: d.validUntil.toISOString(),

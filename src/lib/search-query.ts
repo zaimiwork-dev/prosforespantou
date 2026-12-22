@@ -12,7 +12,8 @@
 import { expandSearch, normalizeSearchText } from './search-rank.ts';
 
 export type QueryWord = { text: string; variants: string[] };
-export type QueryNumber = { value: string; unit: string | null };
+// size: written as a size number («νούμερο 5», «Νο5», «μέγεθος 5»).
+export type QueryNumber = { value: string; unit: string | null; size?: true };
 export type ParsedQuery = { raw: string; words: QueryWord[]; numbers: QueryNumber[] };
 
 // Words that carry no product meaning in a shopper's query.
@@ -37,6 +38,12 @@ export const UNIT_PATTERNS: Record<string, string> = {
 };
 
 const NUMBER_TOKEN = /^(\d+(?:[.,]\d+)?)(%|[a-zα-ω]+)?$/;
+
+// Words that only announce a size number. Stores write «Νο5», «No 5» or
+// «Μέγεθος 5», so as a search word «νούμερο» matched nothing: «πάνες νούμερο
+// 5» found 0 offers (tester 2026-12-22).
+const SIZE_WORD = /^(?:νουμερο|νουμ|νο|no|nο|νo|μεγεθοσ|μεγ|size)$/;
+const SIZE_GLUED = /^(?:νουμερο|νο|no|nο|νo)[.°ºο]?(\d{1,2})$/;
 
 // Greek endings that change between singular and plural («ντομάτα» /
 // «ντομάτες», «μπανάνες»): the stem finds both. Only for longer words, and the
@@ -91,16 +98,23 @@ export function parseQuery(query: string): ParsedQuery {
   const tokens = raw.replace(/(?<!\d),|,(?!\d)/g, ' ').split(/[\s;:/()+]+/).filter(Boolean);
   const words: QueryWord[] = [];
   const numbers: QueryNumber[] = [];
-  for (const tok of tokens) {
-    const t = tok.replace(/^[.\-'"«»]+|[.\-'"«»]+$/g, '');
+  const trimmed = tokens.map((tok) => tok.replace(/^[.\-'"«»#]+|[.\-'"«»]+$/g, ''));
+  for (let i = 0; i < trimmed.length; i++) {
+    const t = trimmed[i];
     if (!t) continue;
+    const glued = t.match(SIZE_GLUED);
+    if (glued) { numbers.push({ value: glued[1], unit: null, size: true }); continue; }
+    if (SIZE_WORD.test(t) && /^\d{1,2}$/.test(trimmed[i + 1] ?? '')) {
+      numbers.push({ value: trimmed[++i], unit: null, size: true });
+      continue;
+    }
     const num = t.match(NUMBER_TOKEN);
     if (num && (!num[2] || num[2] === '%' || UNITS[num[2]])) {
       numbers.push({ value: num[1].replace(',', '.') + (num[2] === '%' ? '%' : ''), unit: num[2] && num[2] !== '%' ? UNITS[num[2]] : null });
       continue;
     }
     // «5 λιτρα»: a unit right after a number belongs to it.
-    if (UNITS[t] && numbers.length > 0 && numbers[numbers.length - 1].unit == null && !numbers[numbers.length - 1].value.endsWith('%')) {
+    if (UNITS[t] && numbers.length > 0 && numbers[numbers.length - 1].unit == null && !numbers[numbers.length - 1].size && !numbers[numbers.length - 1].value.endsWith('%')) {
       numbers[numbers.length - 1].unit = UNITS[t];
       continue;
     }
@@ -328,6 +342,6 @@ export function correctQuery(p: ParsedQuery, vocab: Map<string, number>): string
     return fixed ?? w.text;
   });
   if (!changed) return null;
-  const nums = p.numbers.map((n) => (n.unit ? `${n.value} ${n.unit}` : n.value));
+  const nums = p.numbers.map((n) => (n.size ? `νο ${n.value}` : n.unit ? `${n.value} ${n.unit}` : n.value));
   return [...parts, ...nums].join(' ');
 }

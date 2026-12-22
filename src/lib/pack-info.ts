@@ -315,6 +315,17 @@ const ADA_RE = /(\d{1,2})\s*(?:αδ(?:α|ες|ας)|pack|tem)(?=[^α-ωa-z]|$)/;
 const SANE = (v: number) => v >= 5 && v <= 30000;
 const UNIT_PRICE_RE = /€|\d\s*\/\s*(?:κιλ|λιτ|kg|l)/i;
 
+/**
+ * The size a product record states («650 g»), for showing. Null when the
+ * stored text is a store's price per kilo («13.25€/κιλ»): it was copied once
+ * and never follows the price, and on 2026-12-22 one in three matched no
+ * price of the last 30 days.
+ */
+export function storedSize(unitInfo: string | null | undefined): string | null {
+  const t = (unitInfo ?? '').trim();
+  return t && t !== '-' && t !== '—' && !/€|eur/i.test(t) && !UNIT_PRICE_RE.test(t) ? t : null;
+}
+
 type Reading = { per: 'κιλό' | 'λίτρο'; vals: number[]; mult: number };
 function readingsOf(text: string | null | undefined): Reading | null {
   const q = netQuantity(text);

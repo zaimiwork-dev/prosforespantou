@@ -4,7 +4,8 @@
 //   • identified — the visitor pressed «Αποδοχή». Events carry the persistent
 //     `sid`, so a visit can be followed end to end.
 //   • anonymous  — no consent, NEXT_PUBLIC_ANON_ANALYTICS=1. Events carry no
-//     session id and the server stores no user agent and no IP, so nothing
+//     lasting id (with NEXT_PUBLIC_VISIT_ID=1 a code that dies with the tab,
+//     lib/visit-id) and the server stores no user agent and no IP, so nothing
 //     ties two of them to one person. Repeats inside a 5 s window are dropped
 //     here, in memory, because without an id the server cannot dedupe.
 //   • off        — no consent and the flag is off: a hard no-op, as it was for

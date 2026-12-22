@@ -26,9 +26,9 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { computeVerdict } from '../lib/price-verdict.ts';
-import { computeBaseline } from '../lib/baseline-price.ts';
+import { computeBaseline, SHELF_HISTORY_DAYS, MONO_HISTORY_DAYS } from '../lib/baseline-price.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
-import { SHELF_PRICE_MAX_AGE_DAYS } from '../lib/shelf-comparison.ts';
+import { offerItemSnapshots, possiblyItemSnapshots } from '../lib/shelf-comparison.ts';
 import { updateOffers } from './lib/update-offers.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -44,12 +44,13 @@ async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const now = new Date();
   const since = new Date(now.getTime() - DAYS * 86400000);
-  const shelfSince = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
+  const shelfSince = new Date(now.getTime() - SHELF_HISTORY_DAYS * 86400000);
+  const monoSince = new Date(now.getTime() - MONO_HISTORY_DAYS * 86400000);
 
   const deals = await prisma.discount.findMany({
     where: { isActive: true, validUntil: { gt: now } },
     select: {
-      id: true, productId: true, supermarket: true, discountedPrice: true, priceVerdict: true,
+      id: true, productId: true, supermarket: true, chainItemcode: true, discountedPrice: true, priceVerdict: true,
       offerType: true, originalPrice: true, baselinePrice: true, baselineAt: true, impliedPercent: true,
     },
   });
@@ -58,7 +59,7 @@ async function run() {
   const freshChains = await loadFreshShelfChains(prisma, now);
   console.log(`   fresh shelf feeds: ${[...freshChains.keys()].join(', ') || '(none)'}`);
 
-  // productId+chain -> prices[], in chunks (avoids a giant IN).
+  // productId+chain -> readings[], in chunks (avoids a giant IN).
   //
   // KEYED BY CHAIN, and it must stay that way: the offer page and the modal
   // compute this live per chain (actions/get-price-history.ts). If this pass
@@ -78,19 +79,22 @@ async function run() {
     const [snaps, shelf] = await Promise.all([
       prisma.priceSnapshot.findMany({
         where: { productId: { in: ids }, recordedAt: { gte: since } },
-        select: { productId: true, supermarket: true, price: true },
+        select: { productId: true, supermarket: true, price: true, chainItemcode: true },
       }),
-      // Shelf prices over the longer sanity window: a stable price has no
-      // recent row (snapshots are written only on change).
+      // Over a longer window: a stable price has no recent row (snapshots are
+      // written only on change).
       prisma.priceSnapshot.findMany({
-        where: { productId: { in: ids }, kind: { in: ['normal', 'mono'] }, recordedAt: { gte: shelfSince } },
-        select: { productId: true, supermarket: true, price: true, kind: true, recordedAt: true },
+        where: {
+          productId: { in: ids },
+          OR: [{ kind: 'normal', recordedAt: { gte: shelfSince } }, { kind: 'mono', recordedAt: { gte: monoSince } }],
+        },
+        select: { productId: true, supermarket: true, price: true, kind: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
       }),
     ]);
     for (const s of snaps) {
       const k = key(s.productId, s.supermarket);
       const arr = priceMap.get(k) || [];
-      arr.push(s.price);
+      arr.push(s);
       priceMap.set(k, arr);
     }
     for (const s of shelf) {
@@ -107,8 +111,10 @@ async function run() {
   const baselineTally = { withBaseline: 0, belowShelf: 0, notBelowShelf: 0, cleared: 0 };
   const changed = [];
   for (const d of deals) {
-    const prices = (d.productId && priceMap.get(key(d.productId, d.supermarket))) || [];
-    const { verdict } = computeVerdict(d.discountedPrice, prices);
+    // A product record can hold several items of one chain (Pampers No4 in two
+    // packs: «κανονικά ~24,16 €» was the other pack's price, 2026-12-22).
+    const readings = (map) => (d.productId && map.get(key(d.productId, d.supermarket))) || [];
+    const { verdict } = computeVerdict(d.discountedPrice, possiblyItemSnapshots(readings(priceMap), d.chainItemcode).map((s) => s.price));
     tally[verdict || 'none'] = (tally[verdict || 'none'] || 0) + 1;
 
     const base = d.productId
@@ -117,8 +123,8 @@ async function run() {
           discountedPrice: d.discountedPrice,
           offerType: d.offerType,
           originalPrice: d.originalPrice,
-          normalSnapshots: shelfMap.get(key(d.productId, d.supermarket)) || [],
-          monoSnapshots: monoMap.get(key(d.productId, d.supermarket)) || [],
+          normalSnapshots: offerItemSnapshots(readings(shelfMap), d.chainItemcode),
+          monoSnapshots: possiblyItemSnapshots(readings(monoMap), d.chainItemcode),
           freshChains,
           now,
         })

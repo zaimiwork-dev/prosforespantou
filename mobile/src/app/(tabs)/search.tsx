@@ -19,6 +19,7 @@ import { useImpressionTracker } from '@/lib/impressions';
 import { noteInterest } from '@/lib/interest';
 import { noteTaste } from '@/lib/taste';
 import { dedupeCards } from '@/lib/lists';
+import { foundMore, resultsLine } from '@/lib/results-line';
 import { clearRecentSearches, rememberSearch, useRecentSearches } from '@/lib/recent-searches';
 import { DealCardView } from '@/components/deal-card';
 import { Chip } from '@/components/chip';
@@ -58,6 +59,8 @@ export default function SearchScreen() {
   // Offers found, but none IS the thing («φετα» at a store with no feta on
   // offer: only pies «με φέτα»). Then the catalogue's prices come first.
   const [noStrong, setNoStrong] = useState(false);
+  // The server found more offers than the 60 it sent.
+  const [more, setMore] = useState(false);
   const [searched, setSearched] = useState('');
   // A 55-letter query ran off both sides of the screen in the messages (r3).
   const shown = searched.length > 32 ? `${searched.slice(0, 30).trimEnd()}…` : searched;
@@ -160,6 +163,7 @@ export default function SearchScreen() {
         setStrong(typeof res.strong === 'number' ? new Set(res.deals.slice(0, res.strong).map((d) => d.id)) : null);
         const none = res.strong === 0 && found.length > 0;
         setNoStrong(none);
+        setMore(foundMore(res));
         setCatalog(null);
         setStatus('done');
         if (refine) return;
@@ -351,11 +355,7 @@ export default function SearchScreen() {
       {done && results.length > 0 ? (
         <View style={styles.resultsHead}>
           <Text style={styles.count} accessibilityLiveRegion="polite">
-            {noStrong && view.length === results.length
-              ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'σχετική προσφορά' : 'σχετικές προσφορές'}`
-              : view.length === results.length
-              ? `${results.length.toLocaleString('el-GR')} ${results.length === 1 ? 'αποτέλεσμα' : 'αποτελέσματα'} για «${shown}»`
-              : `${view.length.toLocaleString('el-GR')} από ${results.length.toLocaleString('el-GR')} αποτελέσματα για «${shown}»`}
+            {resultsLine({ query: shown, shown: view.length, all: results.length, more, related: noStrong })}
           </Text>
           {kinds.length > 0 ? (
             <View style={styles.kinds}>

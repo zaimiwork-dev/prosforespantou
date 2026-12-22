@@ -1,4 +1,4 @@
-import { searchDeals } from "@/actions/search-deals";
+import { searchDealsFaceted } from "@/actions/search-deals";
 import { getCatalogProducts } from "@/actions/get-catalog-products";
 import { SearchPage } from "@/components/SearchPage";
 import { dedupeDeals } from "@/lib/dedupe-deals";
@@ -16,12 +16,12 @@ export default async function SearchRoute({ searchParams }: { searchParams: Prom
 
   // Offers first (the product), full-catalog matches as a secondary section:
   // products currently NOT on offer, shown with their last-known shelf price.
-  const [rawDeals, catalog] = query.length >= 2
+  const [{ rows: rawDeals, total }, catalog] = query.length >= 2
     ? await Promise.all([
-        searchDeals(query),
+        searchDealsFaceted(query),
         getCatalogProducts({ search: query, mode: "catalog", limit: 12 }),
       ])
-    : [[], { products: [] as Awaited<ReturnType<typeof getCatalogProducts>>["products"], total: 0 }];
+    : [{ rows: [], total: 0 } as Pick<Awaited<ReturnType<typeof searchDealsFaceted>>, "rows" | "total">, { products: [] as Awaited<ReturnType<typeof getCatalogProducts>>["products"], total: 0 }];
 
   const deals = dedupeDeals(rawDeals).map((d) => ({
     ...d,
@@ -35,5 +35,5 @@ export default async function SearchRoute({ searchParams }: { searchParams: Prom
   // section to catalog-only items so the two lists never show duplicates.
   const catalogProducts = catalog.products.filter((p) => !p.offer);
 
-  return <SearchPage query={query} deals={deals} catalogProducts={catalogProducts} />;
+  return <SearchPage query={query} deals={deals} more={total > rawDeals.length} catalogProducts={catalogProducts} />;
 }

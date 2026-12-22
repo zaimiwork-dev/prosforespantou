@@ -36,7 +36,9 @@ export function ProductSheet({ product, onClose, onAdd }) {
       WEIGHT.view
     );
     window.history.pushState({ offerSheet: product.id }, '', `/offer/${product.id}`);
-    const onPop = () => onClose();
+    // Back from a panel opened on top (the shopping list) still lands on this
+    // offer's own entry: stay open.
+    const onPop = () => { if (window.history.state?.offerSheet !== product.id) onClose(); };
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('popstate', onPop);

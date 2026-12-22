@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { CARD_FIELDS } from '@/lib/store-page';
 import {
   supermarketBrowseCandidateCategories,
   supermarketBrowsePathMatches,
@@ -62,7 +63,7 @@ export async function browseSupermarketDeals(rawInput: unknown) {
 
       const rows = await prisma.discount.findMany({
         where: { id: { in: pageIds } },
-        include: { store: true, leaflet: true, product: true },
+        select: CARD_FIELDS,
       });
       const byId = new Map(rows.map((row) => [row.id, row]));
       const deals = pageIds

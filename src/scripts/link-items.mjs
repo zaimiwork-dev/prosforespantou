@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mergeVerdict, pairKeyOf } from '../lib/comparison-verdict.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
-import { SHELF_PRICE_MAX_AGE_DAYS } from '../lib/shelf-comparison.ts';
+import { seenLatelyWhere } from '../lib/shelf-comparison.ts';
 import { RETIRED_SUPERMARKET_IDS } from '../lib/constants.js';
 
 const MODE = process.env.MODE;
@@ -81,11 +81,10 @@ async function exportBacklog(prisma) {
   }
 
   const fresh = await loadFreshShelfChains(prisma, now);
-  const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
   const shelf = new Set();
   for (const ids of chunk(productIds, 2000)) {
     const snaps = await prisma.priceSnapshot.findMany({
-      where: { productId: { in: ids }, kind: 'normal', recordedAt: { gte: since } },
+      where: { productId: { in: ids }, kind: 'normal', AND: [seenLatelyWhere(now)] },
       select: { productId: true, supermarket: true },
       distinct: ['productId', 'supermarket'],
     });

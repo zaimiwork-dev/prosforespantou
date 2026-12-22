@@ -1,6 +1,6 @@
 // GET /api/v1/search?q=γάλα[&chain=ab] — the website's search (searchDeals:
 // accent/ς-insensitive matching, synonym expansion, search-rank ordering),
-// up to 60 cards, plus `facets` («what kind?» chips for the whole result set;
+// up to 60 cards (200 of one kind), `total` found (additive, 2026-12-22), plus `facets` («what kind?» chips for the whole result set;
 // `type=<key>` keeps one kind; the URL is the CDN cache key, so type is in it).
 // Searches hit the database, so this one is rate-limited.
 import * as Sentry from '@sentry/nextjs';
@@ -28,12 +28,12 @@ export async function GET(req: Request) {
   try {
     const t0 = performance.now();
     const chains = parsed.data.chain?.split(',');
-    const { rows, facets } = await searchDealsFaceted(parsed.data.q, chains && chains.length > 1 ? chains : chains?.[0], parsed.data.prefer?.split(',') ?? [], parsed.data.type);
+    const { rows, facets, total } = await searchDealsFaceted(parsed.data.q, chains && chains.length > 1 ? chains : chains?.[0], parsed.data.prefer?.split(',') ?? [], parsed.data.type);
     const t1 = performance.now();
     // strong: how many of the first deals are full matches (the rest were also
     // found — only «με φέτα», a word missing, 0% beer). Additive, 2026-12-03.
     const strong = rows.findIndex((r) => !r.strongMatch);
-    const body = { query: parsed.data.q, deals: rows.map(toDealCard), strong: strong === -1 ? rows.length : strong, facets };
+    const body = { query: parsed.data.q, deals: rows.map(toDealCard), strong: strong === -1 ? rows.length : strong, facets, total };
     return timed(ok(body), { db: t1 - t0, cards: performance.now() - t1 });
   } catch (error) {
     Sentry.captureException(error);

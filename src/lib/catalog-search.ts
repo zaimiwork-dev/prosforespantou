@@ -3,10 +3,12 @@
 // 2026-12-16): which products match the words typed, and in what order.
 // Server-only (database); not a 'use server' file, so nothing here is callable
 // from a browser.
+import * as Sentry from '@sentry/nextjs';
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import { after } from 'next/server';
 import { expandSearch, makeScorer, normalizeSearchText, lacksAskedFreeFrom } from '@/lib/search-rank';
+import { INDEX_FILE, openIndex, readIndexRows, type IndexRow } from '@/lib/search-index-file';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 
@@ -23,11 +25,14 @@ export type RecallOptions = {
 // and folded all 90k product names on every search: 0.5–4 s alone, and eight
 // people searching at once made EVERY request on the site take 12–14 s
 // (persona round 8 + a load test). Now each server keeps the folded names in
-// memory — folded by the database itself, so matching is exactly as before —
-// built once and refreshed every 6 hours in the background. A product added
-// or renamed shows in search within 6 hours; prices and offers are still read
-// fresh for the rows found. Only a search when the list cannot be loaded at
-// all uses the old SQL recall.
+// memory — folded by the database itself, so matching is exactly as before.
+// Prices and offers are still read fresh for the rows found.
+//
+// They come from a small file a GitHub job leaves in our storage every morning
+// (lib/search-index-file, 2026-12-22): read from the database, the first search
+// on every fresh server waited 13 s on average. The database is the fallback
+// when the file is missing or older than two days. A product added or renamed
+// shows in search within an hour of the next file.
 //
 // The first search on a fresh server WAITS for the list (12-17). It used to run
 // the SQL recall meanwhile, and so did every search arriving during the 2-25 s
@@ -35,28 +40,47 @@ export type RecallOptions = {
 // once (pg_stat_statements: 33 such scans averaging 28 s, worst 107 s), the
 // database's connection pool ran dry, and the night's imports could not log
 // in («authentication did not complete within 15000ms», 14 of 19 failed).
-type IndexRow = { id: string; name: string; brand: string; updated: number; img: boolean; sm: string | null; chains: string[]; barcode: string };
-const INDEX_TTL_MS = 6 * 60 * 60 * 1000;
-let memo: { at: number; rows: IndexRow[] } | null = null;
+// Only a search when the list cannot be loaded at all uses the old SQL recall.
+const HOUR_MS = 3_600_000;
+const FILE_MAX_AGE_MS = 48 * HOUR_MS;
+/** `etag`: which file the rows are from; null = read from the database. */
+let memo: { checked: number; built: number; etag: string | null; rows: IndexRow[] } | null = null;
 let pending: Promise<IndexRow[]> | null = null;
 
+/** The file in our storage; 'same' when it is still the one with this etag. */
+async function fetchIndexFile(etag: string | null): Promise<{ built: number; etag: string | null; rows: IndexRow[] } | 'same'> {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) throw new Error('CRON_SECRET not set');
+  const base = (process.env.R2_PUBLIC_URL || 'https://images.prosforespantou.gr').trim().replace(/\/+$/, '');
+  // A new address every 10 minutes: the storage's own cache cannot keep an old file.
+  const url = `${process.env.SEARCH_INDEX_URL || `${base}/${INDEX_FILE}`}?t=${Math.floor(Date.now() / 600_000)}`;
+  const res = await fetch(url, { cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {}, signal: AbortSignal.timeout(6_000) });
+  if (res.status === 304) return 'same';
+  if (!res.ok) throw new Error(`search index: HTTP ${res.status}`);
+  const { at, rows } = openIndex(Buffer.from(await res.arrayBuffer()), secret);
+  return { built: at, etag: res.headers.get('etag'), rows };
+}
+
 async function loadIndex(): Promise<IndexRow[]> {
-  const rows = await prisma.$queryRaw<{ id: string; name: string; brand: string; updated_at: Date; img: boolean; supermarket: string | null; barcode: string | null; chains: string[] | null }[]>`
-    WITH m AS (
-      SELECT product_id, array_agg(DISTINCT supermarket) AS chains
-      FROM chain_product_mappings GROUP BY product_id
-    )
-    SELECT p.id,
-      translate(unaccent(lower(p.name)), 'ς', 'σ') AS name,
-      translate(unaccent(lower(COALESCE(p.brand, ''))), 'ς', 'σ') AS brand,
-      p.updated_at, (p.image_url IS NOT NULL) AS img, p.supermarket, p.barcode, m.chains
-    FROM products p LEFT JOIN m ON m.product_id = p.id
-    WHERE p.merged_into IS NULL
-  `;
-  return rows.map((r) => ({
-    id: r.id, name: r.name, brand: r.brand, updated: new Date(r.updated_at).getTime(),
-    img: r.img, sm: r.supermarket, chains: r.chains ?? [], barcode: r.barcode ?? '',
-  }));
+  const fresh = (built: number) => Date.now() - built < FILE_MAX_AGE_MS;
+  try {
+    const file = await fetchIndexFile(memo?.etag ?? null);
+    const next = file === 'same' ? memo! : file;
+    if (!fresh(next.built)) throw new Error(`search index: last built ${new Date(next.built).toISOString()}`);
+    memo = { checked: Date.now(), built: next.built, etag: next.etag, rows: next.rows };
+    return memo.rows;
+  } catch (error) {
+    console.error('[catalog-search] no search file, reading the database:', error);
+    Sentry.captureException(error);
+  }
+  // One failed download does not throw away a list that is still good.
+  if (memo?.etag && fresh(memo.built)) {
+    memo = { ...memo, checked: Date.now() };
+    return memo.rows;
+  }
+  const rows = await readIndexRows(prisma);
+  memo = { checked: Date.now(), built: Date.now(), etag: null, rows };
+  return rows;
 }
 
 /**
@@ -67,11 +91,10 @@ async function loadIndex(): Promise<IndexRow[]> {
 export async function catalogIndex({ wait = false } = {}): Promise<IndexRow[] | null> {
   // Emergency switch back to the SQL recall, no deploy needed (Vercel env).
   if (process.env.CATALOG_RECALL === 'sql') return null;
-  if (memo && Date.now() - memo.at < INDEX_TTL_MS) return memo.rows;
+  // Asking for a new file is cheap, reading the database again is not.
+  if (memo && Date.now() - memo.checked < (memo.etag ? HOUR_MS : 6 * HOUR_MS)) return memo.rows;
   if (!pending) {
-    const load = loadIndex()
-      .then((rows) => { memo = { at: Date.now(), rows }; return rows; })
-      .finally(() => { pending = null; });
+    const load = loadIndex().finally(() => { pending = null; });
     pending = load;
     // Keep this server alive until the list is built, without making the
     // request that started it wait. Outside a request (scripts) there is no

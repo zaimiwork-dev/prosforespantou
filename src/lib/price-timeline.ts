@@ -15,7 +15,7 @@
 // Pure + strip-safe (no enums/namespaces; no prisma; `now` is injectable) so
 // node scripts can import it and the app can import its types.
 
-import { usualShelfPrice } from './baseline-price.ts';
+import { NEW_NORMAL_DAYS, usualShelfPrice } from './baseline-price.ts';
 
 export type TimelineSnapshot = {
   price: number;
@@ -230,9 +230,16 @@ export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
     ? usualShelfPrice(normals.map((n) => ({ supermarket: null, price: n.price, recordedAt: new Date(n.at) })), new Date(nowMs))
     : null;
   const shelfFirst = shelf.length ? shelf[0].price : null;
+  // «Η κανονική τιμή ανέβηκε 33 %» is said only of two regular prices: each held
+  // a month (as in usualShelfPrice) and none came back. Some catalogues report
+  // the offer price as the regular one, so 3,72 € that dips to 2,79 € at every
+  // offer read as a rise from 2,79 € (262 of 828 such sentences, 2026-12-22).
   const distinctShelf = new Set(shelf.map((s) => s.price.toFixed(2))).size;
+  const heldAMonth = (s: PriceTimeline['shelf'][number]) => Date.parse(s.to) - Date.parse(s.from) >= NEW_NORMAL_DAYS * DAY_MS;
+  const startedOnOffer = activeOffer != null && shelfFirst != null && Math.abs(shelfFirst - activeOffer.price) < EPS;
+  const moved = shelf.length >= 2 && distinctShelf === shelf.length && !startedOnOffer && heldAMonth(shelf[0]) && heldAMonth(shelf[shelf.length - 1]);
   const shelfChangePct =
-    !suspect && distinctShelf >= 2 && shelfFirst != null && shelfNow != null
+    !suspect && moved && shelfFirst != null && shelfNow != null
       ? Math.round(((shelfNow - shelfFirst) / shelfFirst) * 1000) / 10
       : null;
 

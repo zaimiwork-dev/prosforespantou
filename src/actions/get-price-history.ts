@@ -3,9 +3,9 @@
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { computeVerdict } from '@/lib/price-verdict';
-import { shelfPriceFor, isStandingPrice } from '@/lib/baseline-price';
+import { shelfPriceFor, isStandingPrice, SHELF_HISTORY_DAYS } from '@/lib/baseline-price';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
-import { SHELF_PRICE_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
+import { offerItemSnapshots, possiblyItemSnapshots } from '@/lib/shelf-comparison';
 
 export interface PricePoint {
   recordedAt: string;
@@ -76,7 +76,9 @@ const FALLBACK: PriceHistory = {
 // today, and such a series must not be labelled as one store's prices.
 export async function getPriceHistory(
   productId: string | null | undefined,
-  options: { days?: number; supermarket?: string | null; currentPrice?: number | null } = {}
+  // chainItemcode: the offer's own item. A product record can hold several items
+  // of one chain; lockstep with recompute-price-verdicts.mjs.
+  options: { days?: number; supermarket?: string | null; chainItemcode?: string | null; currentPrice?: number | null } = {}
 ): Promise<PriceHistory> {
   return await Sentry.withServerActionInstrumentation(
     'getPriceHistory',
@@ -87,19 +89,19 @@ export async function getPriceHistory(
         const days = options.days ?? 90;
         const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-        const rows = await prisma.priceSnapshot.findMany({
+        const rows = possiblyItemSnapshots(await prisma.priceSnapshot.findMany({
           where: {
             productId,
             recordedAt: { gte: since },
             ...(options.supermarket ? { supermarket: options.supermarket } : {}),
           },
           orderBy: { recordedAt: 'asc' },
-          select: { recordedAt: true, price: true, supermarket: true, kind: true },
-        });
+          select: { recordedAt: true, price: true, supermarket: true, kind: true, chainItemcode: true },
+        }), options.chainItemcode);
 
         if (rows.length === 0) return FALLBACK;
 
-        // Shelf price over the longer sanity window, and only for a chain-scoped
+        // Shelf price over a longer window, and only for a chain-scoped
         // call: a cross-chain series has no single «normal» price.
         const [shelfSnaps, freshChains] = options.supermarket
           ? await Promise.all([
@@ -108,14 +110,14 @@ export async function getPriceHistory(
                   productId,
                   supermarket: options.supermarket,
                   kind: 'normal',
-                  recordedAt: { gte: new Date(Date.now() - SHELF_PRICE_MAX_AGE_DAYS * 86400000) },
+                  recordedAt: { gte: new Date(Date.now() - SHELF_HISTORY_DAYS * 86400000) },
                 },
-                select: { supermarket: true, price: true, recordedAt: true },
+                select: { supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
               }),
               loadFreshShelfChains(prisma),
             ])
           : [[], new Map<string, string>()];
-        let shelf = shelfPriceFor({ supermarket: options.supermarket, normalSnapshots: shelfSnaps, freshChains });
+        let shelf = shelfPriceFor({ supermarket: options.supermarket, normalSnapshots: offerItemSnapshots(shelfSnaps, options.chainItemcode), freshChains });
         // Same guard as the stored card baseline: a «ΜΟΝΟ» price this chain has
         // charged for months IS the normal price, whatever the catalogue row
         // says — so the two can never disagree (lib/baseline-price).

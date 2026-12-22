@@ -1,12 +1,14 @@
 // «Ανά διάδρομο» — department tiles (icon, short name, offer count). Shown on the
 // idle search screen and under an empty result, so there is always a way forward.
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { MetaResponse } from '@/lib/api';
+import { api, type MetaResponse } from '@/lib/api';
 import { Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 import { CategoryIcon } from '@/components/home/icons';
 import { FitText } from '@/components/fit-text';
 import { useMemo } from 'react';
+import { placeOffers } from '@/lib/offer-tree';
 import { useSettings } from '@/lib/settings';
+import { useApi } from '@/lib/use-api';
 
 type Cat = MetaResponse['categories'][number];
 
@@ -16,9 +18,13 @@ export function AisleGrid({ categories, onPick, title = 'Ανά διάδρομο
   const s = useMemo(() => makeStyles(T), [T]);
   const { myChains, onlyMine } = useSettings();
   // The count the tile's list will show: an aisle opens on the shopper's own
-  // stores when «Μόνο τα καταστήματά μου» is on (tile 564, list 284 — round 6).
+  // stores when «Μόνο τα καταστήματά μου» is on (tile 564, list 284 — round 6),
+  // and on its branch of the offers tree (lib/offer-tree placeOffers).
+  const only = onlyMine ? myChains : [];
+  const tree = useApi(`deals-tree:${only.length ? only.join(',') : 'all'}`, (signal) => api.dealsTree(only, signal));
+  const groups = tree.data?.groups;
   const tiles = (categories ?? [])
-    .map((c) => ({ ...c, offers: aisleCount(c, onlyMine ? myChains : []) }))
+    .map((c) => ({ ...c, offers: placeOffers(groups, c.id) ?? aisleCount(c, only) }))
     .filter((c) => c.offers > 0);
   if (tiles.length === 0) return null;
   return (

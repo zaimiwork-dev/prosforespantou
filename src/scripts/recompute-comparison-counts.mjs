@@ -22,7 +22,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { comparisonRivals, isCheapestInCluster } from '../lib/comparison-count.ts';
-import { SHELF_PRICE_MAX_AGE_DAYS, ownItemSnapshots } from '../lib/shelf-comparison.ts';
+import { seenLatelyWhere, ownItemSnapshots } from '../lib/shelf-comparison.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
 import { itemKey, loadVerdictLookup } from '../lib/comparison-verdict.ts';
 import { linkedItems, loadAllLinks } from '../lib/item-links.ts';
@@ -83,16 +83,15 @@ async function run() {
   // sheet (lib/comparison-verdict). Written earlier in the same nightly job.
   const verdictOf = await loadVerdictLookup(prisma);
 
-  // Normal-shelf snapshots (sanity-capped window) for every barcode-backed cluster.
+  // Regular prices the stores still had lately, for every barcode-backed cluster.
   const shelfPids = [...new Set(
     active.filter((d) => d.productId && d.product?.barcode).map((d) => d.productId)
   )];
-  const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
   const snapsByPid = new Map();
   for (const ids of chunk(shelfPids, 500)) {
     const snaps = await prisma.priceSnapshot.findMany({
-      where: { productId: { in: ids }, kind: 'normal', recordedAt: { gte: since } },
-      select: { productId: true, supermarket: true, price: true, recordedAt: true, chainItemcode: true },
+      where: { productId: { in: ids }, kind: 'normal', AND: [seenLatelyWhere(now)] },
+      select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
     });
     for (const s of snaps) {
       const arr = snapsByPid.get(s.productId) || [];
@@ -128,8 +127,8 @@ async function run() {
   const snapsByPidChain = new Map();
   for (const ids of chunk(pidsToLoad, 500)) {
     const snaps = await prisma.priceSnapshot.findMany({
-      where: { productId: { in: ids }, kind: 'normal', recordedAt: { gte: since } },
-      select: { productId: true, supermarket: true, price: true, recordedAt: true, chainItemcode: true },
+      where: { productId: { in: ids }, kind: 'normal', AND: [seenLatelyWhere(now)] },
+      select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
     });
     for (const sn of snaps) {
       const k = `${sn.productId}|${sn.supermarket}`;

@@ -66,6 +66,10 @@ const SYNONYMS = [
   ['χωρισ', 'free'],
 ];
 
+const PAIRS: Record<string, [string, string]> = { ντ: ['d', 'nd'], μπ: ['b', 'mb'], γκ: ['g', 'ng'] };
+
+const FISH = ['τσιπουρ', 'λαβρακι', 'σολομοσ', 'μπακαλιαρ', 'γαυροσ', 'σαρδελ', 'γλωσσα', 'περκα', 'ξιφια', 'κολιοσ', 'φαγκρι'];
+
 // One-way: the shopper's everyday word → how product names say it. Not the
 // other way round — «ελαιόλαδο» must not bring sunflower oil.
 // «λάδι»: product names say «Ελαιόλαδο» / «Ηλιέλαιο», so the search found only
@@ -82,6 +86,12 @@ const ONE_WAY: Record<string, string[]> = {
   // Most stores write wine as «Οίνος» («ΝΕΜΕΑ Αγιωργίτικο Ερυθρός Οίνος»):
   // «ΚΡΑΣΙ ΝΕΜΕΑ» showed 5 Μασούτης wines and none of the 17 others (persona
   // round 8, Κώστας). Not «οινο»: that is also «οινόπνευμα».
+  // «μακαρόνια χωρίς γλουτένη» found nothing in the catalogue: the names say
+  // «Σπαγγέτι». The long shapes only; «ζυμαρικά» is the word for all of them.
+  μακαρονια: ['σπαγγετι', 'σπαγετι', 'spaghetti', 'λινγκουινι', 'linguine'],
+  // Fish is sold by its own name: «ψάρια» found only cat food (2026-12-22).
+  ψαρια: FISH,
+  ψαρι: FISH,
   κρασι: ['οινοσ', 'οινου', 'οινων', 'wine'],
   κρασια: ['οινοσ', 'οινου', 'οινων', 'wine'],
   οινοσ: ['κρασι'],
@@ -146,6 +156,13 @@ export function expandSearch(query: string): string[] {
     let latin = '';
     for (let i = 0; i < raw.length; i++) latin += grToLat[raw[i]] || raw[i];
     terms.add(latin);
+    // «Μερέντα» is written «Merenda», «μπάρμπα» «barmba»: ντ, μπ, γκ are one
+    // Latin letter at the start of a word, two inside it.
+    if (/ντ|μπ|γκ/.test(raw)) {
+      const latinPairs = raw.replace(/(^|\s)(ντ|μπ|γκ)/g, (_m, before, pair) => before + PAIRS[pair][0])
+        .replace(/ντ|μπ|γκ/g, (pair) => PAIRS[pair][1]);
+      terms.add([...latinPairs].map((c) => grToLat[c] || c).join(''));
+    }
     if (raw.includes('χ')) {
       terms.add(latin.replace(/x/g, 'h'));
       terms.add(latin.replace(/x/g, 'ch'));
@@ -243,9 +260,16 @@ function positionBonus(terms: string[], name: string): number {
   return 0;
 }
 
+// Words the categorizer leaves out on purpose, because inside a product name
+// they say little («Τόνος σε νερό», «Νερό ντεμακιγιάζ»). Typed on their own
+// they are clear: «νερό» showed tuna and make-up remover first (2026-12-22).
+const TYPED_DEPARTMENT: Record<string, string> = { νερο: 'Κάβα', νερα: 'Κάβα' };
+
 export function searchIntentDepartment(query: string, terms = expandSearch(query)): string {
   const direct = categorize(query);
   if (direct !== 'Άλλο') return direct;
+  const typed = normalizeSearchText(query).split(/[^a-zα-ω]+/).map((w) => TYPED_DEPARTMENT[w]).find(Boolean);
+  if (typed) return typed;
 
   // Greeklish queries ("gala") need the expanded Greek spelling ("γαλα") for
   // intent. Without this, exact scent words in soap/body-care tied real dairy.
@@ -342,6 +366,9 @@ export function rankSearchScored<T extends SearchableDeal>(query: string | strin
 // never exclude anything.
 const NUMBER_HIT = 12;
 const NUMBER_WITH_UNIT_HIT = 25;
+// «νούμερο 5» asks for that size alone: more than STRONG_GAP, so the other
+// sizes stay in the list but are not «strong» matches.
+const SIZE_NUMBER_HIT = 45;
 const MISSING_WORD = 30;
 const PHRASE_HIT = 10;
 
@@ -351,8 +378,11 @@ function numberScore(n: QueryNumber, name: string): number {
   const bare = new RegExp(`(^|[^0-9.,])${v}(?![0-9])`);
   if (!bare.test(name)) return 0;
   // «pampers 4» = size Νο4, not the «4» of «4-8kg» on a Νο2 pack (round 7).
-  if (!n.unit && new RegExp(`(^|[^a-z0-9α-ω])(?:νο|no|n|ν|νουμερο)[.°ºο]?\\s*${v}(?![0-9])`).test(name)) return NUMBER_WITH_UNIT_HIT;
+  if (!n.unit && new RegExp(`(^|[^a-z0-9α-ω])(?:νο|no|n|ν|νουμερο|μεγεθοσ|size)[.°ºο]?\\s*${v}(?![0-9])`).test(name)) return n.size ? SIZE_NUMBER_HIT : NUMBER_WITH_UNIT_HIT;
   if (n.unit && new RegExp(`(^|[^0-9.,])${v}\\s*${UNIT_PATTERNS[n.unit]}(?![a-zα-ω])`).test(name)) return NUMBER_WITH_UNIT_HIT;
+  // «2 λίτρα γάλα»: the «2» of «2ης Βρεφικής» or «2,3% λιπαρά» is not the size,
+  // nor the «5» of «2kg-5kg» a «νούμερο 5».
+  if ((n.size || (n.unit && n.unit !== 'pcs')) && !new RegExp(`(^|[^0-9.,])${v}(?![0-9.,]|\\s*[%a-zα-ω])`).test(name)) return 0;
   return NUMBER_HIT;
 }
 
@@ -421,6 +451,13 @@ const VARIANTS: { name: RegExp; asked: RegExp }[] = [
   { name: /(γλαυκ|σολομ|ξιφι|μπακαλιαρ|τονο|πεσκανδρ|φιλετο).{0,30}φετ|φετ.{0,30}(γλαυκ|σολομ|ξιφι|μπακαλιαρ)/, asked: /γλαυκ|σολομ|ξιφι|μπακαλ|τονο|πεσκ|ψαρ/ },
   // «αυγα» put an egg-white chocolate product before eggs (round 4).
   { name: /ασπραδι|egg\s*white/, asked: /ασπραδ|white/ },
+  // «γάλα» showed six tins of condensed milk before any fresh one, «σερβιέτες»
+  // and «πάνες» incontinence products (2026-12-22). `asked` is also true for
+  // every search without that word: «νουνού» may well mean the tin.
+  { name: /συμπυκν|εβαπ|evapor|ζαχαρουχ/, asked: /^(?!.*(γαλα|gala|milk))|συμπυκν|εβαπ|evapor|ζαχαρουχ|νουνου|nounou|noynoy|βλαχα/ },
+  // «νερό»: tuna in water, micellar water (the department boost alone lets a popular one through).
+  { name: /τονοσ|σολομ|σαρδελ|ντεμακ|micell|προσωπου/, asked: /^(?!.*νερ[οα])|τονο|σολομ|σαρδελ|ντεμακ|micell|προσωπ/ },
+  { name: /ακρατει/, asked: /^(?!.*(σερβιετ|πανεσ|πανα|servietes|panes))|ακρατ|ενηλικ|tena|sani|discreet/ },
 ];
 // Free-from searches are a safety question (persona round 4, a coeliac
 // dietitian): «Barilla χωρίς γλουτένη» also listed regular Barilla penne.

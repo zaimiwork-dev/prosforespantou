@@ -15,7 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useScrollToTop } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { api, type BrowseBranch, type DealCard, type DealSort, type OfferTreeNode } from '@/lib/api';
@@ -79,6 +79,8 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const { myChains, onlyMine } = useSettings();
   const categories = useMeta().meta?.categories ?? NO_CATEGORIES;
   const listRef = useRef<FlatList<DealCard>>(null);
+  // Tapping «Προσφορές» while it is open goes back to the top.
+  useScrollToTop(listRef);
   const params = useLocalSearchParams<{ chain?: string; category?: string; sort?: string; cat?: string; sub?: string; leaf?: string }>();
   const pChain = one(params.chain);
   const pCat = one(params.cat);
@@ -123,6 +125,9 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const [status, setStatus] = useState<Status>('loading');
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // The next page did not come (no signal): say so under the last cards
+  // instead of ending in an empty strip (tester 2026-12-22).
+  const [moreFailed, setMoreFailed] = useState(false);
 
   // The current first-page request's controller; load-more shares its signal
   // so changing a filter cancels both.
@@ -224,6 +229,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         setTotal(res.total);
         setNextOffset(res.nextOffset);
         setLoadingMore(false);
+        setMoreFailed(false);
         setStatus('ready');
         setRefreshing(false);
       })
@@ -282,6 +288,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     if (!ctrl || status !== 'ready' || nextOffset === null || moreBusy.current) return;
     moreBusy.current = true;
     setLoadingMore(true);
+    setMoreFailed(false);
     api
       .deals(
         { limit: PAGE, offset: nextOffset, chain: chainKey ? chainKey.split(',') : undefined, categories: catKey ? catKey.split(',') : undefined, sort, place: place ?? undefined },
@@ -302,6 +309,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         // Keep nextOffset: reaching the end again retries this page.
         moreBusy.current = false;
         setLoadingMore(false);
+        setMoreFailed(true);
       });
   };
 
@@ -466,7 +474,17 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         ListFooterComponent={
-          <View style={styles.footer}>{loadingMore ? <ActivityIndicator color={C.brandText} /> : null}</View>
+          <View style={styles.footer}>
+            {loadingMore ? <ActivityIndicator color={C.brandText} /> : null}
+            {moreFailed && !loadingMore && !finding && status === 'ready' ? (
+              <View style={styles.moreFailed}>
+                <Text style={styles.stateText}>Δεν φορτώθηκαν οι υπόλοιπες προσφορές. Έλεγξε τη σύνδεσή σου στο ίντερνετ.</Text>
+                <Pressable style={styles.button} onPress={loadMore} accessibilityRole="button">
+                  <Text style={styles.buttonText}>Δοκίμασε ξανά</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
         }
         onEndReached={finding ? undefined : loadMore}
         onEndReachedThreshold={0.6}
@@ -521,4 +539,5 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     button: { marginTop: Space[5], backgroundColor: C.brand, borderRadius: Radius.pill, paddingHorizontal: Space[6], minHeight: 52, justifyContent: 'center' },
     buttonText: { ...T.text.button, color: '#fff' },
     footer: { paddingVertical: Space[5] },
+    moreFailed: { alignItems: 'center', paddingHorizontal: Space[5] },
   });

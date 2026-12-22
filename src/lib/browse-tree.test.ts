@@ -289,4 +289,42 @@ describe('milk and cheese kinds', () => {
     expect(at('KNORR Πουρές Πατάτας 125g', 'Είδη Παντοπωλείου')).toBe('canned/mash');
     expect(at('ΜΕΛΙΣΣΑ πουρές ντομάτας', 'Είδη Παντοπωλείου')).toBe('canned/mash');
   });
+
+  it('does not find a short word inside another word (12-22)', () => {
+    // «σκορ» (moths) in «σκόρδο», «ανδρ» (men) in «κόλιανδρο», «γατ» (cat) in
+    // «μπουγάτσα», «ματια» (eyes) in «κομμάτια», «ρουχ» (clothes) in «πιτυρούχο».
+    expect(at('Σκόρδο Τριμμένο 50g', 'Είδη Παντοπωλείου')).toBe('cooking/spices');
+    expect(at('Ifantis Σκορδαλιά 250gr', 'Σαλάτες & Αλοιφές')).toBe('cheese/dips');
+    expect(at('MCCORMICK Κόλιανδρο τριμμένο 24g', 'Είδη Παντοπωλείου')).toBe('cooking/spices');
+    expect(at('KARDIS Μπουγάτσα Θεσσαλονίκης με φέτα', 'Τυριά & Αλλαντικά')).toBe('bakery/pies');
+    expect(at('ΡΙΓΑΤΟΝΙ ΗΛΙΟΣ 500ΓΡ', 'Είδη Παντοπωλείου')).toBe('pasta/pasta');
+    expect(at('Vegifresh Κρεμμύδι Λευκό Κομμένο Πλυμένο 170γρ.', 'Φρούτα & Λαχανικά')).toBe('fresh/veg');
+    expect(at('Πανάκια Πατώματος Λεβάντα 50 Τεμάχια', 'Άλλο')).toBe('home/clean');
+    expect(at("Χρυσά Αυγά Φρέσκα Ελληνικά Α' Μεγάλα 15x63-73γρ.", 'Είδη Παντοπωλείου')).toBe('dairy/eggs');
+    // The words themselves still work.
+    expect(at('Aroxol Σκοροκτόνο 2 τεμ', HOME)).toBe('home/insects');
+    expect(at('Whiskas Τροφή Γάτας 400g', 'Είδη Κατοικιδίων')).toBe('pets/cat');
+    expect(at('Αφρός Ξυρίσματος Ανδρικός', 'Προσωπική Φροντίδα')).toBe('care/shave');
+  });
+
+  it('keeps food creams out of the skin creams, and skin creams in', () => {
+    expect(at('ECONOMY Κρέμα Φυτική Μαγειρικής 500ml', 'Είδη Παντοπωλείου')).toBe('dairy/cream');
+    expect(at('Papadimitriou Kalamata Κρέμα Balsamico 500ml', 'Είδη Παντοπωλείου')).toBe('cooking/oil');
+    expect(at('Farmer Κρέμα Κακάο Φουντουκόπαστα 400gr', 'Πρωινό & Ροφήματα')).toBe('bakery/spreads');
+    expect(at('Κρουασάν Κρέμα Κακάο 70g', 'Σνακ & Γλυκά')).toBe('bakery/pastry');
+    expect(at('Κρέμα Ημέρας Ενυδατική 50ml', 'Προσωπική Φροντίδα')).toBe('care/body/moist');
+    expect(at("L'oreal Garnier Κρέμα Sorbet Hyaluron 85ml.", 'Προσωπική Φροντίδα')).toBe('care/women');
+  });
+
+  it('puts bagged salads with the salads and Χαλβατζή beetroot with the vegetables', () => {
+    expect(at('Μπάρμπα Στάθης Σαλάτα Δροσερή Οικογενειακή 400γρ.', 'Φρούτα & Λαχανικά')).toBe('fresh/salads');
+    expect(at('ΑΓΡΟΚΗΠΟΣ ΧΑΛΒΑΤΖΗ Παντζάρια Μπουκιές στον Ατμό 250g', 'Φρούτα & Λαχανικά')).toBe('canned/veg');
+    expect(at('Χαλβάς Μακεδονικός Βανίλια 400g', 'Σνακ & Γλυκά')).toBe('snacks/candy');
+  });
+
+  it('leaves out what has no shelf instead of filing protein powder under make-up', () => {
+    expect(at('Biotechusa Πρωτεΐνη 100% Ορού Γάλακτος Φράουλα 400gr', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBeNull();
+    expect(at('Bianco Καφετιέρα Μαύρη', HOME)).toBeNull();
+    expect(at('JACQMOTTE Φίλτρα Καφετιέρας Νο4 40τεμ', 'Πρωινό & Ροφήματα')).toBe('drinks/coffee/filter');
+  });
 });

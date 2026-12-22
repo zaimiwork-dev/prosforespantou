@@ -1,5 +1,5 @@
-// PWA manifest — makes the app installable from the browser (a soft launch
-// channel before the Capacitor store builds, which will reuse these assets).
+// PWA manifest — makes the app installable from the browser, for phones
+// without the Android app.
 export default function manifest() {
   return {
     name: 'Προσφορές Παντού',

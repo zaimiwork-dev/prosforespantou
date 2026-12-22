@@ -202,21 +202,30 @@ describe('suspect jumps', () => {
 });
 
 describe('stats', () => {
-  it('shelfChangePct: first vs latest, one decimal; null below two distinct prices', () => {
-    const two = build({
-      snapshots: [{ price: 3.65, kind: 'normal', recordedAt: daysAgo(50) }, { price: 3.05, kind: 'normal', recordedAt: daysAgo(5) }],
-    });
+  it('shelfChangePct: from one settled regular price to another, one decimal', () => {
+    const alive = daysAgo(1);
+    const at = (price: number, days: number) => ({ price, kind: 'normal', recordedAt: daysAgo(days) });
+    const two = build({ snapshots: [at(3.65, 90), at(3.05, 40)], shelfFeedAliveAt: alive });
     expect(two.stats.shelfChangePct).toBe(-16.4);
     expect(two.stats.shelfFirst).toBe(3.65);
     expect(two.stats.shelfNow).toBe(3.05);
-    const one = build({ snapshots: [{ price: 3, kind: 'normal', recordedAt: daysAgo(5) }] });
-    expect(one.stats.shelfChangePct).toBeNull();
-    // 2 -> 3 -> 2 is two distinct prices but no net change: 0, not null
-    const back = build({
-      snapshots: [2, 3, 2].map((price, i) => ({ price, kind: 'normal', recordedAt: daysAgo(30 - i * 10) })),
+    expect(build({ snapshots: [at(3, 5)], shelfFeedAliveAt: alive }).stats.shelfChangePct).toBeNull();
+    // The new price is five days old: it may be an offer the catalogue calls regular.
+    expect(build({ snapshots: [at(3.65, 90), at(3.05, 5)], shelfFeedAliveAt: alive }).stats.shelfChangePct).toBeNull();
+    // It was a rise from the price of today's offer: that was an offer too.
+    expect(build({
+      snapshots: [at(1.72, 90), at(2.15, 40)], shelfFeedAliveAt: alive,
+      offer: { price: 1.72, firstSeenAt: daysAgo(3), active: true },
+    }).stats.shelfChangePct).toBeNull();
+  });
+
+  it('a price that keeps coming back is no rise: Barilla χωρίς γλουτένη, 2,79 € at every offer (12-22)', () => {
+    const t = build({
+      snapshots: [2.79, 3.72, 2.79, 3.72].map((price, i) => ({ price, kind: 'normal', recordedAt: daysAgo(160 - i * 40) })),
+      shelfFeedAliveAt: daysAgo(1),
     });
-    expect(back.stats.shelfChangePct).toBe(0);
-    expect(back.stats.shelfChanges).toBe(2);
+    expect(t.stats.shelfChangePct).toBeNull();
+    expect(t.stats.shelfChanges).toBe(3);
   });
 
   it('lowest/highest span every observation plus the current offer; ties give the earliest date', () => {

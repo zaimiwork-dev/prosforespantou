@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nodesFor, placeForDept, placeFromParams, placeKey } from './offer-tree';
+import { nodesFor, placeForDept, placeFromParams, placeKey, placeOffers } from './offer-tree';
 
 const tree = [
   { id: 'fresh', label: 'Φρούτα & Λαχανικά', offers: 53, image: null, subs: [{ id: 'fruit', label: 'Φρούτα', offers: 27, image: null }] },
@@ -15,6 +15,13 @@ describe('offer tree', () => {
     expect(placeForDept('Πρωινό & Ροφήματα')).toBeNull();
     expect(placeForDept('Άλλο')).toBeNull();
     expect(placeForDept(undefined)).toBeNull();
+  });
+
+  it('counts what an aisle tile opens', () => {
+    expect(placeOffers(tree, 'Φρούτα & Λαχανικά')).toBe(53);
+    expect(placeOffers(tree, 'Είδη Κατοικιδίων')).toBe(0);
+    expect(placeOffers(tree, 'Άλλο')).toBeNull();
+    expect(placeOffers(null, 'Φρούτα & Λαχανικά')).toBeNull();
   });
 
   it('reads link parameters, dropping what does not fit', () => {

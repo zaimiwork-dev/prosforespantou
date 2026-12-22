@@ -19,7 +19,7 @@ import { comparisonRivals, type ComparisonCandidate, type RivalRow } from './com
 import { itemKey, loadVerdictLookup, pairKeyOf } from './comparison-verdict.ts';
 import { linkedItems, loadLinksFor, type ItemRef } from './item-links.ts';
 import { loadFreshShelfChains, type FreshChains } from './feed-freshness.ts';
-import { SHELF_PRICE_MAX_AGE_DAYS, pickShelfRows, type ShelfSnapshotInput, ownItemSnapshots } from './shelf-comparison.ts';
+import { seenLatelyWhere, pickShelfRows, type ShelfSnapshotInput, ownItemSnapshots } from './shelf-comparison.ts';
 import { withPublicDealVisibility } from './public-deal-filters.ts';
 import type { ItemPrices } from './list-basket.ts';
 import type { PricePoint } from './watch-alerts.ts';
@@ -105,12 +105,11 @@ async function loadRivals(prisma: ListPricesReader, sources: RivalSource[], now:
     });
   const productOfItem = new Map(mappings.map((m) => [itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.productId]));
   const snapPids = [...new Set([...pids, ...productOfItem.values()])];
-  const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
   const [freshChains, snaps, offerVerdictOf] = await Promise.all([
     loadFreshShelfChains(prisma, now),
     snapPids.length === 0 ? Promise.resolve([]) : prisma.priceSnapshot.findMany({
-      where: { productId: { in: snapPids }, kind: 'normal', recordedAt: { gte: since } },
-      select: { productId: true, supermarket: true, price: true, recordedAt: true, chainItemcode: true },
+      where: { productId: { in: snapPids }, kind: 'normal', AND: [seenLatelyWhere(now)] },
+      select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
     }),
     loadVerdictLookup(prisma, sources.flatMap((s) => {
       const side = { chain: s.supermarket, code: s.chainItemcode, name: s.productName };

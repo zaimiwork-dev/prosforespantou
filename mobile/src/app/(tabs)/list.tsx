@@ -19,6 +19,7 @@ import {
   groupByChain,
   isExpired,
   isNote,
+  putBack,
   removeChecked,
   removeFromList,
   toggleChecked,
@@ -33,8 +34,15 @@ import { useListPrices } from '@/lib/list-prices';
 import { useNoteGuesses } from '@/lib/note-guesses';
 import { useSettings } from '@/lib/settings';
 import { PickProductSheet } from '@/components/list/pick-product-sheet';
+import { showToast } from '@/components/ui/toast';
 import { atChain, cheapestLine, cheaperElsewhere, compareBasket, type BasketItem, type CheaperElsewhere } from '@shared/list-basket';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
+
+// One tap removes a line, so one tap brings it back (tester 2026-12-22).
+const remove = (item: ListItem) =>
+  void removeFromList(item.id).then((index) =>
+    showToast({ message: `Αφαιρέθηκε: ${item.name}`, actionLabel: 'Αναίρεση', onAction: () => void putBack(item, index) }),
+  );
 
 // Two segments (owner 2026-12-03): «Αγαπημένα» = the followed products
 // (heart = favourite + alerts, components/watches-view).
@@ -387,7 +395,7 @@ function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
             <Text style={styles.noteSearch}>Διάλεξε προϊόν</Text>
           </Pressable>
           <Pressable
-            onPress={() => removeFromList(item.id)}
+            onPress={() => remove(item)}
             accessibilityRole="button"
             accessibilityLabel={`Αφαίρεση: ${item.name}`}
             style={styles.remove}>
@@ -444,7 +452,7 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
             </View>
           )}
           <Pressable
-            onPress={() => removeFromList(item.id)}
+            onPress={() => remove(item)}
             accessibilityRole="button"
             accessibilityLabel={`Αφαίρεση: ${item.name}`}
             style={styles.remove}>
@@ -572,7 +580,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Space[6] },
     emptyTitle: { ...T.text.h2, color: C.ink, textAlign: 'center' },
     emptyText: { ...T.text.body, color: C.ink2, textAlign: 'center', marginTop: Space[2] },
-    primary: { marginTop: Space[5], minHeight: 52, justifyContent: 'center', backgroundColor: C.brand, borderRadius: Radius.pill, paddingHorizontal: Space[6] },
+    primary: { marginTop: Space[5], minHeight: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: C.brand, borderRadius: Radius.pill, paddingHorizontal: Space[6] },
     primaryText: { ...T.text.button, color: '#fff' },
     multi: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[3] },
     group: { marginBottom: Space[4] },
@@ -595,7 +603,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     itemPrice: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     each: { ...T.text.caption, color: C.ink3Text, fontVariant: ['tabular-nums'] },
     expired: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, color: C.accentText },
-    priceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
+    // Wraps: in large text «Αφαίρεση» ran off the screen (tester 2026-12-22).
+    priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
     stepRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: Space[1] },
     stepper: { flexDirection: 'row', alignItems: 'center', height: 48, borderRadius: 24, backgroundColor: C.bgSoft, borderWidth: 1, borderColor: C.line },
     step: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },

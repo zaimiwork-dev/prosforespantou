@@ -10,7 +10,7 @@ import { cheapestPerChain } from '@/lib/comparison-count';
 import { filterByVerdict, loadVerdictLookup, pairKeyOf } from '@/lib/comparison-verdict';
 import { linkedItems, loadLinksFor } from '@/lib/item-links';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
-import { ownItemSnapshots, pickShelfRows, SHELF_PRICE_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
+import { ownItemSnapshots, pickShelfRows, seenLatelyWhere } from '@/lib/shelf-comparison';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
 
 export async function getPriceComparison(discountId: string) {
@@ -149,17 +149,16 @@ export async function getPriceComparison(discountId: string) {
         if (source.supermarket) excludedChains.add(source.supermarket);
         for (const d of others) if (d.supermarket) excludedChains.add(d.supermarket);
 
-        // Gate = the chain's catalog feed is alive (lib/feed-freshness), NOT
-        // snapshot age — shelf snapshots are written only on price change, so
-        // a stable price has no recent row. SHELF_PRICE_MAX_AGE_DAYS is only
-        // a sanity cap here. No `take`: on-change snapshots are few per chain.
-        const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
-        const select = { supermarket: true, price: true, recordedAt: true, chainItemcode: true, productId: true };
+        // Gate = the chain's catalog feed is alive (lib/feed-freshness) and saw
+        // this price lately (lib/shelf-comparison), NOT when the price was
+        // written: a stable price has no recent row. No `take`: few per chain.
+        const seenLately = [seenLatelyWhere(now)];
+        const select = { supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true, productId: true };
         const [freshChains, clusterSnaps, linkedSnapsRaw] = await Promise.all([
           loadFreshShelfChains(prisma, now),
           barcode
             ? prisma.priceSnapshot.findMany({
-              where: { productId: { in: [...matchedProductIds] }, kind: 'normal', recordedAt: { gte: since }, supermarket: { notIn: [...excludedChains] } },
+              where: { productId: { in: [...matchedProductIds] }, kind: 'normal', AND: seenLately, supermarket: { notIn: [...excludedChains] } },
               orderBy: { recordedAt: 'desc' },
               select,
             })
@@ -169,7 +168,7 @@ export async function getPriceComparison(discountId: string) {
               // The LINKED item's own price only: by (product, store) a mixed product
               // record brought in its other items — Barilla Τορτελίνια με Τυρί
               // showed My Market's «Προσούτο & Τυρί» and Cannelloni (12-06).
-              where: { OR: linkedMappings.map((m) => ({ productId: m.productId, supermarket: m.supermarket })), kind: 'normal', recordedAt: { gte: since } },
+              where: { OR: linkedMappings.map((m) => ({ productId: m.productId, supermarket: m.supermarket })), kind: 'normal', AND: seenLately },
               orderBy: { recordedAt: 'desc' },
               select,
             })

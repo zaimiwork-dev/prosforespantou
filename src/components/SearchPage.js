@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useShoppingListStore } from "@/lib/store";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -10,6 +10,7 @@ import { ProductSheet } from "@/components/ProductSheet";
 import { ShoppingList } from "@/components/ShoppingList";
 import { Footer } from "@/components/Footer";
 import { track } from "@/lib/track";
+import { groupDealsByProduct } from "@/lib/group-deals";
 import { Icon } from "@/components/Icons";
 
 // Starting points for the empty search screen — the staples a Greek
@@ -19,12 +20,16 @@ const SEARCH_STARTERS = [
   'πάνες', 'ζυμαρικά', 'αναψυκτικά', 'μπύρα', 'σαμπουάν', 'κοτόπουλο',
 ];
 
-export function SearchPage({ query, deals, catalogProducts = [] }) {
+// more: the search found more offers than the most relevant ones shown here.
+export function SearchPage({ query, deals, more = false, catalogProducts = [] }) {
   const router = useRouter();
   const [inputValue, setInputValue] = useState(query);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const { items: cart, addItem } = useShoppingListStore();
+  // The cards on the screen (DealGrid folds a product's stores into one), so
+  // the number on top is the number below (site test 2026-12-22: 60 and 47).
+  const shown = useMemo(() => groupDealsByProduct(deals.map((d) => ({ ...d }))).length, [deals]);
 
   // One `search` per query shown, with what the shopper got back. Zero-result
   // queries are the catalogue-gap list; low-result ones are matcher misses.
@@ -98,7 +103,9 @@ export function SearchPage({ query, deals, catalogProducts = [] }) {
           </h1>
           {query && (
             <p style={{ fontSize: 13, color: "#8b929c", margin: 0, fontWeight: 500 }}>
-              {deals.length === 0 ? "Δεν βρέθηκαν προσφορές" : `${deals.length} προσφορές`}
+              {deals.length === 0 ? "Δεν βρέθηκαν προσφορές"
+                : more ? `Οι ${shown} πιο σχετικές προσφορές`
+                : shown === 1 ? "1 προσφορά" : `${shown} προσφορές`}
               {catalogProducts.length > 0 && ` · ${catalogProducts.length} από τους καταλόγους`}
             </p>
           )}
@@ -140,6 +147,7 @@ export function SearchPage({ query, deals, catalogProducts = [] }) {
             emptyTitle={`Δεν βρέθηκαν προϊόντα για "${query}"`}
             emptyText="Δοκίμασε άλλη λέξη ή greeklish (π.χ. gala, tyri, kafes)."
             onClearFilters={null}
+            showCompletionMessage={!more}
           />
         )}
 
@@ -166,6 +174,7 @@ export function SearchPage({ query, deals, catalogProducts = [] }) {
 
       {cart.length > 0 && (
         <button
+          className="list-fab"
           onClick={() => setIsCartOpen(true)}
           aria-label="Άνοιγμα λίστας"
           style={{

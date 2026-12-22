@@ -276,3 +276,8 @@ describe('clothing is not gin (persona round 4)', () => {
     expect(categorize("GORDON'S Τζιν 700ml")).toBe('Κάβα');
   });
 });
+
+it('anti-dandruff shampoo is not cheese («αντιπιΤΥΡΙδικό»)', () => {
+  expect(categorize('HEAD & SHOULDERS αντιπιτυριδικό σαμπουάν 330ml')).toBe('Προσωπική Φροντίδα');
+  expect(categorize('Τυρί Ημίσκληρο 400g')).toBe('Τυριά & Αλλαντικά');
+});

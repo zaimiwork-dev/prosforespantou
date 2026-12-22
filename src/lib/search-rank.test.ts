@@ -290,5 +290,44 @@ describe('a meat search means the meat; «κρασί» = «οίνος» (persona
     // not the spirit
     expect(rankSearchResults('κρασι', [deal('Οινόπνευμα Καθαρό 95° 400ml', 'Είδη Καθαρισμού & Σπιτιού')])).toHaveLength(0);
   });
-});
 
+  // Everyday searches read by hand on 2026-12-22.
+  it('«νερό» is water, not what contains it', () => {
+    const rows = [
+      { ...deal('ΤΟΝΟΣ ΝΕΡΟ TRATA 3x80γ', 'Κονσέρβες'), hotScore: 60 },
+      { ...deal('GARNIER ΝΕΡΟ ΝΤΕΜΑΚΙΓΙΑΖ 400ml', 'Προσωπική Φροντίδα'), hotScore: 60 },
+      deal('Ζαγόρι Φυσικό Μεταλλικό Νερό 6x1,5lt', 'Κάβα'),
+    ];
+    for (const q of ['νερό', 'ΝΕΡΟ', 'νερό 6x1,5']) expect(rankSearchResults(q, rows)[0].productName).toContain('Ζαγόρι');
+    expect(strong('νερό', rows)).toEqual(['Ζαγόρι Φυσικό Μεταλλικό Νερό 6x1,5lt']);
+    expect(rankSearchResults('τόνος σε νερό', rows)[0].productName).toContain('ΤΟΝΟΣ');
+  });
+
+  it('«ψάρια» finds fish by its own name, above the cat food', () => {
+    const rows = [
+      { ...deal('PURINA GOURMET Μους Ψάρια Ωκεανού 85g', 'Είδη Κατοικιδίων'), hotScore: 60 },
+      deal('Τσιπούρα Ελλάδας Εκτροφής', 'Κρέας & Ψάρι'),
+    ];
+    expect(strong('ψαρια', rows)).toEqual(['Τσιπούρα Ελλάδας Εκτροφής']);
+  });
+
+  it('«γάλα» puts the tins last; «νουνού» does not', () => {
+    const dairy = 'Γαλακτοκομικά & Είδη Ψυγείου';
+    const rows = [deal('ΝΟΥΝΟΥ Γάλα Συμπυκνωμένο Ελαφρύ 6x400g', dairy), deal('Στάμου Γάλα Πλήρες 1lt', dairy)];
+    expect(strong('γάλα', rows)).toEqual(['Στάμου Γάλα Πλήρες 1lt']);
+    expect(strong('νουνου', rows)).toEqual(['ΝΟΥΝΟΥ Γάλα Συμπυκνωμένο Ελαφρύ 6x400g']);
+    expect(strong('γαλα εβαπορε', [deal('ΝΟΥΝΟΥ Γάλα Εβαπορέ 170g', dairy)])).toHaveLength(1);
+  });
+
+  it('«σερβιέτες» are not incontinence pads unless asked', () => {
+    const care = 'Προσωπική Φροντίδα';
+    const rows = [deal('Σερβιέτες Ακράτειας Sani Lady No5', care), deal('EVERYDAY Σερβιέτες Hyperdry 18τεμ', care)];
+    expect(strong('σερβιέτες', rows)).toEqual(['EVERYDAY Σερβιέτες Hyperdry 18τεμ']);
+    expect(rankSearchResults('σερβιέτες ακράτειας', rows)[0].productName).toContain('Sani');
+  });
+
+  it('«μακαρόνια χωρίς γλουτένη» finds the spaghetti; «μερέντα» finds Merenda', () => {
+    expect(strong('μακαρόνια χωρίς γλουτένη', [deal('ΜΕΛΙΣΣΑ Σπαγγέτι Χωρίς Γλουτένη 400g', 'Είδη Παντοπωλείου')])).toHaveLength(1);
+    expect(expandSearch('μερέντα')).toContain('merenda');
+  });
+});

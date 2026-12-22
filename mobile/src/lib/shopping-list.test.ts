@@ -15,7 +15,7 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 vi.mock('./analytics', () => ({ track: () => {} }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addNote, addToList, buildShareText, groupByChain, isExpired, replaceNoteWithOffer, type ListItem } from './shopping-list';
+import { addNote, addToList, buildShareText, groupByChain, isExpired, listName, putBack, removeFromList, replaceNoteWithOffer, type ListItem } from './shopping-list';
 
 const item = (o: Partial<ListItem>): ListItem => ({
   id: 'x', productId: null, name: 'Γάλα', chain: 'ab', price: 2, imageUrl: null,
@@ -74,6 +74,31 @@ describe('written lines («ψωμί», persona test 2026-12-02)', () => {
     expect(text).toContain('Ακόμα:\n• ψωμί');
     expect(buildShareText([note], () => 'ΑΒ')).toContain('• ψωμί');
     expect(buildShareText([note], () => 'ΑΒ')).not.toContain('Σύνολο');
+  });
+});
+
+describe('listName', () => {
+  it('says the size once', () => {
+    expect(listName({ name: 'ΝΟΥΝΟΥ Στραγγιστό 5% 1kg', title: 'ΝΟΥΝΟΥ Στραγγιστό 5%', size: '1kg' })).toBe('ΝΟΥΝΟΥ Στραγγιστό 5% 1kg');
+    expect(listName({ name: 'Γάλα 1 lt', title: 'Γάλα 1 lt', size: '1lt' })).toBe('Γάλα 1 lt');
+    expect(listName({ name: 'Μπανάνες', title: '', size: null })).toBe('Μπανάνες');
+  });
+});
+
+describe('putBack («Αναίρεση»)', () => {
+  it('returns a removed line to its place, once', async () => {
+    const saved = async () => JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1')) ?? '[]') as ListItem[];
+    await addNote('πρώτο'); await new Promise((r) => setTimeout(r, 3));
+    await addNote('δεύτερο'); await new Promise((r) => setTimeout(r, 3));
+    await addNote('τρίτο');
+    const before = await saved();
+    const at = before.findIndex((i) => i.name === 'δεύτερο');
+    await removeFromList(before[at].id);
+    expect((await saved()).some((i) => i.name === 'δεύτερο')).toBe(false);
+    await putBack(before[at], at);
+    await putBack(before[at], at);
+    expect((await saved()).map((i) => i.name)).toEqual(before.map((i) => i.name));
+    for (const i of await saved()) await removeFromList(i.id);
   });
 });
 

@@ -11,20 +11,17 @@
 // kind='normal' rows are written exclusively by the catalog scrapers, never by
 // offer ingest, so a promo price can never surface as a shelf price.
 //
-// Freshness (changed 2026-09-15): the gate used to be "snapshot younger than
-// 14 days", which threw away ~96% of held shelf prices because snapshots are
-// written only on price CHANGE — a stable price had no recent row. The gate is
-// now "the chain's catalog feed is alive" (lib/feed-freshness.ts): a chain
-// appears in `freshChains` when its last representative healthy catalog run
-// is recent, and its latest snapshot — however old — is then current by
-// construction. `maxAgeDays` remains only as a sanity cap.
+// Freshness, two gates:
+//   1. the chain's catalog feed is alive (`freshChains`, lib/feed-freshness.ts);
+//   2. the feed has SEEN this very price lately (`lastSeenAt`, stamped by every
+//      catalogue run). Snapshots are written only when a price CHANGES, so the
+//      day it was written says nothing: until 2026-12-22 the second gate was
+//      «written at most 180 days ago», and from 12-11 (180 days after the first
+//      catalogue runs) it hid ~14,900 prices that had simply never changed,
+//      while 549 items their store had dropped months ago still read
+//      «ελέγχθηκε» today.
 
 import type { FreshChains } from './feed-freshness.ts';
-
-// Sanity cap on snapshot age even for a fresh chain (a product the chain has
-// not listed for half a year is not "on the shelf" at that price). Filters
-// recordedAt = the day the price last CHANGED, so it must stay long.
-export const SHELF_PRICE_MAX_AGE_DAYS = 180;
 
 // A price shown with its date («τιμή της 09/08») must have been SEEN lately:
 // every live chain's catalogue run re-stamps lastSeenAt daily (checked 12-04:
@@ -33,10 +30,19 @@ export const SHELF_PRICE_MAX_AGE_DAYS = 180;
 // Lidl feta «τιμή της 09/08» in December). Filters lastSeenAt ?? recordedAt.
 export const SHELF_LAST_SEEN_MAX_AGE_DAYS = 30;
 
+const seenSince = (now: Date) => new Date(now.getTime() - SHELF_LAST_SEEN_MAX_AGE_DAYS * 86400000);
+/** The same gate for a price_snapshots query. Inside AND: [...], it is an OR itself. */
+export const seenLatelyWhere = (now: Date = new Date()) => ({
+  OR: [{ lastSeenAt: { gte: seenSince(now) } }, { recordedAt: { gte: seenSince(now) } }],
+});
+
 export type ShelfSnapshotInput = {
   supermarket: string | null;
   price: number;
   recordedAt: Date | string;
+  // The last catalogue run that still saw this price; without it only the
+  // writing itself counts as seen.
+  lastSeenAt?: Date | string | null;
   // The store's own name for the item, when known: the app prints its pack
   // size on the row (persona test r3: «does the other store's price buy the
   // same size?»). Optional; passed through.
@@ -52,7 +58,7 @@ export type ShelfRow = {
   supermarket: string;
   price: number;
   recordedAt: string; // ISO — when the price last moved
-  checkedAt: string; // ISO — when the chain's feed last confirmed its catalog
+  checkedAt: string; // ISO — when the chain's catalogue last had this price
   name?: string | null;
   code?: string | null;
 };
@@ -62,7 +68,6 @@ export function pickShelfRows({
   excludedChains,
   freshChains,
   now = new Date(),
-  maxAgeDays = SHELF_PRICE_MAX_AGE_DAYS,
 }: {
   snapshots: ShelfSnapshotInput[];
   excludedChains: Iterable<string>;
@@ -70,21 +75,22 @@ export function pickShelfRows({
   // renders NO shelf row, whatever its snapshots say.
   freshChains: FreshChains;
   now?: Date;
-  maxAgeDays?: number;
 }): ShelfRow[] {
   const excluded = new Set(excludedChains);
-  const cutoff = now.getTime() - maxAgeDays * 24 * 60 * 60 * 1000;
+  const cutoff = seenSince(now).getTime();
 
-  // Latest snapshot per FRESH chain.
-  const latest = new Map<string, { price: number; at: number; name: string | null; code: string | null }>();
+  // Latest price per FRESH chain, among those the chain still had lately.
+  const latest = new Map<string, { price: number; at: number; seen: number; name: string | null; code: string | null }>();
   for (const s of snapshots) {
     if (!s.supermarket || excluded.has(s.supermarket)) continue;
     if (!freshChains.has(s.supermarket)) continue;
     if (!(typeof s.price === 'number') || !Number.isFinite(s.price) || s.price <= 0) continue;
     const at = new Date(s.recordedAt).getTime();
-    if (!Number.isFinite(at) || at < cutoff || at > now.getTime() + 60_000) continue;
+    if (!Number.isFinite(at) || at > now.getTime() + 60_000) continue;
+    const seen = Math.max(at, s.lastSeenAt ? new Date(s.lastSeenAt).getTime() || 0 : 0);
+    if (seen < cutoff) continue;
     const prev = latest.get(s.supermarket);
-    if (!prev || at > prev.at) latest.set(s.supermarket, { price: s.price, at, name: s.name ?? null, code: s.chainItemcode ?? null });
+    if (!prev || at > prev.at) latest.set(s.supermarket, { price: s.price, at, seen, name: s.name ?? null, code: s.chainItemcode ?? null });
   }
 
   return [...latest.entries()]
@@ -94,7 +100,7 @@ export function pickShelfRows({
       supermarket,
       price: v.price,
       recordedAt: new Date(v.at).toISOString(),
-      checkedAt: freshChains.get(supermarket) as string,
+      checkedAt: new Date(v.seen).toISOString(),
       name: v.name,
       code: v.code,
     }))
@@ -112,3 +118,17 @@ export function ownItemSnapshots<T extends { chainItemcode?: string | null }>(sn
   const otherCode = snaps.some((sn) => sn.chainItemcode && sn.chainItemcode !== code);
   return snaps.filter((sn) => (sn.chainItemcode ? sn.chainItemcode === code : !otherCode));
 }
+
+// The regular prices of the item an OFFER is for. A leaflet offer carries a
+// code of its own that no catalogue price has: then the readings count when
+// they are all of one item, and none does when they are of several.
+export function offerItemSnapshots<T extends { chainItemcode?: string | null }>(snaps: T[], code: string | null | undefined): T[] {
+  const codes = new Set(snaps.flatMap((sn) => (sn.chainItemcode ? [sn.chainItemcode] : [])));
+  if (code && codes.has(code)) return ownItemSnapshots(snaps, code);
+  return codes.size <= 1 ? snaps : [];
+}
+
+// Every reading that MAY be of this item: evidence against a claim («the
+// lowest here», «usually dearer»), so a reading without a code counts too.
+export const possiblyItemSnapshots = <T extends { chainItemcode?: string | null }>(snaps: T[], code: string | null | undefined): T[] =>
+  code ? snaps.filter((sn) => !sn.chainItemcode || sn.chainItemcode === code) : snaps;

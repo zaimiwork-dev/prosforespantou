@@ -8,6 +8,7 @@
 // The price is the one the website's catalogue tile shows (components/
 // ProductCard): the current offer, else the last regular price with the date
 // we saw it. API v1: fields are only ever added.
+import { storedSize } from '../pack-info.ts';
 import { resolveImage } from './deal-card.ts';
 
 export type ProductRow = {
@@ -62,10 +63,9 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 // formatted «12,40 €/κιλό»; a stale copy of theirs would contradict them).
 function metaFor(name: string, brand: string | null, unitInfo: string | null) {
   const b = clean(brand);
-  const u = clean(unitInfo);
   return {
     brand: b && !fold(name).includes(fold(b)) ? b : null,
-    unitInfo: u && !/€|eur/i.test(u) ? u : null,
+    unitInfo: storedSize(unitInfo),
   };
 }
 

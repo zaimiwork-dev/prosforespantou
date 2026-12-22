@@ -123,7 +123,9 @@ export type DealsResponse = { deals: DealCard[]; total: number; nextOffset: numb
 // facets: «what kind?» chips for the whole result set (added 2026-12-14; absent
 // on an older server): [{ key, label, count }], biggest first. `type=<key>` keeps one kind.
 export type TypeFacet = { key: string; label: string; count: number };
-export type SearchResponse = { query: string; deals: DealCard[]; strong?: number; facets?: TypeFacet[] };
+// total: how many offers were found; `deals` holds the best 60 (added
+// 2026-12-22; absent on an older server).
+export type SearchResponse = { query: string; deals: DealCard[]; strong?: number; facets?: TypeFacet[]; total?: number };
 
 // GET /api/v1/products — the whole catalogue, on offer or not (added 2026-12-02).
 export type ProductsResponse = { query: string; products: ProductRow[]; total: number; nextOffset: number | null };

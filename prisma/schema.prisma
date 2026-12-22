@@ -354,7 +354,7 @@ model Profile {
   @@map("profiles")
 }
 
-// Device push tokens for native (Capacitor FCM/APNs) + web push. Keyed to the
+// Device push tokens for native + web push. Keyed to the
 // user; the alert engine gains push as a second delivery channel alongside email.
 model PushToken {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

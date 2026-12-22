@@ -38,7 +38,7 @@ async function exportBacklog(prisma) {
   if (!out) throw new Error('OUT is required');
   const { pairKeyOf } = await import('../lib/comparison-verdict.ts');
   const { loadFreshShelfChains } = await import('../lib/feed-freshness.ts');
-  const { SHELF_PRICE_MAX_AGE_DAYS } = await import('../lib/shelf-comparison.ts');
+  const { SHELF_LAST_SEEN_MAX_AGE_DAYS } = await import('../lib/shelf-comparison.ts');
   const { RETIRED_SUPERMARKET_IDS } = await import('../lib/constants.js');
   const now = new Date();
 
@@ -61,9 +61,9 @@ async function exportBacklog(prisma) {
   const itemOf = new Map(mappings.map((m) => [`${m.chain}#${m.code}`, m]));
 
   const fresh = await loadFreshShelfChains(prisma, now);
-  const since = new Date(now.getTime() - SHELF_PRICE_MAX_AGE_DAYS * 86400000);
+  const since = new Date(now.getTime() - SHELF_LAST_SEEN_MAX_AGE_DAYS * 86400000);
   const snaps = await prisma.$queryRawUnsafe(
-    `SELECT DISTINCT product_id AS "productId", supermarket FROM price_snapshots WHERE kind = 'normal' AND recorded_at >= $1`, since);
+    `SELECT DISTINCT product_id AS "productId", supermarket FROM price_snapshots WHERE kind = 'normal' AND COALESCE(last_seen_at, recorded_at) >= $1`, since);
   const shelf = new Set(snaps.filter((s) => fresh.has(s.supermarket)).map((s) => `${s.productId}|${s.supermarket}`));
   const hasShelf = (chain, code) => {
     const m = itemOf.get(`${chain}#${code}`);

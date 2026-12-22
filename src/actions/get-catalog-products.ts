@@ -6,11 +6,13 @@ import { unstable_cache } from 'next/cache';
 import { z } from 'zod';
 import { recallCatalogSearch, rankCatalogRows } from '@/lib/catalog-search';
 import { onceAtATime } from '@/lib/in-flight';
+import { loadFreshShelfChains } from '@/lib/feed-freshness';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { getDealCounts } from '@/actions/get-deal-counts';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
 import { loadItemPrices } from '@/lib/list-prices';
+import { storedSize } from '@/lib/pack-info';
 
 // Browse the FULL catalog (every Product we hold), not just offers. Current
 // offers rank first; non-offer products remain available for deeper browsing /
@@ -116,7 +118,7 @@ function mapRows(rows: any[]): CatalogProduct[] {
     id: p.id,
     name: p.name,
     brand: p.brand,
-    unitInfo: p.unitInfo,
+    unitInfo: storedSize(p.unitInfo),
     imageUrl: p.imageUrl,
     supermarket: p.supermarket,
     offer: p.discounts[0] ?? null,
@@ -161,12 +163,14 @@ async function attachLinkedPrices(products: CatalogProduct[], chains?: string[])
   const need = products.filter((p) => !p.offer && !p.shelf && p.item);
   if (need.length === 0) return products;
   const prices = await loadItemPrices(prisma as never, need.map((p) => p.item!));
-  const now = new Date().toISOString();
+  // The date the tile prints: when that store's prices were last read (as on
+  // the comparison sheet), not the moment of this visit.
+  const readOn = await loadFreshShelfChains(prisma);
   for (const p of need) {
     const pts = (prices[`${p.item!.chain}#${p.item!.code}`]?.points ?? [])
-      .filter((x) => x.kind === 'shelf' && (!chains?.length || chains.includes(x.chain)))
+      .filter((x) => x.kind === 'shelf' && readOn.has(x.chain) && (!chains?.length || chains.includes(x.chain)))
       .sort((a, b) => a.price - b.price);
-    if (pts[0]) p.shelf = { price: pts[0].price, recordedAt: now, supermarket: pts[0].chain };
+    if (pts[0]) p.shelf = { price: pts[0].price, recordedAt: readOn.get(pts[0].chain)!, supermarket: pts[0].chain };
   }
   return products;
 }

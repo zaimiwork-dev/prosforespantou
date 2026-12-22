@@ -6,10 +6,8 @@
 // the row's suggestedProductId + aiConfidence so the admin Review tab can show
 // the LLM's best guess.
 //
-// This is the standalone version of what groq-matcher.mjs used to do in-line
-// during Masoutis ingestion. The new chain-direct adapter architecture
-// (lib/ingest-offers.mjs) writes every uncertain match into PendingMatch and
-// never invents a Product — this resolver is the second pass that turns those
+// The importers (lib/ingest-offers.mjs) write every uncertain match into PendingMatch
+// and never invent a Product. This resolver is the second pass that turns those
 // rows into real Discounts.
 //
 // Usage:
@@ -100,7 +98,7 @@ if (!SM_MAPPING[CHAIN]) {
   process.exit(1);
 }
 
-// ── Token + brand helpers (verbatim from groq-matcher.mjs) ───────────────────
+// ── Token + brand helpers ───────────────────
 function tokensFor(s) {
   return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\s+/).filter((w) => w.length >= 3);
 }

@@ -27,6 +27,19 @@ export function placeForDept(dept?: string | null): BrowseBranch | null {
   return (dept && DEPT_TO_PLACE[dept]) || null;
 }
 
+/**
+ * How many offers an aisle's tile opens: the count of the tree branch it leads
+ * to. The department's own count differs (tile 194, list 116 — tester
+ * 2026-12-22). null when the aisle has no branch or the tree is not here.
+ */
+export function placeOffers(tree: OfferTreeNode[] | null | undefined, dept: string): number | null {
+  const p = placeForDept(dept);
+  if (!p || !tree) return null;
+  const { group, sub } = nodesFor(tree, p);
+  const node = p.sub ? sub : group;
+  return node ? node.offers : 0;
+}
+
 const ID = /^[a-z]{2,20}$/;
 
 /** A branch from link parameters (?cat=&sub=&leaf=), or null when malformed. */

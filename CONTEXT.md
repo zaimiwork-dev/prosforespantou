@@ -20,27 +20,37 @@ Measured 2026-12-22: 18,062 live offers from 9 stores, 67% with a price from ano
 
 ## What changed on 2026-12-22
 
-- **Database closed to the public.** Supabase's own web route to our 27 tables is locked; the site and app do not use it. CI checks this on every push. The permissions before the change are in `.local-scratch/review-1222/permissions-before.json`.
-- **«Ελέγχθηκε …» tells the truth.** Our nightly recalculations used to move the date, so offers looked checked today when they were not. See rule 3 in AGENTS.md.
-- **Discount Markt reader** draws each PDF page itself. The 12-22 upload is the print version of the same 17–24 December leaflet, with hundreds of small pictures and no page images; the old reader paid Claude to read 561 fragments and got nothing. It now refuses odd page counts and stops after 16 empty pages.
-- **My Market was cut off** on 12-22 at its 60-minute limit, 5,400 of 5,982 offers in, so ended offers stayed on. GitHub calls that «cancelled», and our retry skipped cancelled jobs. Limit now 120 minutes; the retry recognises a cut-off job. Writing «this run succeeded» is retried too (its loss on 12-20 kept the health check red for a week over nothing).
-- **Importers wait for a free database connection** (up to ~4 minutes, `src/lib/db-retry.ts`). Every import that died on the database between 12-17 and 12-22 did so on one of two messages the old retry did not know.
-- **Backups had failed five days in a row** (12-17 to 12-21, no free connection or hung). They now run at a quiet hour, try four times and are restored as a test.
-- **Swollen indexes:** updates leave dead entries behind; five indexes of `discounts` took 71 MB instead of 9. `rebuild-indexes.mjs` finds and rebuilds them (`APPLY=1`, not during imports).
-- **Slow first visit.** Every import threw all ready-made lists away and the next visitor waited for them (home 14–18 s, app home up to 46 s). Now the previous copy answers while the new one is built (`src/lib/shared-list.ts`), the import itself has them built (`api/warm-lists`), and so does every deploy (`warm-after-deploy.yml`). The lists share one read of the offers: 157 → 47 queries for the main pages together.
-- **Software updated** (Next 16.5.3, Prisma 7.10.1 and others), the unused login removed, at most 5 database connections per web server and 3 per script.
-- CI also checks website types and the phone app.
+**Foundations**
+- **Database closed to the public.** Supabase's own web route to our tables is locked; CI checks it on every push. The permissions before the change: `.local-scratch/review-1222/permissions-before.json`.
+- **«Ελέγχθηκε …» tells the truth** (rule 3 in AGENTS.md); our nightly recalculations used to move the date.
+- **Imports:** they wait up to ~4 minutes for a free database connection (`src/lib/db-retry.ts`); My Market has 120 minutes, and the 09:00 retry recognises a cut-off job. Offers that did not change since yesterday are saved together (`lib/unchanged-offers.mjs`; look for «⚡ … unchanged offers saved together»), not one by one.
+- **Backups** run at a quiet hour, try four times and are restored as a test. They read ~150 MB a day, the largest part of the 5 GB monthly allowance.
+- **Swollen indexes:** `rebuild-indexes.mjs` finds and rebuilds them (`APPLY=1`, not during imports).
+- **Speed:** ready-made lists answer with the previous copy while the new one is built, and imports and deploys build them (`shared-list.ts`, `warm-lists.ts`, `warm-after-deploy.yml`). Product names for search come from an encrypted file in the image storage (`build-search-index.mjs`, ~05:45 and ~08:50 UTC) instead of 13 MB from the database. Store pages carry only the cards they show first (My Market page 1,136 → 670 KB).
+
+**What shoppers see**
+- **Which shop prices count: the ones the store still had in the last 30 days** (`seenLatelyWhere` in `shelf-comparison.ts`), however long the price has stayed the same. Before, a price unchanged for 180 days was hidden (14,870 prices seen that week) while products long gone still counted. Offers with 5 or more stores: 2,892 → 3,383.
+- **«Κανονικά ~» and the price badges look at the item itself**, not at other pack sizes on the same product record. «Ανέβηκε / έπεσε» is said only when the same item at the same store proves it (828 → 99).
+- **Shelves:** 676 products moved to the right one. Pieces of words had put garlic with sports goods and coriander with men's care. Terms and the marks they take: top of `browse-tree.ts`. The nightly job rewrites the stored places.
+- **Search:** the thing itself comes before products that only contain the word; «νούμερο 5», «Νο5» and «μέγεθος 5» are one size; the page says «Οι 60 πιο σχετικές» when more were found.
+- **Old «€/κιλό» text is not shown.** One in three stored ones matched no price of the last 30 days; the unit price is always worked out from today's price (`storedSize` in `pack-info.ts`).
+- **Website on a phone:** filters stay inside the screen, Back closes the list, no round button over the tabs, and the privacy page says the same as the cookies page.
+- **App (needs a new build):** tile counts match the list they open, «Αναίρεση» after removing from the list, chosen products keep their size, a message when the next offers do not load, large text not cut.
+
+Gone: ~70 scripts nothing used, the June matchers, Capacitor, 174 stray files in `public/wolt_images`.
+
+**Testers:** five personas with their own phone (`.local-scratch/testers/`, brief in `BRIEF.md`, a `REPORT.md` each). The phones block every write to the live database.
 
 ## Next, in order
 
-1. **Look at the first night after publishing:** `gh run list --workflow scrape-chains.yml`; Discount Markt's new leaflet (from 12-24); that connection errors (`ECHECKOUTTIMEOUT`) went down. There were 17 failed runs on 12-17 and 19 on 12-20. Each import should end with «lists ready in … s».
-2. **First search on a fresh server.** Each web server reads all 66,658 product names from the database before its first search (`catalogIndex` in `src/lib/catalog-search.ts`): 13 s on average, 41 s at worst, 13 MB each time out of a 5 GB monthly allowance (9 times in 14 hours on 12-22, some of them our tests). Build that file once a day and keep it outside the database (private, it holds our barcodes).
-3. **Barcodes (the owner's main item).** Every product should carry its real barcode, from the store's own data only. Σκλαβενίτης photo reading works (night of 12-22: 792 new, 0 errors). Then: link the ~11,000 items whose barcode we already know, use the photo barcodes in the other stores' search, look for a legal source for Market In, Lidl, Discount Markt.
-4. **Wrong comparisons.** 70 random comparisons read by eye: 4 clearly wrong rows on 2 products (Trata smoked tuna ↔ tuna salads, Γιώτης pancakes ↔ protein pancakes) and about 5 unclear (ΦΑΓΕ Total lactose-free ↔ a row that does not say so). Then the older audit list: ~2,900 name-matched links with very different names.
-5. **Make the shared importer faster.** It handles one item at a time with ~3 database trips each (0.4 s per item from a US-west machine): read existing rows, mappings and last prices in bulk first.
-6. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it.
-7. Clean-up: ~77 scripts nothing uses, the June matchers, Capacitor packages, the empty login tables. Unused indexes: judge after 12-29 (their counters restarted on 12-21).
-8. Zod 3 → 4 (security notice, a major version).
+**The app is the top priority (owner, 2026-12-22).** Website-only work waits unless something is broken; data and API work counts when the app shows it.
+
+1. **Look at the first night after publishing:** `gh run list --workflow scrape-chains.yml`; the «⚡» line in each import; Discount Markt's new leaflet (from 12-24); fewer `ECHECKOUTTIMEOUT` (17 failed runs on 12-17, 19 on 12-20).
+2. **Barcodes (the owner's main item).** Every product should carry its real barcode, from the store's own data only. Σκλαβενίτης photo reading works (night of 12-22: 792 new, 0 errors). Then: link the ~11,000 items whose barcode we already know, use the photo barcodes in the other stores' search, look for a legal source for Market In, Lidl, Discount Markt.
+3. **Wrong comparisons.** 70 random comparisons read by eye: 4 clearly wrong rows on 2 products (Trata smoked tuna ↔ tuna salads, Γιώτης pancakes ↔ protein pancakes) and about 5 unclear (ΦΑΓΕ Total lactose-free ↔ a row that does not say so). Then the older audit list: ~2,900 name-matched links with very different names.
+4. **ΑΒ barcode search uses a stealth plugin** (`src/scripts/lib/store-barcode-search.mjs`), against our own rule 7. Replace or drop it; only testable on GitHub.
+5. Testers' smaller points: «το κιλό» on loose food (Μασούτης states it per item), «2 λίτρα» in the list as a quantity, the list's store comparison does not name its items.
+6. Empty login tables; unused indexes (judge after 12-29, their counters restarted on 12-21); Zod 3 → 4.
 
 ## Waiting for the owner
 

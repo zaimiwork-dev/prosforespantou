@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useShoppingListStore } from '@/lib/store';
 import { track } from '@/lib/track';
 import { SUPERMARKETS } from '@/lib/constants';
+import { leavePanel, useBackToClose } from '@/lib/use-back-to-close';
 import { Icon } from './Icons';
 import { getListPrices } from '@/actions/get-list-prices';
 import { atChain, basketText, cheaperElsewhere, compareBasket } from '@/lib/list-basket';
@@ -35,6 +36,8 @@ export function ShoppingList({ isOpen, onClose }) {
   }, [items]);
 
   const total = groups.reduce((s, g) => s + g.subtotal, 0);
+
+  useBackToClose(isOpen, onClose, 'list');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -157,7 +160,7 @@ export function ShoppingList({ isOpen, onClose }) {
               <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: '4px 0 0', maxWidth: 260 }}>
                 Πρόσθεσε προσφορές για να συγκρίνεις τιμές και να δεις πού συμφέρει.
               </p>
-              <Link href="/deals" className="btn btn-primary btn-sm" style={{ marginTop: 16 }} onClick={onClose}>
+              <Link href="/deals" className="btn btn-primary btn-sm" replace style={{ marginTop: 16 }} onClick={() => { leavePanel(); onClose(); }}>
                 Δες τις προσφορές
               </Link>
             </div>

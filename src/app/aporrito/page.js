@@ -23,6 +23,8 @@ export const metadata = {
 // analytics.anonymous: the app and the site send id-less statistics without
 // consent only while it is '1', and this page says so only then.
 const ANON_ANALYTICS = process.env.NEXT_PUBLIC_ANON_ANALYTICS === '1';
+// Same switch as the cookies page: the two must describe the same thing.
+const VISIT_ID = process.env.NEXT_PUBLIC_VISIT_ID === '1';
 // Website only: the anonymous server copy of preferences (W4a).
 const PROFILE_SYNC = process.env.NEXT_PUBLIC_PROFILE_SYNC === '1';
 
@@ -33,7 +35,7 @@ const MAIL = <A href="mailto:zaimiwork@gmail.com">zaimiwork@gmail.com</A>;
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="Πολιτική απορρήτου" updated="2026-12-15">
+    <LegalLayout title="Πολιτική απορρήτου" updated="2026-12-22">
       <p>
         Η πολιτική αυτή εξηγεί ποια δεδομένα επεξεργάζεται η εφαρμογή <strong>Προσφορές Παντού</strong>{' '}
         για κινητά, για ποιο σκοπό, με ποια νομική βάση, πόσο τα κρατάμε και ποια είναι τα δικαιώματά
@@ -185,7 +187,10 @@ export default function PrivacyPage() {
         {ANON_ANALYTICS && (
           <li>
             <strong>Ανώνυμη μέτρηση:</strong> όπως στην εφαρμογή (ενότητα 4β), ποια προσφορά εμφανίστηκε
-            και ποια πατήθηκε, χωρίς αναγνωριστικό, cookie ή αποθήκευση στη συσκευή σου.
+            και ποια πατήθηκε.{' '}
+            {VISIT_ID
+              ? 'Για να δούμε τη διαδρομή μιας επίσκεψης, ο browser κρατά έναν προσωρινό κωδικό επίσκεψης που σβήνει μόλις κλείσεις την καρτέλα. Δεν σε αναγνωρίζει σε επόμενη επίσκεψη ή σε άλλη συσκευή.'
+              : 'Χωρίς αναγνωριστικό, cookie ή αποθήκευση στη συσκευή σου.'}
           </li>
         )}
         {PROFILE_SYNC && (

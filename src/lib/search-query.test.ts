@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apostropheForms, correctQuery, correctWord, greekFromLatin, greekSoundKey, latinSoundKeys, parseQuery, latinFromGreek } from './search-query';
-import { rankSearchResults } from './search-rank';
+import { isStrongMatch, rankSearchResults, rankSearchScored } from './search-rank';
 
 describe('parseQuery', () => {
   it('splits words and sizes, drops filler words', () => {
@@ -99,6 +99,29 @@ describe('round 2 (2026-12-03)', () => {
     const sauce = { productName: 'Zanae Σάλτσα Ντομάτας Για Ζυμαρικά Χωρίς Γλουτένη', category: 'Είδη Παντοπωλείου', hotScore: 60 };
     const pasta = { productName: 'MISKO Ζυμαρικά Σπαγγέτι Χωρίς Γλουτένη 400g', category: 'Είδη Παντοπωλείου', hotScore: 0 };
     expect(rankSearchResults('ζυμαρικά χωρίς γλουτένη', [sauce, pasta])[0].productName).toBe(pasta.productName);
+  });
+  it('«νούμερο 5», «Νο5», «μέγεθος 5» are one size number, never a word', () => {
+    for (const q of ['πάνες νούμερο 5', 'πάνες Νο5', 'πάνες no 5', 'πάνες Νο. 5', 'πάνες μέγεθος 5', 'μέγεθος 5 πάνες']) {
+      const p = parseQuery(q);
+      expect(p.words.map((w) => w.text), q).toEqual(['πανεσ']);
+      expect(p.numbers, q).toEqual([{ value: '5', unit: null, size: true }]);
+    }
+    const no5 = { productName: 'Pampers Πάνες Premium Care (44τεμ) Νο5', category: 'Βρεφικά Είδη', hotScore: 0 };
+    const named = { productName: 'Pampers πάνα Μέγεθος 5 (11kg-16kg) - 42 Πάνες', category: 'Βρεφικά Είδη', hotScore: 0 };
+    const no1 = { productName: 'Pampers πάνα Μέγεθος 1 (2kg-5kg) - 72 Πάνες', category: 'Βρεφικά Είδη', hotScore: 60 };
+    const r = rankSearchScored('πάνες νούμερο 5', [no1, no5, named]);
+    expect(r).toHaveLength(3);
+    expect(r[2].deal).toBe(no1);
+    expect(r.filter((x) => isStrongMatch(x.score, r[0].score, x.plain))).toHaveLength(2);
+  });
+  it('«2 λίτρα γάλα»: «2ης Βρεφικής» and «2,3%» are not two litres', () => {
+    const baby = { productName: 'ΝΟΥΝΟΥ Noulac Γάλα 2ης Βρεφικής Ηλικίας 400g', category: 'Βρεφικά Είδη', hotScore: 0 };
+    const milk = { productName: 'Γάλα Αγελάδος Πλήρες 2lt', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 0 };
+    const light = { productName: 'Γάλα Αγελάδος 2,3% Λιπαρά 1lt', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 0 };
+    const plain = { productName: 'Γάλα Αγελάδος Πλήρες 1lt', category: 'Γαλακτοκομικά & Είδη Ψυγείου', hotScore: 0 };
+    const r = rankSearchScored('2 λίτρα γάλα', [baby, light, plain, milk]);
+    expect(r[0].deal).toBe(milk);
+    expect(r.find((x) => x.deal === light)!.score).toBe(r.find((x) => x.deal === plain)!.score);
   });
   it('pet food sits below people food unless the search is about pets', () => {
     const cat = { productName: 'Sheba Fresh & Fine Κοτόπουλο σε σάλτσα 6x50g', category: 'Είδη Κατοικιδίων', hotScore: 50 };
