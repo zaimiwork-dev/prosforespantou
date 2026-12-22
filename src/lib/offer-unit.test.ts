@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cardLines, giftOffer, isPerKilo, nameByKilo, offerPiecePrice, offerUnitPrice, packFromStorePrice, PER_KILO_NOTE, sizeTextOf, statesSize, withUnitNote } from './offer-unit';
+import { UNCLEAR_PACK_NOTE, unitPrice } from './pack-info';
+import { cardLines, giftOffer, isPerKilo, isUnclearPack, nameByKilo, offerPiecePrice, offerUnitPrice, packFromStorePrice, PER_KILO_NOTE, sizeTextOf, statesSize, withUnitNote } from './offer-unit';
 
 describe('what the price is for', () => {
   it('the store\'s «το κιλό» wins over a size in the name (Μασούτης, 12-22)', () => {
@@ -69,7 +70,6 @@ describe('what the price is for', () => {
     const kilo = (value: number) => ({ per: 'κιλό', value });
     expect(packFromStorePrice('Healthy Habits Bars 4τεμ 35gr', 3.52, kilo(25.14))).toBe('4x35gr');
     expect(packFromStorePrice('Γιώτης Φαρίνα Κόκκινη 500gr 3τεμ', 1.88, kilo(1.25))).toBe('3x500gr');
-    expect(packFromStorePrice('Τορτίγιες Ολικής 6x375gr', 1.75, kilo(4.67))).toBe('375gr');
     expect(packFromStorePrice('Θερισό Νερό Ecosix 1.5lt', 1.69, { per: 'λίτρο', value: 0.19 })).toBe('6x1.5lt');
     // Our reading agrees.
     expect(packFromStorePrice('Alfa Τορτίγια 6τεμ 370gr', 1.73, kilo(4.68))).toBeNull();
@@ -83,6 +83,41 @@ describe('what the price is for', () => {
     expect(packFromStorePrice('Μπάρες 4τεμ 35gr', 3.52, { per: 'λίτρο', value: 25.14 })).toBeNull();
     expect(packFromStorePrice('Μπάρες', 3.52, kilo(25.14))).toBeNull();
     expect(packFromStorePrice('Μπάρες 4τεμ 35gr', 3.52, null)).toBeNull();
+  });
+  it('a pack the name does not count is never claimed: the numbers contradict each other (first import, 12-22)', () => {
+    const kilo = (value: number) => ({ per: 'κιλό', value });
+    const litre = (value: number) => ({ per: 'λίτρο', value });
+    const no = UNCLEAR_PACK_NOTE;
+    // A decimal slip of the store, or a wrong size in its name: nobody can tell.
+    expect(packFromStorePrice('Nivea Men 2 In 1 Anti Age Power Cream Spf 30 50ml', 12.16, litre(24.32))).toBe(no);
+    expect(packFromStorePrice('Airwick Αποσμητικό Χώρου Λεβάντα Ανταλλακτικό 20ml', 5.63, litre(28.15))).toBe(no);
+    expect(packFromStorePrice('Μακεδονικός Χαλβάς Μπανάνα 35gr', 12.88, kilo(36.8))).toBe(no);
+    expect(packFromStorePrice('Kollectiva Μύλος 3 Πιπέρια 30gr', 4.31, kilo(47.89))).toBe(no);
+    // «4x90gr» priced as 90 g is four soaps and a mistake; «6x375gr» is one pack and a box count.
+    expect(packFromStorePrice('Dove Σαπούνι 4x90gr', 3.58, kilo(39.78))).toBe(no);
+    expect(packFromStorePrice('Τορτίγιες Ολικής 6x375gr', 1.75, kilo(4.67))).toBe(no);
+    expect(packFromStorePrice('Μπύρα Κουτί 330ml 6τεμ', 5, litre(15.15))).toBe(no);
+    expect(packFromStorePrice('Pescanova Σνίτσελ Μπακαλιάρου Κατεψυγμένο 400gr', 2.835, kilo(14.18))).toBe(no);
+    expect(packFromStorePrice('Kyknos Τομάτα Ψιλοκομμένη 400gr', 1.16, kilo(4.83))).toBeNull();
+    // The name counts them too.
+    expect(packFromStorePrice('Mokate Cappuccino 10 Φακέλων 14gr', 2.09, kilo(14.93))).toBe('10x14gr');
+    expect(packFromStorePrice('Βεργίνα Μπύρα Κουτί 330ml (5+1)', 3.01, litre(1.52))).toBe('6x330ml');
+    expect(packFromStorePrice('Colgate Οδοντόκρεμα 2 Pack 100ml', 3.49, litre(17.45))).toBe('2x100ml');
+    expect(packFromStorePrice('Maggi Zωμός Κότας 12τεμ 6lt', 1.9, litre(0.32))).toBe('6lt');
+    expect(packFromStorePrice('Pantene Σαμπουάν 400+100 ml', 3.59, litre(7.18))).toBe('500ml');
+    // Compared by the wash: the weight does not matter.
+    expect(packFromStorePrice('Skip Σκόνη 45 μεζούρες 2,5kg', 10, kilo(40))).toBeNull();
+  });
+  it('contradicting numbers show no price per kilo or piece, on offers and in the product list', () => {
+    const o = { name: 'Dove Σαπούνι 4x90gr', price: 3.58, description: withUnitNote('SUPER ΤΙΜΗ', UNCLEAR_PACK_NOTE), unitInfo: '360gr' };
+    expect(isUnclearPack(o.description)).toBe(true);
+    expect(offerUnitPrice(o)).toBeNull();
+    expect(offerPiecePrice(o, null)).toBeNull();
+    expect(cardLines(o.name, o.description)).toEqual({ title: 'Dove Σαπούνι', size: '4×90g' });
+    expect(cardLines('Σαπούνι 90gr Σετ', UNCLEAR_PACK_NOTE).size).toBeTruthy();
+    expect(unitPrice(`${o.name} ${UNCLEAR_PACK_NOTE}`, 3.58)).toBeNull();
+    expect(offerUnitPrice({ ...o, description: 'SUPER ΤΙΜΗ', unitInfo: UNCLEAR_PACK_NOTE })).toEqual({ per: 'κιλό', value: 9.94 });
+    for (const t of ['SUPER ΤΙΜΗ', 'Κάθε συσκευασία', 'Το κιλό', '4x35gr', null]) expect(isUnclearPack(t), String(t)).toBe(false);
   });
   it('nameByKilo', () => {
     expect(nameByKilo('Τομάτες Ποιότητα Α΄Τιμή Κιλού')).toBe('Τομάτες Ποιότητα Α΄');

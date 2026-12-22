@@ -12,7 +12,7 @@ import { SUPERMARKETS, categoryFullName } from '@/lib/constants';
 import { track } from '@/lib/track';
 import { hiResImage } from '@/lib/images';
 import { parsePack, perUnitPrice } from '@/lib/pack-info';
-import { isPerKilo, offerUnitPrice } from '@/lib/offer-unit';
+import { isPerKilo, isUnclearPack, offerUnitPrice } from '@/lib/offer-unit';
 import { useShoppingListStore, favoriteKeyFor } from '@/lib/store';
 import { recordInterest, WEIGHT } from '@/lib/interest-profile';
 import { displayCategoryForProduct } from '@/lib/display-category';
@@ -167,7 +167,7 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
             price (€/κιλό, €/λίτρο, €/μεζούρα) that makes pack sizes and
             shrinkflation comparable across chains. */}
         {(() => {
-          const pack = isPerKilo(offer.description) ? null : parsePack(displayName);
+          const pack = isPerKilo(offer.description) || isUnclearPack(offer.description) ? null : parsePack(displayName);
           const perPiece = pack ? perUnitPrice(discountedPrice, pack.units) : null;
           const unit = offerUnitPrice({ name: displayName, price: discountedPrice, description: offer.description, unitInfo: offer.product?.unitInfo });
           if (!perPiece && !unit) return null;

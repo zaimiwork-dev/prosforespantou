@@ -148,9 +148,19 @@ function weightOfPieceOrPack(n: string, size: RegExpMatchArray, grams: number): 
   return grams < 100 || ((size.index ?? 0) < (count.index ?? 0) && pieces <= 4 && grams <= 250);
 }
 
+/**
+ * What an offer or a product says when the name and the store's own price per
+ * kilo contradict each other: the price is for the pack, and no price per kilo,
+ * litre or piece can be backed up (lib/offer-unit packFromStorePrice).
+ */
+export const UNCLEAR_PACK_NOTE = 'Η συσκευασία';
+const UNCLEAR_PACK_RE = /(?:^|\s)η συσκευασια$/;
+
 export function unitPrice(name: string | null | undefined, price: number | null | undefined): UnitPrice | null {
   if (!name || !price || !Number.isFinite(price) || price <= 0) return null;
-  const n = foldSizes(name).replace(RANGE_RE, ' ');
+  const n = foldSizes(name).replace(RANGE_RE, ' ').trim();
+  // The product list of the app joins the name and the product's own unit text.
+  if (UNCLEAR_PACK_RE.test(n)) return null;
 
   // Sold by the kilo (deli counters): the price already answers the question.
   if (PER_KILO_RE.test(n)) return { per: 'κιλό', value: round2(price) };

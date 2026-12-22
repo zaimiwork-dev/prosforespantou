@@ -10,7 +10,7 @@
 // said 0,35 €/κιλό.
 //
 // Pure and strip-safe: importers (.mjs), API, website and lists share it.
-import { DRAINED_RE, foldSizes, netQuantity, parsePack, piecePrice, prettySize, splitNameAndSize, unitPrice, type PiecePrice, type UnitPrice } from './pack-info.ts';
+import { DRAINED_RE, foldSizes, netQuantity, piecePrice, prettySize, splitNameAndSize, UNCLEAR_PACK_NOTE, unitPrice, type PiecePrice, type UnitPrice } from './pack-info.ts';
 import { isSizeText, NOTE_SEPARATOR, splitNote } from './sticker.ts';
 
 export const PER_KILO_NOTE = 'Το κιλό';
@@ -25,6 +25,10 @@ export const withUnitNote = (sticker: string | null | undefined, unit: string): 
 /** The store says the price is for one kilo. */
 export const isPerKilo = (description: string | null | undefined): boolean =>
   /^(?:το|ανα)\s+κιλο$/.test(fold(splitNote(description).unit ?? ''));
+
+/** The name and the store's own numbers contradict each other: no price per kilo or piece. */
+export const isUnclearPack = (description: string | null | undefined): boolean =>
+  fold(splitNote(description).unit ?? '') === fold(UNCLEAR_PACK_NOTE);
 
 /**
  * The size or selling unit the store wrote in the description («650 g», «Το
@@ -52,6 +56,7 @@ export const nameByKilo = (name: string): string | null => (KILO_IN_NAME.test(na
 export function cardLines(name: string, description?: string | null): { title: string; size: string | null } {
   if (isPerKilo(description) || KILO_IN_NAME.test(name)) return { title: nameByKilo(name) ?? name, size: PER_KILO_NOTE };
   const parts = splitNameAndSize(name);
+  if (isUnclearPack(description)) return { title: parts.title, size: prettySize(parts.size) ?? UNCLEAR_PACK_NOTE };
   const stated = sizeTextOf(description);
   // A count («20 τεμ.») does not replace the size in the name («σακούλες 30 L»).
   if (!stated || (parts.size && !netQuantity(stated))) return { title: parts.title, size: prettySize(parts.size) };
@@ -96,6 +101,7 @@ const paidEach = ({ name, price, description }: PricedText): number | null | und
 /** €/κιλό, €/λίτρο, €/τεμ. … of an offer: the store's statement, then its name, then the product record. */
 export function offerUnitPrice(o: PricedText): UnitPrice | null {
   const { name, description, unitInfo: record } = o;
+  if (isUnclearPack(description)) return null;
   const price = paidEach(o);
   // «Το κιλό» on the product record is one store's way of selling it; this
   // offer may be a pack of it at another store.
@@ -109,7 +115,7 @@ export function offerUnitPrice(o: PricedText): UnitPrice | null {
 
 /** One piece of a pack or of a «1+1», from the same text its unit price came from. A price per kilo buys no pack. */
 export function offerPiecePrice(o: PricedText, unit: UnitPrice | null): PiecePrice | null {
-  if (isPerKilo(o.description)) return null;
+  if (isPerKilo(o.description) || isUnclearPack(o.description)) return null;
   const price = paidEach(o);
   const sizeText = sizeTextOf(o.description);
   const piece = (sizeText ? piecePrice(withStated(o.name, sizeText), price, unit) : null)
@@ -122,12 +128,32 @@ export function offerPiecePrice(o: PricedText, unit: UnitPrice | null): PiecePri
 
 const ONE_SIZE = /(\d{1,3}\s*(?:τμχ\.?|τεμ[α-ω]*\.?)?\s*[x×χ*]\s*)?((\d+(?:[.,]\d+)?)\s*(ml|lt|l|gr|g|γρ|kg))(?![a-zα-ω])/;
 
+// «400+100 ml»: one bottle of 500.
+const SUM_SIZE = /(\d{2,4})\s*\+\s*(\d{2,4})\s*(ml|gr|g|γρ)(?![a-zα-ω])/;
+const COUNT_IN_NAME = /(\d{1,3})\s*(?:τεμ|τμχ|pack|πακ|φακ|καψ|caps|[x×χ*]\s*\d)/g;
+const SUM_COUNT = /(\d{1,2})\s*\+\s*(\d{1,2})(?!\s*(?:\d|ml|gr|g|γρ))/;
+
+// Does the name count so many pieces? «Μύλος 3 Πιπέρια» counts peppers.
+function nameCounts(n: string, pieces: number): boolean {
+  if ([...n.matchAll(COUNT_IN_NAME)].some((m) => parseInt(m[1], 10) === pieces)) return true;
+  const sum = n.match(SUM_COUNT);
+  if (sum && parseInt(sum[1], 10) + parseInt(sum[2], 10) === pieces) return true;
+  return pieces === 6 && /six|εξαδα/.test(n);
+}
+
 /**
- * What is in the pack, when the price per kilo or litre the STORE prints proves
- * that the name was read wrong: «Μπάρες 4τεμ 35gr» at 3,52 € and 25,14 €/κιλό is
- * «4x35gr», «Τορτίγιες 6x375gr» at 1,75 € and 4,67 €/κιλό is «375gr», the water
- * «Ecosix 1.5lt» at 0,19 €/λίτρο is «6x1.5lt». Null when our reading agrees and
- * when the store's number fits no reading (cans: it counts the drained weight).
+ * What is in the pack, when the name leaves it open and the price per kilo or
+ * litre the STORE prints settles it: «Μπάρες 4τεμ 35gr» at 3,52 € and 25,14
+ * €/κιλό is «4x35gr», the water «Ecosix 1.5lt» at 0,19 €/λίτρο is «6x1.5lt».
+ *
+ * The store's number proves nothing alone: My Market prints 24,32 €/λίτρο on a
+ * cream of 50 ml at 12,16 € (a decimal slip) and 39,78 €/κιλό on «Σαπούνι 4x90gr»
+ * at 3,58 €, but it is right on «Τορτίγιες 6x375gr» at 1,75 € (one pack of 375 g).
+ * So the name must count the same pieces, and where the two contradict each other
+ * the answer is UNCLEAR_PACK_NOTE: no price per kilo (first import, 2026-12-22).
+ *
+ * Null when both agree, when the store counts the drained weight (cans), and
+ * when the item is compared by the wash, the roll or the piece anyway.
  * `price` is what one piece costs, a gift counted in.
  */
 export function packFromStorePrice(name: string, price: number, printed: { per: string; value: number } | null | undefined): string | null {
@@ -140,16 +166,24 @@ export function packFromStorePrice(name: string, price: number, printed: { per: 
   if (slack > 0.08 || fits(own.qty)) return null;
   const n = foldSizes(name);
   if (real < own.qty && DRAINED_RE.test(n)) return null;
+  const ours = unitPrice(name, price)?.per;
+  const unclear = ours === 'κιλό' || ours === 'λίτρο' ? UNCLEAR_PACK_NOTE : null;
+
+  const sum = n.match(SUM_SIZE);
+  if (sum && fits(parseInt(sum[1], 10) + parseInt(sum[2], 10))) return `${parseInt(sum[1], 10) + parseInt(sum[2], 10)}${sum[3]}`;
   const size = n.match(ONE_SIZE);
   const one = size && netQuantity(size[2]);
   if (!size || !one) return null;
   const text = size[2].replace(/\s+/g, '');
-  if (fits(one.qty)) return text;
+  // «4x90gr» is 360 g and «330ml 6τεμ» six cans, whatever the store counts. Only
+  // stock cubes «12τεμ 6lt» are 6 litres in all: nobody sells a pack of 72.
+  if (fits(one.qty)) return !size[1] && own.qty > 20_000 ? text : unclear;
   const pieces = Math.round(real / one.qty);
-  if (pieces < 2 || pieces > 24 || slack * pieces >= 0.5 || !fits(pieces * one.qty)) return null;
-  // A count in the name must be the one the price proves.
-  const counted = parsePack(name);
-  return counted && counted.via !== 'gift' && counted.units !== pieces ? null : `${pieces}x${text}`;
+  if (pieces >= 2 && pieces <= 24 && slack * pieces < 0.5 && fits(pieces * one.qty)) return nameCounts(n, pieces) ? `${pieces}x${text}` : unclear;
+  // No reading fits. Down to 55 % it is a drained weight (tomatoes 240 of 400 g)
+  // or an old size; more than the name says, or half of it, is a mistake on one
+  // of the two sides («400gr» of fish priced as 200 g).
+  return real > own.qty * 1.25 || real < own.qty * 0.55 ? unclear : null;
 }
 
 /** Does the name itself say how much is in the pack? */
