@@ -1,5 +1,7 @@
 # Prosfores Pantou — Phases
 
+> **History (since 2026-12-22).** The current state and the next steps are in [CONTEXT.md](CONTEXT.md), the rules in [AGENTS.md](AGENTS.md). Where this file disagrees with them, they win.
+
 Forward-looking roadmap. Each phase has a clear "why", concrete deliverables, and an exit criterion. Don't start phase N+1 until N's exit criterion passes. Pair this with [CONTEXT.md](CONTEXT.md) for the current state.
 
 > **Current-status override (2026-09-15):** a Fable full audit (live DB + CI history + 390px production screenshots) replaced the T1–T10 sequence with five ordered workstreams — W1 unstick the machine (mostly shipped 09-15), W2 honest savings on every card, W3 a feed for a Greek shopper's week + consent-free measurement, W4 a server-side profile + personal feed, W5 the vertical feed (design only until W3/W4 exist). It lives at the top of [CONTEXT.md](CONTEXT.md) with the measured audit and the six owner decisions. The "Do NOT until week-6 review" list below is relaxed only where that block says so (a server-side anonymous profile is W4; login/app stores stay deferred).

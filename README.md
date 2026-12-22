@@ -1,6 +1,6 @@
 # Prosfores Pantou (Προσφορές Παντού)
 
-A single-entry point aggregator for Greek supermarket deals. Instead of checking individual apps or printed leaflets, shoppers can search current offers across AB Vassilopoulos, Lidl, Sklavenitis, Masoutis, and more in one place.
+A single-entry point aggregator for Greek supermarket deals. Instead of checking individual apps or printed leaflets, shoppers can search current offers from nine chains (AB Vassilopoulos, Lidl, Sklavenitis, Masoutis, My Market, Bazaar, Galaxias, Market In, Discount Markt) in one place.
 
 ## Architecture & Tech Stack
 
@@ -8,25 +8,23 @@ This project is built with a modern, high-performance web stack and an AI-driven
 
 *   **Frontend:** Next.js 16 (App Router) + React 19 + Turbopack.
 *   **Backend:** Next.js Server Actions with Zod validation and Sentry instrumentation.
-*   **Database:** PostgreSQL (Neon) managed by Prisma 7 (Driver Adapter pattern).
+*   **Database:** PostgreSQL (Supabase) managed by Prisma 7 (Driver Adapter pattern).
 *   **State:** Zustand for persistent shopping lists.
-*   **Scraping:** Playwright + Cheerio for resilient, stealthy data ingestion.
+*   **Scraping:** one adapter per chain and a shared importer, run nightly in GitHub Actions.
+*   **Phone app:** Expo (React Native) in `mobile/`.
 
-## The Data Pipeline: Agentic Ingestion
+## The Data Pipeline
 
-To maintain a pristine database without duplicates (e.g., "Gala delta 1L" vs "Delta fresco gala 1L"), the project uses a **Master Catalog** strategy powered by AI:
-
-1.  **Master Catalog:** High-quality product data (descriptions, images, barcodes) stored in the `Product` table.
-2.  **Extractor Agents:** Store-specific scripts (`src/scripts/extractors/*`) that scrape raw text and prices from supermarket e-shops or digital flyers.
-3.  **Matcher Agent:** A universal script (`src/scripts/matchers/*`) using Groq/Gemini to intelligently map the raw extracted text to the correct SKU in the Master Catalog.
-4.  **Review Queue:** If the AI is not 100% confident in a match, the item is sent to the `PendingMatch` queue for manual human approval in the Admin Panel.
+1.  **Adapters** (`src/scripts/adapters/*`, contract in `CONTRACT.md`) read one chain's offers and catalogue.
+2.  **Shared importer** writes offers and price history, and links an item to a product by barcode first, then by a reviewed match.
+3.  **Review list:** anything unclear waits for a person in the admin panel. Nothing creates products on a guess.
 
 ## Getting Started
 
 ### Prerequisites
 *   Node.js (v24+)
 *   Git Bash (if on Windows)
-*   A PostgreSQL database (like Supabase or Neon)
+*   A PostgreSQL database (we use Supabase)
 
 ### Installation
 
