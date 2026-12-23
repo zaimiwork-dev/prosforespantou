@@ -22,7 +22,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { comparisonRivals, isCheapestInCluster } from '../lib/comparison-count.ts';
-import { seenLatelyWhere, ownItemSnapshots } from '../lib/shelf-comparison.ts';
+import { onlyItemCodes, ownItemSnapshots, seenLatelyWhere, withItemCodes } from '../lib/shelf-comparison.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
 import { itemKey, loadVerdictLookup } from '../lib/comparison-verdict.ts';
 import { linkedItems, loadAllLinks } from '../lib/item-links.ts';
@@ -83,17 +83,33 @@ async function run() {
   // sheet (lib/comparison-verdict). Written earlier in the same nightly job.
   const verdictOf = await loadVerdictLookup(prisma);
 
-  // Regular prices the stores still had lately, for every barcode-backed cluster.
+  // The store's own name for each item (chain#code).
+  const nameOfSnapItem = new Map();
+  // Regular prices the stores still had lately. A reading without an item code
+  // gets the code of the store's one item on that record (withItemCodes,
+  // lockstep with the sheet), so it passes the same checks as the rest.
+  const loadSnaps = async (ids) => {
+    const snaps = await prisma.priceSnapshot.findMany({
+      where: { productId: { in: ids }, kind: 'normal', AND: [seenLatelyWhere(now)] },
+      select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
+    });
+    const uncoded = [...new Set(snaps.filter((sn) => !sn.chainItemcode).map((sn) => sn.productId))];
+    if (uncoded.length === 0) return snaps;
+    const items = await prisma.chainProductMapping.findMany({
+      where: { productId: { in: uncoded } },
+      select: { productId: true, supermarket: true, chainItemcode: true, itemName: true },
+    });
+    for (const m of items) nameOfSnapItem.set(itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.itemName);
+    return withItemCodes(snaps, onlyItemCodes(items));
+  };
+
+  // ... for every barcode-backed cluster.
   const shelfPids = [...new Set(
     active.filter((d) => d.productId && d.product?.barcode).map((d) => d.productId)
   )];
   const snapsByPid = new Map();
   for (const ids of chunk(shelfPids, 500)) {
-    const snaps = await prisma.priceSnapshot.findMany({
-      where: { productId: { in: ids }, kind: 'normal', AND: [seenLatelyWhere(now)] },
-      select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
-    });
-    for (const s of snaps) {
+    for (const s of await loadSnaps(ids)) {
       const arr = snapsByPid.get(s.productId) || [];
       arr.push(s);
       snapsByPid.set(s.productId, arr);
@@ -118,19 +134,19 @@ async function run() {
   for (const refs of chunk([...linkedRefs.values()], 500)) {
     const maps = await prisma.chainProductMapping.findMany({
       where: { OR: refs.map((r) => ({ supermarket: r.chain, chainItemcode: r.code })) },
-      select: { productId: true, supermarket: true, chainItemcode: true },
+      select: { productId: true, supermarket: true, chainItemcode: true, itemName: true },
     });
-    for (const m of maps) productOfItem.set(itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.productId);
+    for (const m of maps) {
+      const k = itemKey({ chain: m.supermarket, code: m.chainItemcode });
+      productOfItem.set(k, m.productId);
+      nameOfSnapItem.set(k, m.itemName);
+    }
   }
   const linkedSnapsByItem = new Map(); // chain#code → that item's product snapshots AT ITS chain
   const pidsToLoad = [...new Set(productOfItem.values())];
   const snapsByPidChain = new Map();
   for (const ids of chunk(pidsToLoad, 500)) {
-    const snaps = await prisma.priceSnapshot.findMany({
-      where: { productId: { in: ids }, kind: 'normal', AND: [seenLatelyWhere(now)] },
-      select: { productId: true, supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
-    });
-    for (const sn of snaps) {
+    for (const sn of await loadSnaps(ids)) {
       const k = `${sn.productId}|${sn.supermarket}`;
       const arr = snapsByPidChain.get(k) || [];
       arr.push(sn);
@@ -150,14 +166,18 @@ async function run() {
   // comparisonRivals snapshotName — persona test round 2, 2026-12-02).
   const snapItemRefs = new Map();
   for (const list of [...snapsByPid.values(), ...snapsByPidChain.values()]) {
-    for (const sn of list) if (sn.supermarket && sn.chainItemcode) snapItemRefs.set(itemKey({ chain: sn.supermarket, code: sn.chainItemcode }), { supermarket: sn.supermarket, chainItemcode: sn.chainItemcode });
+    for (const sn of list) {
+      if (!sn.supermarket || !sn.chainItemcode) continue;
+      const k = itemKey({ chain: sn.supermarket, code: sn.chainItemcode });
+      if (!nameOfSnapItem.has(k)) snapItemRefs.set(k, { supermarket: sn.supermarket, chainItemcode: sn.chainItemcode });
+    }
   }
-  const nameOfSnapItem = new Map();
   for (const refs of chunk([...snapItemRefs.values()], 500)) {
     const maps = await prisma.chainProductMapping.findMany({ where: { OR: refs }, select: { supermarket: true, chainItemcode: true, itemName: true } });
     for (const m of maps) nameOfSnapItem.set(itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.itemName);
   }
-  // Code-less snapshots (before June 2026): their product's own name.
+  // Still without a code (several items of the store on one record): their
+  // product's own name.
   const codelessPids = new Set();
   for (const list of [...snapsByPid.values(), ...snapsByPidChain.values()]) for (const sn of list) if (!sn.chainItemcode) codelessPids.add(sn.productId);
   const nameOfProduct = new Map();

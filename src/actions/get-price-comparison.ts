@@ -10,7 +10,7 @@ import { cheapestPerChain } from '@/lib/comparison-count';
 import { filterByVerdict, loadVerdictLookup, pairKeyOf } from '@/lib/comparison-verdict';
 import { linkedItems, loadLinksFor } from '@/lib/item-links';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
-import { ownItemSnapshots, pickShelfRows, seenLatelyWhere } from '@/lib/shelf-comparison';
+import { onlyItemCodes, ownItemSnapshots, pickShelfRows, seenLatelyWhere, withItemCodes } from '@/lib/shelf-comparison';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
 
 export async function getPriceComparison(discountId: string) {
@@ -154,13 +154,19 @@ export async function getPriceComparison(discountId: string) {
         // written: a stable price has no recent row. No `take`: few per chain.
         const seenLately = [seenLatelyWhere(now)];
         const select = { supermarket: true, price: true, recordedAt: true, lastSeenAt: true, chainItemcode: true, productId: true };
-        const [freshChains, clusterSnaps, linkedSnapsRaw] = await Promise.all([
+        const [freshChains, clusterSnapsRaw, clusterItems, linkedSnapsRaw] = await Promise.all([
           loadFreshShelfChains(prisma, now),
           barcode
             ? prisma.priceSnapshot.findMany({
               where: { productId: { in: [...matchedProductIds] }, kind: 'normal', AND: seenLately, supermarket: { notIn: [...excludedChains] } },
               orderBy: { recordedAt: 'desc' },
               select,
+            })
+            : Promise.resolve([]),
+          barcode
+            ? prisma.chainProductMapping.findMany({
+              where: { productId: { in: [...matchedProductIds] }, supermarket: { notIn: [...excludedChains] } },
+              select: { productId: true, supermarket: true, chainItemcode: true, itemName: true },
             })
             : Promise.resolve([]),
           linkedMappings.length > 0
@@ -174,6 +180,10 @@ export async function getPriceComparison(discountId: string) {
             })
             : Promise.resolve([]),
         ]);
+
+        // A reading without an item code is the store's one item on this record
+        // (withItemCodes, lockstep): it then passes the same checks as the rest.
+        const clusterSnaps = withItemCodes(clusterSnapsRaw, onlyItemCodes(clusterItems));
 
         // A regular price whose item states another net size is not this item
         // (lockstep with comparisonRivals snapshotName): a Σκλαβενίτης 1kg tub was
@@ -191,7 +201,8 @@ export async function getPriceComparison(discountId: string) {
           select: { supermarket: true, chainItemcode: true, itemName: true },
         });
         const nameOfItem = new Map(snapNames.map((m) => [itemKey({ chain: m.supermarket, code: m.chainItemcode }), m.itemName]));
-        // Code-less snapshots (before June 2026): their product's own name.
+        // Still without a code (several items of the store on one record): their
+        // product's own name.
         const codeless = [...new Set(allSnaps.filter((sn) => !sn.chainItemcode).map((sn) => sn.productId))];
         const productNames = codeless.length === 0 ? [] : await prisma.product.findMany({ where: { id: { in: codeless } }, select: { id: true, name: true } });
         const nameOfProduct = new Map(productNames.map((p) => [p.id, p.name]));

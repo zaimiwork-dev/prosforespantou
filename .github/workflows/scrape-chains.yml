@@ -860,6 +860,19 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           LIMIT: '1200'
+      - name: Switch off links the stores' own barcodes contradict
+        # 2026-12-23: links form groups, so one wrong name link compared two
+        # products at every store (Barilla with Misko). AFTER every step that
+        # writes links, BEFORE the counts. Works everything out again each night
+        # (a cut whose reason is gone comes back); stops itself, nothing written,
+        # on an unusually large number. See src/lib/link-truth.ts.
+        id: link_truth
+        continue-on-error: true
+        run: node src/scripts/link-truth.mjs
+        env:
+          APPLY: '1'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - name: Recompute comparison counts (card «Τιμές σε N καταστήματα» chips)
         # After the resolvers so counts reflect the productIds they just
         # linked, and BEFORE hotScore, which folds in the «cheapest in
@@ -939,7 +952,7 @@ jobs:
         if: always()
         run: |
           failed=""
-          for pair in             "ab:${{ steps.r_ab.outcome }}"             "sklavenitis:${{ steps.r_sklavenitis.outcome }}"             "bazaar:${{ steps.r_bazaar.outcome }}"             "mymarket:${{ steps.r_mymarket.outcome }}"             "masoutis-web:${{ steps.r_masoutis_web.outcome }}"             "masoutis-leaflet:${{ steps.r_masoutis_leaflet.outcome }}"             "lidl:${{ steps.r_lidl.outcome }}"             "recompute-verdicts:${{ steps.rc_verdicts.outcome }}"             "recompute-hotness:${{ steps.rc_hotness.outcome }}"             "wolt-image-barcodes:${{ steps.wolt_image_barcodes.outcome }}"             "barcode-links:${{ steps.barcode_links.outcome }}"             "barcode-partners:${{ steps.barcode_partners.outcome }}"             "inferred-barcodes:${{ steps.inferred_barcodes.outcome }}"             "barcode-aliases:${{ steps.barcode_aliases.outcome }}"             "gtin-fold:${{ steps.gtin_fold.outcome }}"             "item-links:${{ steps.item_links.outcome }}"             "verify-comparisons:${{ steps.verify_pairs.outcome }}"             "recompute-comparison:${{ steps.rc_compare.outcome }}"             "watches:${{ steps.watches.outcome }}"             "prune-leaflets:${{ steps.prune_leaflets.outcome }}"             "browse-tree:${{ steps.browse_tree.outcome }}"             "search-file:${{ steps.search_file.outcome }}"; do
+          for pair in             "ab:${{ steps.r_ab.outcome }}"             "sklavenitis:${{ steps.r_sklavenitis.outcome }}"             "bazaar:${{ steps.r_bazaar.outcome }}"             "mymarket:${{ steps.r_mymarket.outcome }}"             "masoutis-web:${{ steps.r_masoutis_web.outcome }}"             "masoutis-leaflet:${{ steps.r_masoutis_leaflet.outcome }}"             "lidl:${{ steps.r_lidl.outcome }}"             "recompute-verdicts:${{ steps.rc_verdicts.outcome }}"             "recompute-hotness:${{ steps.rc_hotness.outcome }}"             "wolt-image-barcodes:${{ steps.wolt_image_barcodes.outcome }}"             "barcode-links:${{ steps.barcode_links.outcome }}"             "barcode-partners:${{ steps.barcode_partners.outcome }}"             "inferred-barcodes:${{ steps.inferred_barcodes.outcome }}"             "barcode-aliases:${{ steps.barcode_aliases.outcome }}"             "gtin-fold:${{ steps.gtin_fold.outcome }}"             "item-links:${{ steps.item_links.outcome }}"             "verify-comparisons:${{ steps.verify_pairs.outcome }}"             "link-truth:${{ steps.link_truth.outcome }}"             "recompute-comparison:${{ steps.rc_compare.outcome }}"             "watches:${{ steps.watches.outcome }}"             "prune-leaflets:${{ steps.prune_leaflets.outcome }}"             "browse-tree:${{ steps.browse_tree.outcome }}"             "search-file:${{ steps.search_file.outcome }}"; do
             name="${pair%%:*}"; outcome="${pair#*:}"
             echo "  $name -> $outcome"
             if [ "$outcome" = "failure" ]; then failed="$failed $name"; fi
@@ -1015,6 +1028,14 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           JUDGE_LIMIT: ${{ github.event.inputs.limit || '1200' }}
           CHUNK: '25'
+      - name: Switch off links the stores' own barcodes contradict (link-truth)
+        if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'item-links' || github.event.inputs.chain == 'barcode-partners'
+        continue-on-error: true
+        run: node src/scripts/link-truth.mjs
+        env:
+          APPLY: '1'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - name: Recompute comparison counts from the new verdicts
         if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'item-links' || github.event.inputs.chain == 'barcode-partners'
         run: node src/scripts/recompute-comparison-counts.mjs

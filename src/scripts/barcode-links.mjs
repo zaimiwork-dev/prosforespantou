@@ -13,7 +13,8 @@
 //    every comparison through lib/item-links + lib/comparison-verdict, so it
 //    adds comparisons with no AI call). An existing «unsure» AI verdict yields
 //    to the barcode, and so does an AI «different» (2026-12-03) unless the two
-//    names state different net sizes; an owner decision is never overwritten.
+//    names state different net sizes; an owner decision is never overwritten,
+//    nor a link that link-truth.mjs cut (it looks at the barcodes again itself).
 //
 // dotenv first (ESM hoist trap).
 import dotenv from 'dotenv';
@@ -32,6 +33,7 @@ async function run() {
   const { pairKeyOf } = await import('../lib/comparison-verdict.ts');
   const { sameSize } = await import('../lib/packaging.ts');
   const { isUniversalGtin } = await import('../lib/gtin.ts');
+  const { CUT_MODEL, printedBarcode, usableBarcodes } = await import('../lib/link-truth.ts');
 
   // Universal GTINs only (2026-12-06): an in-store code (prefix 2…, weight or
   // price in the digits) means a different thing in every store — lib/gtin.
@@ -69,17 +71,21 @@ async function run() {
   // 2. Every store item with a barcode: its own feed, an attached listing, or a
   //    mapping the store's own GTIN proved (matched_via 'barcode').
   const nameOf = new Map(live.map((m) => [`${m.chain}#${m.code}`, m.itemName || m.productName]));
-  const tagged = [];
+  const all = [];
   for (const l of listings) {
     const code = l.chainItemcode || attach.get(l.id);
     if (!code || SKIP_CHAINS.has(l.chain)) continue;
     const name = nameOf.get(`${l.chain}#${code}`);
     if (!name) continue; // the item code is not (or no longer) in our catalog
-    tagged.push({ item: { chain: l.chain, code, name }, barcode: l.barcode });
+    all.push({ item: { chain: l.chain, code, name }, barcode: printedBarcode(l.barcode) });
   }
   for (const m of live) {
-    if (m.via === 'barcode' && isUniversalGtin(m.productBarcode)) tagged.push({ item: { chain: m.chain, code: m.code, name: m.itemName || m.productName }, barcode: m.productBarcode });
+    if (m.via === 'barcode' && isUniversalGtin(m.productBarcode)) all.push({ item: { chain: m.chain, code: m.code, name: m.itemName || m.productName }, barcode: printedBarcode(m.productBarcode) });
   }
+  // An item that «answers» to dozens of barcodes proves nothing (link-truth:
+  // My Market's search put one cream cheese on 41).
+  const trusted = usableBarcodes(all.map((t) => ({ item: `${t.item.chain}#${t.item.code}`, barcode: t.barcode })));
+  const tagged = all.filter((t) => trusted.has(`${t.item.chain}#${t.item.code}`));
   const pairs = barcodePairs(tagged);
   const perChain = {};
   for (const t of tagged) perChain[t.item.chain] = (perChain[t.item.chain] || 0) + 1;
@@ -99,7 +105,7 @@ async function run() {
     };
     const e = existing.get(key);
     if (!e) create.push(row);
-    else if (e.model === 'barcode') already++;
+    else if (e.model === 'barcode' || e.model === CUT_MODEL) already++;
     // Barcode proof beats an AI guess, «unsure» AND «different» (owner
     // 2026-12-03: gpt-oss called same-barcode pairs «different» — Kellogg's
     // Extra 450g, Illy Iper 18 — and they stayed hidden). Never an owner
@@ -149,7 +155,7 @@ async function run() {
   for (const m of live) {
     if (!isUniversalGtin(m.productBarcode) || withOwnBarcode.has(`${m.chain}#${m.code}`)) continue;
     const name = storeName(m) || m.productName;
-    for (const anchor of anchorsByBarcode.get(m.productBarcode) ?? []) {
+    for (const anchor of anchorsByBarcode.get(printedBarcode(m.productBarcode)) ?? []) {
       if (anchor.chain === m.chain) continue;
       if (!agree(name, anchor.name)) {
         if (basicAgree(name, anchor.name)) productCandidates.push({ a: { chain: m.chain, code: m.code, name }, b: anchor, barcode: m.productBarcode });

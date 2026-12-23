@@ -90,7 +90,9 @@ export function pickShelfRows({
     const seen = Math.max(at, s.lastSeenAt ? new Date(s.lastSeenAt).getTime() || 0 : 0);
     if (seen < cutoff) continue;
     const prev = latest.get(s.supermarket);
-    if (!prev || at > prev.at) latest.set(s.supermarket, { price: s.price, at, seen, name: s.name ?? null, code: s.chainItemcode ?? null });
+    // Two items of one store with prices of the same run: the cheaper one, so
+    // that every reader picks the same whatever order the rows came in.
+    if (!prev || at > prev.at || (at === prev.at && s.price < prev.price)) latest.set(s.supermarket, { price: s.price, at, seen, name: s.name ?? null, code: s.chainItemcode ?? null });
   }
 
   return [...latest.entries()]
@@ -112,11 +114,44 @@ export function pickShelfRows({
 // (Barilla Τορτελίνια ← My Market's Cannelloni + «Προσούτο & Τυρί», 12-06).
 // Coded snapshots must be the item's code; code-less ones (Μασούτης, Bazaar
 // write many) count only when no OTHER item code sits there — then nothing
-// can be mixed up. Pure; used by the action, lib/list-prices and the nightly
-// recompute (lockstep).
+// can be mixed up, and they leave here WITH the code: a row without one skips
+// the store's own name, the size check and an explicit «different» verdict
+// (2026-12-23: 6,324 of 20,992 regular-price rows did). Pure; used by the
+// action, lib/list-prices and the nightly recompute (lockstep).
 export function ownItemSnapshots<T extends { chainItemcode?: string | null }>(snaps: T[], code: string): T[] {
   const otherCode = snaps.some((sn) => sn.chainItemcode && sn.chainItemcode !== code);
-  return snaps.filter((sn) => (sn.chainItemcode ? sn.chainItemcode === code : !otherCode));
+  return snaps
+    .filter((sn) => (sn.chainItemcode ? sn.chainItemcode === code : !otherCode))
+    .map((sn) => (sn.chainItemcode ? sn : { ...sn, chainItemcode: code }));
+}
+
+/**
+ * `product|store` → the one item code a store has on that product record; none
+ * when it has several, or when we do not know the store's name for it (then the
+ * product's own name stays the better statement of its size).
+ */
+export function onlyItemCodes(mappings: Iterable<{ productId: string; supermarket: string; chainItemcode: string; itemName: string | null }>): Map<string, string> {
+  const items = new Map<string, Map<string, string | null>>();
+  for (const m of mappings) {
+    const k = `${m.productId}|${m.supermarket}`;
+    items.set(k, (items.get(k) ?? new Map<string, string | null>()).set(m.chainItemcode, m.itemName));
+  }
+  const out = new Map<string, string>();
+  for (const [k, codes] of items) {
+    const [[code, name]] = codes;
+    if (codes.size === 1 && name) out.set(k, code);
+  }
+  return out;
+}
+
+/** A reading without an item code gets it when its store has one item on that product record. */
+export function withItemCodes<T extends { productId: string; supermarket: string | null; chainItemcode?: string | null }>(
+  snaps: T[], codeAt: Map<string, string>,
+): T[] {
+  return snaps.map((sn) => {
+    const code = sn.chainItemcode || !sn.supermarket ? undefined : codeAt.get(`${sn.productId}|${sn.supermarket}`);
+    return code ? { ...sn, chainItemcode: code } : sn;
+  });
 }
 
 // The regular prices of the item an OFFER is for. A leaflet offer carries a

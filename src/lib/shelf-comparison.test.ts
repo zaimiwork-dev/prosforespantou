@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { offerItemSnapshots, ownItemSnapshots, pickShelfRows, possiblyItemSnapshots, SHELF_LAST_SEEN_MAX_AGE_DAYS } from './shelf-comparison';
+import { offerItemSnapshots, onlyItemCodes, ownItemSnapshots, pickShelfRows, possiblyItemSnapshots, SHELF_LAST_SEEN_MAX_AGE_DAYS, withItemCodes } from './shelf-comparison';
 
 const NOW = new Date('2026-07-06T12:00:00Z');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000).toISOString();
@@ -137,6 +137,13 @@ describe('pickShelfRows', () => {
     expect(rows).toEqual([]);
   });
 
+  it('two items of one store priced in the same run: the cheaper, in any order', () => {
+    const two = [{ supermarket: 'ab', price: 2.14, recordedAt: daysAgo(1) }, { supermarket: 'ab', price: 1.68, recordedAt: daysAgo(1) }];
+    for (const snapshots of [two, [...two].reverse()]) {
+      expect(pickShelfRows({ snapshots, excludedChains: [], freshChains: ALL_FRESH, now: NOW }).map((r) => r.price)).toEqual([1.68]);
+    }
+  });
+
   it('returns ISO timestamps for serialization across the server-action boundary', () => {
     const rows = pickShelfRows({
       snapshots: [{ supermarket: 'ab', price: 2.0, recordedAt: daysAgo(1) }],
@@ -156,6 +163,29 @@ describe('ownItemSnapshots (linked item prices, 12-06)', () => {
     const codeless = [{ chainItemcode: null, price: 3.45 }, { chainItemcode: null, price: 2.59 }];
     expect(ownItemSnapshots(codeless, '0049072')).toHaveLength(2);
     expect(ownItemSnapshots([{ chainItemcode: '0049072', price: 3.45 }, { chainItemcode: null, price: 3.4 }], '0049072')).toHaveLength(2);
+  });
+
+  it('hands every reading over with the item code, so the name, size and verdict checks see it', () => {
+    const [row] = ownItemSnapshots([{ chainItemcode: null, price: 3.45 }], '0049072');
+    expect(row).toEqual({ chainItemcode: '0049072', price: 3.45 });
+  });
+});
+
+// Klinex Balance at My Market was shown under the name of the shared product
+// record, Klinex Advance, because the reading carried no item code (12-23).
+describe('readings without an item code (12-23)', () => {
+  const item = (supermarket: string, chainItemcode: string, itemName: string | null = 'Klinex Balance') => ({ productId: 'p1', supermarket, chainItemcode, itemName });
+  const reading = (supermarket: string | null, chainItemcode: string | null = null) => ({ productId: 'p1', supermarket, chainItemcode, price: 2 });
+
+  it('get the code when the store has one item on the record', () => {
+    const codeAt = onlyItemCodes([item('mymarket', '77'), item('ab', '5')]);
+    expect(withItemCodes([reading('mymarket'), reading('ab', '6'), reading('lidl'), reading(null)], codeAt).map((r) => r.chainItemcode))
+      .toEqual(['77', '6', null, null]);
+  });
+
+  it('stay without one when the store has several items there, or a nameless one', () => {
+    expect(onlyItemCodes([item('mymarket', '77'), item('mymarket', '78')]).size).toBe(0);
+    expect(onlyItemCodes([item('mymarket', '77', null)]).size).toBe(0);
   });
 });
 
