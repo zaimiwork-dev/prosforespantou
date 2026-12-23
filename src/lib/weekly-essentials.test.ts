@@ -272,6 +272,7 @@ describe('lead fixes 12-14', () => {
   it('chicken is not a schnitzel or gyros', () => {
     expect(matchesEssential(def('chicken'), 'Αμβροσιάδης Σνίτσελ Κοτόπουλο 400γρ', 'Κρέας & Ψάρι')).toBe(false);
     expect(matchesEssential(def('chicken'), 'Κοπανάκι κοτόπουλο Νιτσιάκος 650g', 'Κρέας & Ψάρι')).toBe(true);
+    expect(matchesEssential(def('chicken'), 'Συκωτάκια κοτόπουλου (το κιλό)', 'Κρέας & Ψάρι')).toBe(false);
     expect(matchesEssential(def('chicken'), 'Πίνδος Cordon Bleu Κοτόπουλου 500γρ.', 'Κρέας & Ψάρι')).toBe(false);
   });
   it('the basic mince is beef or mixed, not poultry', () => {

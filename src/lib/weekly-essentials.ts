@@ -140,7 +140,8 @@ export const ESSENTIALS: EssentialDef[] = [
     label: 'Κοτόπουλο',
     departments: [MEAT],
     include: [/κοτοπουλ/],
-    exclude: new RegExp(`ζωμο|σουπα|σαλατ|κονσ|πατε|αλλαντ|γαλοπουλ|nugget|νογκετ|κροκετ|παναρ|(?:^|[^α-ω])πανε(?:[^α-ω]|$)|ετοιμ|μπεργκερ|burger|σνιτσελ|schnitzel|γυρο|κεμπαπ|cordon|bleu|μπλε|γεμιστ|ρολο|${NO_PETS}`),
+    // Nobody after a chicken offer means the liver or the carcass for stock.
+    exclude: new RegExp(`συκωτ|εντοσθ|στομαχ|καρδουλ|καρδιε|σκελετ|ζωμο|σουπα|σαλατ|κονσ|πατε|αλλαντ|γαλοπουλ|nugget|νογκετ|κροκετ|παναρ|(?:^|[^α-ω])πανε(?:[^α-ω]|$)|ετοιμ|μπεργκερ|burger|σνιτσελ|schnitzel|γυρο|κεμπαπ|cordon|bleu|μπλε|γεμιστ|ρολο|${NO_PETS}`),
     per: 'κιλό',
   },
   {
