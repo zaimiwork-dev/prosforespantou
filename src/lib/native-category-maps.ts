@@ -859,6 +859,7 @@ export const CHAIN_NATIVE_MAPS: Record<string, Record<string, string | null>> = 
     'Έτοιμα Γεύματα': D.deli, // chilled sushi/ready-to-eat counter
     'Όλα για το μωρό': D.baby,
     'Είδη προσωπικής περιποίησης': D.personal,
+    'Παιχνίδια': D.other, // only its paper leaflet (scripts/ab-leaflet)
   },
   // Γαλαξίας (galaxias.shop, added 2026-11-23): the level-2 departments of its
   // Magento catalogue, all 20 seen on the first full walk.

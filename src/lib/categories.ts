@@ -580,7 +580,8 @@ export function categorizeForChain(
       return { dept: categorize(name, null), mapped: true };
     }
   }
-  return { dept: categorize(name, nativeHint), mapped: false };
+  // One of our own departments (a leaflet importer decided it) is no unknown label.
+  return { dept: categorize(name, nativeHint), mapped: !!nativeHint && DEPT_SET.has(nativeHint) };
 }
 
 export function categorize(name: string | null | undefined, nativeHint?: string | null): string {

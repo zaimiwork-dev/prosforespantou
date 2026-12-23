@@ -21,6 +21,12 @@ describe('text normalisation', () => {
     expect(phoneticKey('μινι')).toBe(phoneticKey('mini'));
   });
 
+  it('drops a doubled letter, never a doubled digit: hair dye 7/77 is not 7/7', () => {
+    expect(phoneticKey('αλλατινη')).toBe(phoneticKey('αλατινη'));
+    expect(phoneticKey('77')).not.toBe(phoneticKey('7'));
+    expect(phoneticKey('100')).not.toBe(phoneticKey('10'));
+  });
+
   it('takes the first word as the brand', () => {
     expect(parseName('ΔΕΛΤΑ Γάλα 1lt').brand).toBe('delta');
   });

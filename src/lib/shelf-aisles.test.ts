@@ -39,6 +39,17 @@ describe('placeByAisles', () => {
     expect(at('Φαράσι Πλαστικό 1 Τεμάχιο', null, house)).toBe('home/clean');
     expect(at('Μανταλάκια Πλαστικά 24 Τεμάχια', null, house)).toBe('home/laundry');
     expect(at('ΑΒ Χλωρίνη 2lt', null, house)).toBe('home/clean');
+    // Its offers carry our department «Είδη Καθαρισμού & Σπιτιού» too: still no cleaning thing.
+    const HOME = 'Είδη Καθαρισμού & Σπιτιού';
+    expect(at('GREEN PAN Τηγάνι 28cm', HOME, house)).toBeNull();
+    expect(at('Αποχνουδωτής Ρούχων 1 Τεμάχιο', HOME, house)).toMatch(/^home\//);
+  });
+
+  it('takes the department a leaflet importer decided as the aisle (scripts/ab-leaflet)', () => {
+    expect(at('Φρέσκο Ρολό Μαύρου Χοίρου με κάστανα', 'Κρέας & Ψάρι', ['ab', 'Κρέας & Ψάρι'])).toBe('meat/meat');
+    expect(at('DULCE speculoos 180g', 'Αρτοποιία', ['ab', 'Αρτοποιία'])).toBe('bakery/pastry');
+    expect(at('Κεφαλογραβιέρα Π.Ο.Π. Αμφιλοχίας ΜΠΟΥΤΣΩΛΗ', 'Τυριά & Αλλαντικά', ['ab', 'Τυριά & Αλλαντικά'])).toMatch(/\/yellow/);
+    expect(at('MONOPOLY Barbie', 'Άλλο', ['ab', 'Παιχνίδια'])).toBeNull();
   });
 
   it('waits for the name of a product the store lists as «.»', () => {

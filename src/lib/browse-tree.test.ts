@@ -378,6 +378,17 @@ describe('milk and cheese kinds', () => {
     expect(at('Κρις Κρις Premium Πίτες Με Αλεύρι Ολικής 510γρ.', 'Αρτοποιία')).toBe('bakery/bread');
   });
 
+  it('knows the words of ΑΒ\'s Christmas counters (12-23)', () => {
+    const MEAT = 'Κρέας & Ψάρι';
+    const CHEESE = 'Τυριά & Αλλαντικά';
+    for (const name of ['Φρέσκο Κουνέλι Ελληνικό', 'Φρέσκια Γουρουνοπούλα Ελληνική', 'Αγριογούρουνο Μαριναρισμένο', 'Φρέσκο Ρολό Μαύρου Χοίρου']) expect(at(name, MEAT)).toBe('meat/meat');
+    expect(at('Parmigiano Reggiano Π.Ο.Π. Ιταλίας', CHEESE)).toMatch(/yellow\/hard$/);
+    expect(at('ΓΥΠΑΣ Μιτατοτύρι Καυτερό', CHEESE)).toMatch(/\/yellow/);
+    expect(at('Κεφαλογραβιέρα Αμφιλοχίας ΜΠΟΥΤΣΩΛΗ', CHEESE)).toMatch(/\/yellow/); // no «μπούτι»
+    expect(at('Ζαμπόν Μπούτι Καπνιστό', CHEESE)).toMatch(/\/deli/);
+    expect(at('Cinnamon Roll 125g', null)).toBe('bakery/pastry');
+  });
+
   it('does not freeze a jar because a leaflet reader said so (12-23)', () => {
     expect(at('Ο ΜΠΑΞΕΣ αγγουράκια τουρσί μικρά στραγγιστό βάρος 190γρ 350γρ', 'Κατεψυγμένα')).toBe('cooking/olives');
     expect(at('Ο ΜΠΑΞΕΣ πολτός ψητής μελιτζάνας 520γρ', 'Κατεψυγμένα')).toBe('canned/veg');

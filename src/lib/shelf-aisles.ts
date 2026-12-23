@@ -110,6 +110,8 @@ const RULES: [RegExp, string][] = [
   // Bread: «Ψωμί για Τοστ, Σάντουιτς» is no ready sandwich.
   [/αρτοζαχ.* > (απλα|γεμιστα|πολυδημητριακα|digestive|σοκολατα)$/, 'snacks/biscuits,wafers,crackers'],
   [/ο φουρνοσ μασ$/, 'bakery/bread,pastry,pies canned/meals'],
+  // Our department's name, from a leaflet (scripts/ab-leaflet): what has no word of its own is a cake.
+  [/\|αρτοποιια$/, 'bakery/pastry,bread,pies,rusks'],
   [/ψωμ|psomi|τοστ(?!ιερ)|τορτιγ|tortig|αραβικ|araviki/, 'bakery/bread,pastry,pies,rusks snacks/crackers'],
   [/mprousket|μπρουσκετ/, 'snacks/salty,crackers bakery/rusks'],
   [/παξιμ|pa(ks|x)im|φρυγαν|fr[uy]gan|κρουτον|krouton/, 'bakery/rusks,pastry snacks/crackers,salty'],
@@ -338,18 +340,19 @@ export function placeByAisles(name: string, dept: string | null | undefined, ais
     const lists = says.map((s) => s.get(cat)).filter((x): x is string[] => !!x);
     return lists.length ? mostSaid(lists.flat()) : null;
   };
-  if (own && may.includes(own.cat)) {
-    const subs = subsOf(own.cat);
-    if (!subs || subs.includes(own.sub)) return own;
-  }
   // Among the categories most stores allow: the name's own when it has a word
   // for one of its shelves there, else another it has a word for, else the
   // likeliest; a broad aisle alone is not enough for a guess.
   const hasWord = (c: string) => !!placeIn(c, name, dept, subsOf(c))?.byWord;
+  // ΑΒ has one aisle for the whole house, heaters, toys and pencils too: without a
+  // word for one of our shelves such a product has none.
+  const strange = (c: string | null) => c === 'home' && exact === 0 && !hasWord('home');
+  if (own && may.includes(own.cat)) {
+    const subs = subsOf(own.cat);
+    if (!subs || subs.includes(own.sub)) return strange(own.cat) ? null : own;
+  }
   const cat = own && may.includes(own.cat) && hasWord(own.cat) ? own.cat : may.find(hasWord) ?? (!sure && (own || may.length > 1) ? null : may[0]);
-  // ΑΒ has one aisle for the whole house, heaters and pencils too: without a word
-  // for one of our shelves such a product has none.
-  if (cat === 'home' && exact === 0 && !hasWord('home')) return null;
+  if (strange(cat)) return null;
   return (cat && placeIn(cat, name, dept, subsOf(cat))?.place) || own;
 }
 

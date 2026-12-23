@@ -45,6 +45,11 @@ describe('categorizeForChain — native maps are the primary signal', () => {
     expect(r.dept).toBe('Πρωινό & Ροφήματα');
   });
 
+  it('believes a department of ours that an importer already decided', () => {
+    expect(categorizeForChain('ab', 'Φρέσκο Ρολό Μαύρου Χοίρου με κάστανα', 'Κρέας & Ψάρι')).toEqual({ dept: 'Κρέας & Ψάρι', mapped: true });
+    expect(categorizeForChain('ab', 'MONOPOLY Super Mario', 'Παιχνίδια')).toEqual({ dept: 'Άλλο', mapped: true });
+  });
+
   it('chains without a map (masoutis) just use keywords', () => {
     expect(categorizeForChain('masoutis', 'Lavazza Καφές Espresso 250gr', null).dept)
       .toBe('Πρωινό & Ροφήματα');

@@ -83,9 +83,10 @@ export function phoneticKey(word: string): string {
     out += single[w[i]] ?? w[i];
     i += 1;
   }
-  // v and f are one class (Greek β=v, Latin v/f spelling drift); collapse runs.
+  // v and f are one class (Greek β=v, Latin v/f spelling drift); collapse runs of
+  // letters. Not of digits: hair dye 7/77 is not 7/7.
   out = out.replace(/v/g, 'f');
-  return out.replace(/(.)\1+/g, '$1');
+  return out.replace(/([^\d])\1+/g, '$1');
 }
 
 // ───────────────────────── sizes and packs ─────────────────────────
