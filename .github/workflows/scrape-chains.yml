@@ -75,13 +75,14 @@ on:
     - cron: '0 9 * * *'   # daily 09:00 UTC — retry-failed: every import whose latest run failed is started once more (12-17: 14 of 19 night imports failed while the database was overloaded)
     - cron: '30 8 * * *'  # daily 08:30 UTC — comparison counts + «Φθηνότερο» + hotScore again, after the morning catalogue/Lidl imports (12-17: the 04:00 run came before six imports, and failed that night)
     - cron: '20 22 * * *' # daily 22:20 UTC = 00:20 Athens — Lidl again: its week starts at midnight Greek time (data check 12-17: at 00:03 Athens the site had 12 new offers we lacked and had dropped 18 we still showed, until the 06:15 run)
+    - cron: '25 22 * * *' # daily 22:25 UTC = 00:25 Athens — Discount Markt website + paper leaflet: its offers begin and end at midnight Greek time
     - cron: '15 6 * * *'  # daily 06:15 UTC — Lidl offers (e-shop, ~2 min). Was weekly Thu: GitHub skipped the Thu 12-03 run and Lidl showed 0 offers all afternoon; Lidl also starts offers on Mondays
     - cron: '45 3 * * *'  # daily 03:45 UTC — Lidl catalog (e-shop grid)
     - cron: '30 4 * * *'  # daily 04:30 UTC — AB full catalog (CATEGORY walk), then AB's paper leaflets
     - cron: '0 5 * * 0'   # weekly Sun 05:00 UTC — Wolt barcode enrichment, all four chains in sequence (sklavenitis → mymarket → masoutis → ab)
     # (Κρητικός Sunday catalog — retired 2026-11-22, see above)
     - cron: '0 6 * * *'   # daily 06:00 UTC — My Market full catalog (own job since 2026-11-23)
-    - cron: '20 6 * * *'  # daily 06:20 UTC — Discount Markt: a NEW weekly leaflet is read by Claude (does nothing when unchanged)
+    - cron: '20 6 * * *'  # daily 06:20 UTC — Discount Markt again: its website puts a new week's offers up in the morning
     - cron: '30 6 * * *'  # daily 06:30 UTC — Masoutis full catalog (site API)
     - cron: '0 7 * * *'   # daily 07:00 UTC — Sklavenitis full catalog (category walk, needs PROXY_URL; until then the dev PC runs it daily)
     - cron: '30 7 * * *'  # daily 07:30 UTC — Bazaar full catalog (OpenCart category walk)
@@ -139,7 +140,6 @@ on:
           - verify-comparisons-eval
           - item-links
           - barcode-partners
-          - discountmarkt-probe
           - discountmarkt
           - claude-auth-check
           - barcode-lookups
@@ -162,7 +162,7 @@ on:
         default: ''
         type: string
       probe:
-        description: 'ab-offers-probe only: «points» = show what AB loyalty-points promotions look like'
+        description: 'ab-offers-probe: «points» = show what AB loyalty-points promotions look like; discountmarkt: «backup» = rehearse the reading by Claude, no offer is written'
         required: false
         default: ''
         type: string
@@ -1044,19 +1044,25 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
-  # Discount Markt (owner 2026-11-25: «yes fully automatic»). The store has no
-  # shop — its offers are a weekly PDF of page images. Daily: fetch the PDF; if
-  # it is the one already imported (scraper_state 'discountmarkt.leaflet'),
-  # stop. A NEW leaflet is read by Claude Code (Sonnet) on the owner's plan
-  # (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`; NO ANTHROPIC_API_KEY,
-  # it would take precedence and bill the API) — 8 pages per run, by
-  # src/scripts/leaflet-reading-rules.md — then checked and imported
-  # (src/scripts/discountmarkt-leaflet.mjs). `-f chain=discountmarkt -f probe=force`
-  # re-reads the current leaflet.
+  # Discount Markt: an ordinary program reads its website and its paper leaflet
+  # twice a day (src/scripts/dm-leaflet.mjs, since 2026-12-24; the owner wants the
+  # app not to depend on AI). Right after midnight Greek time, because its offers
+  # begin and end then, and again in the morning.
+  #
+  # The backup: a leaflet that is nothing but pictures, as every one was until
+  # 2026-12-22, no program can read. Then `read` names its file, Claude Code reads
+  # it once on the owner's plan (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`;
+  # NO ANTHROPIC_API_KEY, it would take precedence and bill the API), the reading is
+  # kept (src/scripts/dm-leaflet-backup.mjs), and the program checks and publishes
+  # it. If that fails too, the offers of the website stand in and the job is red.
+  # `-f chain=discountmarkt -f probe=backup` rehearses it: no offer is written.
   discountmarkt:
-    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '20 6 * * *' || github.event.inputs.chain == 'discountmarkt'
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '25 22 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '20 6 * * *' || github.event.inputs.chain == 'discountmarkt'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      DRY_RUN: ${{ github.event.inputs.probe == 'backup' && '1' || '' }}
+      FORCE_BACKUP: ${{ github.event.inputs.probe == 'backup' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -1065,20 +1071,28 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npx prisma generate
-      - name: Fetch the leaflet (stop if already imported)
-        id: fetch
-        run: node src/scripts/discountmarkt-leaflet.mjs
+      - name: Read the website and the leaflet
+        id: program
+        run: node src/scripts/dm-leaflet.mjs
         env:
-          MODE: fetch
-          OUT: dm-work
-          FORCE: ${{ github.event.inputs.probe == 'force' && '1' || '' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-      - name: Claude reads the pages
-        if: steps.fetch.outputs.new == '1'
+      - name: Backup — its pages as images
+        id: pages
+        if: steps.program.outputs.read != ''
+        continue-on-error: true
+        run: node src/scripts/dm-leaflet-backup.mjs
+        env:
+          MODE: pages
+          OUT: dm-work
+          PDF: ${{ steps.program.outputs.read }}
+      - name: Backup — Claude reads the pages
+        id: claude
+        if: steps.pages.outcome == 'success'
+        continue-on-error: true
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          PAGES: ${{ steps.fetch.outputs.pages }}
+          PAGES: ${{ steps.pages.outputs.pages }}
         run: |
           if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set — run \`claude setup-token\` and add it as a repo secret"; exit 1
@@ -1100,16 +1114,20 @@ jobs:
               node -e "const n=[1,2].reduce((s,i)=>s+(JSON.parse(require('fs').readFileSync('dm-work/read-'+i+'.json','utf8')).offers||[]).length,0); if(!n){console.log('::error::no offer on the first 16 pages — the page images are unreadable, stopped');process.exit(1)}"
             fi
           done
-          ls dm-work/read-*.json | paste -sd, > dm-work/inputs.txt
-      - name: Photo crops on numbered contact sheets
+      - name: Backup — its photos on numbered sheets
         id: sheets
-        if: steps.fetch.outputs.new == '1'
+        if: steps.claude.outcome == 'success'
+        continue-on-error: true
         # Greek labels on the sheets need a font with Greek letters.
         run: |
           sudo apt-get install -y -qq fonts-dejavu-core > /dev/null
-          IN="$(cat dm-work/inputs.txt)" OUT=dm-work MODE=sheets node src/scripts/discountmarkt-leaflet.mjs
-      - name: Claude checks every photo shows its product
-        if: steps.fetch.outputs.new == '1'
+          node src/scripts/dm-leaflet-backup.mjs
+        env:
+          MODE: sheets
+          OUT: dm-work
+      - name: Backup — Claude checks that every photo shows its product
+        if: steps.sheets.outcome == 'success'
+        continue-on-error: true
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           SHEETS: ${{ steps.sheets.outputs.sheets }}
@@ -1120,13 +1138,20 @@ jobs:
           claude -p "You are checking product photos for a Greek supermarket offers site. Read these contact sheets with the Read tool, one at a time:$files. Each tile has a NUMBER and a product NAME under a photo cut out of a leaflet page. For every tile decide whether the photo shows the product named under it (brand, pack, product type). A little of a neighbour, a price tag or a badge is fine. Reject only when the main thing in the photo is a different product, the photo is mostly empty, or the product is cut off beyond recognition. Write the rejected numbers as one JSON array of integers with the Write tool to dm-work/photo-reject.json (write [] if none). Do nothing else." \
             --model sonnet --allowedTools "Read,Write" --permission-mode acceptEdits --max-turns 20
           node -e "const r=JSON.parse(require('fs').readFileSync('dm-work/photo-reject.json','utf8')); console.log('   rejected photos:', JSON.stringify(r))"
-      - name: Check and import the offers
-        if: steps.fetch.outputs.new == '1'
-        run: IN="$(cat dm-work/inputs.txt)" node src/scripts/discountmarkt-leaflet.mjs
+      - name: Backup — keep the reading
+        if: steps.claude.outcome == 'success'
+        continue-on-error: true
+        run: node src/scripts/dm-leaflet-backup.mjs
         env:
-          MODE: import
-          META: dm-work/meta.json
-          PHOTO_REJECT: dm-work/photo-reject.json
+          MODE: save
+          OUT: dm-work
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      - name: The offers of today, with that reading
+        if: steps.program.outputs.read != ''
+        run: node src/scripts/dm-leaflet.mjs
+        env:
+          BACKUP: done
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
@@ -1148,33 +1173,6 @@ jobs:
           out=$(claude -p "Reply with the single word OK and nothing else." --model sonnet --max-turns 1)
           echo "Claude replied: $out"
           echo "$out" | grep -q "OK"
-
-  discountmarkt-probe:
-    # READ-ONLY (2026-11-25): how well a free Groq vision model reads the
-    # Discount Markt leaflet (no shop exists; offers are a weekly PDF of page
-    # images). Prints every reading with the leaflet's own per-kilo check.
-    # No DB access. See src/scripts/probe-discountmarkt-ocr.mjs.
-    if: github.event.inputs.chain == 'discountmarkt-probe'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-      - run: npm ci
-      - name: Read the leaflet with Groq vision
-        run: node src/scripts/probe-discountmarkt-ocr.mjs
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          OUT: /tmp/discountmarkt-probe.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: discountmarkt-probe
-          path: /tmp/discountmarkt-probe.json
-          if-no-files-found: ignore
 
   ab-barcode-probe:
     # Read-only (2026-12-06): does AB's own search answer a barcode with AB's

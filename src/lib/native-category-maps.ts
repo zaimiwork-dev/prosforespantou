@@ -902,4 +902,10 @@ export const CHAIN_NATIVE_MAPS: Record<string, Record<string, string | null>> = 
     'Όλα για το Σπίτι': D.home,
     'Κατοικίδια': D.pets,
   },
+  // Discount Markt (paper leaflet, src/scripts/dm-leaflet.mjs) decides the department
+  // itself. This label is for a thing with no shelf in our tree, whose name alone
+  // would put it on one: «Φρυγανιέρα» is a toaster, no bread.
+  discountmarkt: {
+    'Χωρίς ράφι': D.other,
+  },
 };

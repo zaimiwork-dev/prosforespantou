@@ -38,10 +38,14 @@ export function picturesOf(images, card, offers) {
 const SCALE = 5; // pixels to a point: a picture of 120 points is 600 pixels wide
 
 /** The pictures of one offer as a JPEG on white, cut to what is drawn. */
-export async function cutPhoto(pdf, page, which) {
+export async function cutPhoto(pdf, page, which, scale = SCALE, box = around(which.map((no) => page.images[no].box))) {
+  const { data, width, height } = pdf.drawPictures(page.no, which, box, scale);
+  return onWhite(data, width, height);
+}
+
+/** RGBA pixels → the JPEG the app shows: cut to what is drawn, a white margin, at most 800 pixels. */
+export async function onWhite(data, width, height) {
   const { default: sharp } = await import('sharp');
-  const box = around(which.map((no) => page.images[no].box));
-  const { data, width, height } = pdf.drawPictures(page.no, which, box, SCALE);
   const cut = await sharp(data, { raw: { width, height, channels: 4 } }).flatten({ background: '#ffffff' })
     .trim({ background: '#ffffff', threshold: 12 }).png().toBuffer();
   return sharp(cut).resize({ width: 760, height: 760, fit: 'inside', withoutEnlargement: true })

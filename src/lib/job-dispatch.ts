@@ -19,14 +19,14 @@ export const DISPATCH_REPO = 'zaimiwork-dev/prosforespantou';
 export const DISPATCH_WORKFLOW = 'scrape-chains.yml';
 
 export const DISPATCH_SLOTS: Record<string, string[]> = {
-  h22: ['10 22 * * *', '15 22 * * *', '20 22 * * *'], // AB, Γαλαξίας, Lidl again — their offers end/start at midnight Athens
+  h22: ['10 22 * * *', '15 22 * * *', '20 22 * * *', '25 22 * * *'], // AB, Γαλαξίας, Lidl, Discount Markt — their offers end/start at midnight Athens
   h00: ['0 0 * * *', '30 0 * * *'], // My Market offers, barcode lookups
   h01: ['0 1 * * *'], // Σκλαβενίτης offers (no-op without PROXY_URL; the PC runs it)
   h02: ['15 2 * * *', '30 2 * * *', '45 2 * * *'], // Γαλαξίας, Bazaar offers, Market In
   h03: ['0 3 * * *', '15 3 * * *', '30 3 * * *', '45 3 * * *'], // AB offers, Μασούτης leaflet (daily since 12-17), Μασούτης offers, Lidl catalog
   h04: ['30 4 * * *'], // AB catalog
   h05: ['0 4 * * *', '0 5 * * 0'], // resolvers (after all offers), Wolt enrichment (Sun)
-  h06: ['0 6 * * *', '15 6 * * *', '20 6 * * *', '30 6 * * *'], // My Market catalog, Lidl offers, Discount Markt, Μασούτης catalog
+  h06: ['0 6 * * *', '15 6 * * *', '20 6 * * *', '30 6 * * *'], // My Market catalog, Lidl offers, Discount Markt again, Μασούτης catalog
   h07: ['0 7 * * *', '30 7 * * *'], // Σκλαβενίτης catalog (no-op without PROXY_URL), Bazaar catalog
   h08: ['0 8 * * *', '30 8 * * *'], // pipeline-health + image-hosts; comparison counts + «Φθηνότερο» after the morning imports
   h09: ['0 9 * * *'], // retry-failed: re-run every import whose latest run failed (12-17: 14 of 19 night imports failed on a DB overload)

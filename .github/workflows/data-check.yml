@@ -58,6 +58,8 @@ jobs:
             run: FEED=web node src/scripts/adapters/galaxias.mjs && FEED=leaflet node src/scripts/adapters/galaxias.mjs
           - store: marketin
             run: FEED=web node src/scripts/adapters/marketin.mjs && FEED=leaflet node src/scripts/adapters/marketin.mjs
+          - store: discountmarkt
+            run: node src/scripts/dm-leaflet.mjs
           - store: sklavenitis
             run: node src/scripts/adapters/sklavenitis.mjs
     steps:

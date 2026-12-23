@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { learnAisles, placeAll, placeByAisles, ruleOf, type StoreAisle } from './shelf-aisles';
+import { isNeverShelved, learnAisles, placeAll, placeByAisles, ruleOf, shelfAisle, type StoreAisle } from './shelf-aisles';
 
 type A = [store: string, aisle: string];
 const aisles = (list: A[]): StoreAisle[] => list.map(([store, aisle]) => ({ store, aisle }));
@@ -50,6 +50,19 @@ describe('placeByAisles', () => {
     expect(at('DULCE speculoos 180g', 'Αρτοποιία', ['ab', 'Αρτοποιία'])).toBe('bakery/pastry');
     expect(at('Κεφαλογραβιέρα Π.Ο.Π. Αμφιλοχίας ΜΠΟΥΤΣΩΛΗ', 'Τυριά & Αλλαντικά', ['ab', 'Τυριά & Αλλαντικά'])).toMatch(/\/yellow/);
     expect(at('MONOPOLY Barbie', 'Άλλο', ['ab', 'Παιχνίδια'])).toBeNull();
+  });
+
+  it('takes the shelf we found for a leaflet offer, where no store has an aisle for it (scripts/lib/dm-shelves)', () => {
+    const ours: A = ['discountmarkt', shelfAisle({ cat: 'cheese', sub: 'yellow' })];
+    expect(ours[1]).toMatch(/^Τυριά & Αλλαντικά > /);
+    expect(at('ΧΩΡΙΑΝΟ φέτες γκούντα 400γρ', null, ours)).toMatch(/^cheese\/yellow/);
+    expect(at('Crunchy Apple Κανέλα 375g', FRUIT, ours, CEREAL)).toBe('bakery/cereal');
+    expect(at('Φρυγανιέρα', 'Άλλο', ['discountmarkt', shelfAisle(null)])).toBeNull();
+    expect(shelfAisle({ cat: 'cheese', sub: 'nothing' })).toBe('');
+    // The same words as an aisle of a store are the store's own.
+    const potatoes = shelfAisle({ cat: 'frozen', sub: 'potatoes' });
+    const learned = new Map([[`galaxias|${potatoes}`.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ'), new Map<string, string[] | null>([['frozen', ['potatoes']]])]]);
+    expect(path(placeByAisles('Mc Cain Airfryer Chips 600gr', 'Κατεψυγμένα', aisles([['bazaar', 'kataryxi'], ['galaxias', potatoes]]), learned))).toBe('frozen/potatoes');
   });
 
   it('waits for the name of a product the store lists as «.»', () => {
@@ -119,6 +132,7 @@ describe('what has no shelf, and drinks by their aisle', () => {
     for (const name of ['Σακβουαγιάζ ταξιδίου δερμάτινο 58x36x25,5cm', 'Μπουκαλάκια ταξιδίου 7τεμ', 'Ισιωτική μαλλιών με κεραμικές πλάκες', 'Νεσεσέρ καλλυντικών 23x11,5x12,5cm', 'Γάντια παιδικά ειδική ενισχυμένη πλέξη για το κρύο'])
       expect(at(name, 'Είδη Παντοπωλείου')).toBeNull();
     expect(at('AXE Σετ Δώρου Africa σε Νεσεσέρ', 'Προσωπική Φροντίδα')).not.toBeNull();
+    expect(['Χαρτί περιτυλίγματος 70x200cm', 'Γάντια γυναικεία ένα μέγεθος', 'Γάντια κουζίνας Large'].map(isNeverShelved)).toEqual([true, true, false]);
   });
 
   it('knows spirits, pickles, carpet cleaner and white cheese', () => {

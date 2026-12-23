@@ -48,6 +48,7 @@ describe('categorizeForChain — native maps are the primary signal', () => {
   it('believes a department of ours that an importer already decided', () => {
     expect(categorizeForChain('ab', 'Φρέσκο Ρολό Μαύρου Χοίρου με κάστανα', 'Κρέας & Ψάρι')).toEqual({ dept: 'Κρέας & Ψάρι', mapped: true });
     expect(categorizeForChain('ab', 'MONOPOLY Super Mario', 'Παιχνίδια')).toEqual({ dept: 'Άλλο', mapped: true });
+    expect(categorizeForChain('discountmarkt', 'Φρυγανιέρα', 'Χωρίς ράφι')).toEqual({ dept: 'Άλλο', mapped: true });
   });
 
   it('chains without a map (masoutis) just use keywords', () => {

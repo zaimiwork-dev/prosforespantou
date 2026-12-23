@@ -244,10 +244,8 @@ if (captures.length === 0) {
   out();
   for (const l of details) out(l);
   // A store whose capture is missing was not re-read (blocked, down, no proxy).
-  // Discount Markt is read from a leaflet by Claude weekly: nothing to re-read.
   const read = new Set(captures.map((f) => f.replace(/\.json$/, '')));
-  const unread = [...feedsLive.keys()].map((k) => k.replace('|', '-'))
-    .filter((k) => !read.has(k) && !k.startsWith('discountmarkt-'));
+  const unread = [...feedsLive.keys()].map((k) => k.replace('|', '-')).filter((k) => !read.has(k));
   if (unread.length) {
     out();
     out(`Not re-read this time: ${unread.join(', ')}.`);

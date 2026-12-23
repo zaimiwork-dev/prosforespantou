@@ -22,10 +22,9 @@ export const SUPERMARKETS = [
   // shop; adapters/marketin.mjs reads its leaflet + web-only offer listings and
   // marketin-catalog.mjs its whole catalogue (lib/marketin-api).
   { id: "marketin", name: "Market In", short: "MI", color: "#606c38", bg: "#f4f7ed", heroLabel: "Market", heroSub: "In", logo: "marketin.png", leafletUrl: "https://www.market-in.gr/filadio/" },
-  // Discount Markt out of the parked list 2026-11-25: no shop exists, so Claude
-  // agents read its weekly leaflet (src/scripts/discountmarkt-leaflet.mjs,
-  // rules in src/scripts/leaflet-reading-rules.md; every price checked against
-  // the leaflet's own unit price).
+  // Discount Markt out of the parked list 2026-11-25: it sells nothing online, but
+  // its website shows about half of its offers and links its paper leaflet with all
+  // of them; src/scripts/dm-leaflet.mjs reads both every day.
   { id: "discountmarkt", name: "Discount Markt", short: "DM", color: "#d62828", bg: "#fff0f0", heroLabel: "Discount", heroSub: "Markt", logo: "discount_markt.png", leafletUrl: "https://discountmarkt.gr/offer-brochures/" },
   { id: "kritikos", name: "Κρητικός", short: "ΚΡ", color: "#e85d04", bg: "#fff4ed", heroLabel: "Κρητι-", heroSub: "κός", logo: "kritikos.avif", leafletUrl: "https://kritikos-sm.gr/fulladia/fulladio/" },
 ];
@@ -34,8 +33,8 @@ export const SUPERMARKETS = [
 // store with ZERO offers dead-ended users on empty pages). Recon verdicts:
 //   marketin      — UNPARKED 2026-11-23 (the 07-07 verdict was wrong: the shop
 //                   lists its leaflet offers as products at /el-gr/ALL/1-1)
-//   discountmarkt — UNPARKED 2026-11-25: still no shop (WordPress brochure site),
-//                   but Claude agents read the weekly leaflet PDF — see above
+//   discountmarkt — UNPARKED 2026-11-25: no online shop, but its website and its
+//                   paper leaflet have every offer — see above
 //   galaxias      — (was: under-construction shell) UNPARKED 2026-11-23, see above
 // Move an entry back into SUPERMARKETS only once a real adapter feeds it data.
 // e-fresh is the next viable NEW chain (clean JSON API, but barcode-less →

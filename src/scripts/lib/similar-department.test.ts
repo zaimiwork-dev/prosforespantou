@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideDepartments, similarDepartments } from './similar-department.mjs';
+import { decideDepartments, groupVotes, similarDepartments } from './similar-department.mjs';
 
 // A small shop: what stands beside «κατεψυγμένα» and beside toothbrushes.
 const shop = [
@@ -18,6 +18,18 @@ describe('similarDepartments', () => {
   it('says nothing about words nobody uses', () => {
     expect(similar('MONOPOLY Barbie').size).toBe(0);
   });
+  it('knows another ending of a word, trusts a name of the same length more, a maker and a flavour less', () => {
+    const at = similarDepartments([
+      ['Κυδώνια', 'fruit'], ['Γλυκό Κουταλιού Κυδώνι σε Βάζο', 'spoon'], ['Σταφύλια', 'fruit'], ['ΜΠΕΛΑΣ Κεφαλοτύρι Σκληρό', 'yellow'], ['ΗΠΕΙΡΟΣ Φέτα', 'white'],
+      ['ΙΟΝ Πραλίνα Φουντουκιού', 'spread'], ['Μελομακάρονα Παραδοσιακά', 'pastry'], ['Μελομακάρονα Γεμιστά', 'pastry'],
+    ].map(([name, department]) => ({ name, department })));
+    expect(best(at('Κυδώνια ελληνικά'))).toBe('fruit');
+    expect(best(at('ΜΠΕΛΑΣ φέτα βαρελίσια', 'ΜΠΕΛΑΣ'))).toBe('white');
+    expect(best(at('Πραλίνα με γεύση μελομακάρονο'))).toBe('spread');
+  });
+  it('looks only where it is told to', () => {
+    expect(best(similar('Χοιρινό', null, new Set(['Κατοικίδια'])))).toBe('Κατοικίδια');
+  });
 });
 
 describe('decideDepartments', () => {
@@ -30,6 +42,11 @@ describe('decideDepartments', () => {
   it('asks the rest of the page when the name says nothing', () => {
     expect(decideDepartments(offers(['MIO kit', '5'], ['Χοιρινή Σπάλα', '5', 'Κρέας & Ψάρι'], ['Χοιρινή Μπριζόλα', '5', 'Κρέας & Ψάρι']), similar, keywords)[0]).toBe('Κρέας & Ψάρι');
     expect(decideDepartments(offers(['MIO kit', '5']), similar, keywords)[0]).toBeNull();
+  });
+  it('listens to what the store itself keeps beside it', () => {
+    const group = groupVotes([new Map([['Τυριά', 0.2]]), new Map([['Τυριά', 0.1], ['Κρέας & Ψάρι', 0.1]])]);
+    expect([...group.values()].map((v) => Math.round(v * 100))).toEqual([75, 25]);
+    expect(decideDepartments([{ name: 'MIO kit', page: '5', known: null, only: null, group }], similar, keywords)).toEqual(['Τυριά']);
   });
   it('keeps food of a counter out of the pet food', () => {
     expect(decideDepartments(offers(['Φρέσκο χοιρινό σκύλου', '3', undefined, ['Κρέας & Ψάρι']]), similar, keywords)[0]).not.toBe('Κατοικίδια');

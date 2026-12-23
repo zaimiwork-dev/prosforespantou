@@ -10,7 +10,7 @@
 // and its name chooses among the shelves the aisles allow.
 //
 // Pure: used by scripts/backfill-browse.mts every night.
-import { browsePlace, isKnownKind, isNonGrocery, norm, placeIn, type BrowsePlace } from './browse-tree.ts';
+import { BROWSE_TREE, browsePlace, isKnownKind, isNonGrocery, norm, placeIn, type BrowsePlace } from './browse-tree.ts';
 
 export type StoreAisle = { store: string; aisle: string };
 // Shelves an aisle may hold, the likeliest first: category → its shelves (null = any).
@@ -195,6 +195,16 @@ const RULES: [RegExp, string][] = [
   [/καβα|kava|μπυρεσ|αναψυκτικ|anapsykt|kafedes|> καφ[^>]*$|> καφεσ >/, 'drinks'],
 ];
 
+// A store that is only a leaflet has no aisles: where its item stands is our own finding
+// (scripts/lib/dm-shelves), saved as an aisle in our own words, «Τυριά & Αλλαντικά >
+// Κίτρινα τυριά». Γαλαξίας has an aisle «Κατεψυγμένα > Πατάτες» too, and that one is its own.
+const LEAFLET_ONLY = new Set(['discountmarkt']);
+const OUR_SHELVES = new Map<string, { cat: string; sub: string }>(BROWSE_TREE.flatMap((g) => g.subs.map((s) => [`${g.label} > ${s.label}`, { cat: g.id, sub: s.id }] as const)));
+const NOWHERE = 'Χωρίς ράφι';
+/** Our words for a shelf; null: a thing this tree has no shelf for. */
+export const shelfAisle = (shelf: { cat: string; sub: string } | null): string =>
+  (shelf ? [...OUR_SHELVES].find(([, s]) => s.cat === shelf.cat && s.sub === shelf.sub)?.[0] ?? '' : NOWHERE);
+
 const keyOf = (a: StoreAisle) => norm(`${a.store}|${a.aisle}`).replace(/\s+/g, ' ');
 // «Σνακς > Σοκολάτες > Γκοφρέτες» → «Σνακς > Σοκολάτες».
 const parentOf = (k: string) => (k.includes(' > ') ? k.slice(0, k.lastIndexOf(' > ')) : null);
@@ -302,11 +312,20 @@ const EXACT_FIRST = ['galaxias', 'marketin', 'mymarket', 'masoutis', 'sklaveniti
 const rank = (store: string) => (EXACT_FIRST.indexOf(store) + 1 || (BROAD_STORES.has(store) ? 99 : 50));
 
 // Sold in supermarkets, but no shelf of ours in any aisle.
-const NEVER = /(^|\s)(βαλιτσ|παντοφλ|καλτσοπαντοφλ|σαγιοναρ|γαλοτσ|μπαλονι|σεσουαρ|multistyler|καλσον|καλτσακι|kαλτσακι|τηλεφωνο ντουσ|σακιδιο|σακβουαγιαζ|μπουκαλακια ταξιδ|επιτραπεζια ταξιδ|ισιωτικ\S* (μαλλ|πρεσ)|γαντια .*πλεξη)|^νεσεσερ/;
+const NEVER = /(^|\s)(βαλιτσ|παντοφλ|καλτσοπαντοφλ|σαγιοναρ|γαλοτσ|μπαλονι|σεσουαρ|multistyler|καλσον|καλτσακι|kαλτσακι|τηλεφωνο ντουσ|σακιδιο|σακβουαγιαζ|μπουκαλακια ταξιδ|επιτραπεζια ταξιδ|ισιωτικ\S* (μαλλ|πρεσ)|γαντια (.*πλεξη|γυναικ|ανδρικ|παιδικ)|χαρτι περ[ιυ]τ[ιυ]λ)|^νεσεσερ/;
+/** Slippers, tights, gift wrap: no shelf of ours, whatever the aisle. */
+export const isNeverShelved = (name: string): boolean => NEVER.test(norm(name)) || /(^|\s)\.$/.test(name); // «.»: the store has not named it yet
 
 /** The product's shelf: its name, corrected by the aisles it stands in. */
 export function placeByAisles(name: string, dept: string | null | undefined, aisles: StoreAisle[], learned: Map<string, AisleShelves>): BrowsePlace | null {
-  if (NEVER.test(norm(name)) || /(^|\s)\.$/.test(name)) return null; // «.»: the store has not named it yet
+  if (isNeverShelved(name)) return null;
+  // Our own finding speaks only where no store has an aisle for it.
+  const ours = aisles.filter((a) => LEAFLET_ONLY.has(a.store) && (a.aisle === NOWHERE || OUR_SHELVES.has(a.aisle)));
+  if (ours.length && ours.length < aisles.length) return placeByAisles(name, dept, aisles.filter((a) => !ours.includes(a)), learned);
+  if (ours.length) {
+    const shelf = OUR_SHELVES.get(ours[0].aisle);
+    return shelf ? placeIn(shelf.cat, name, dept, [shelf.sub])?.place ?? null : null;
+  }
   const own = browsePlace(name, dept);
 
   // One voice per store; its most exact aisle speaks. Of two as exact («καθαριστικό

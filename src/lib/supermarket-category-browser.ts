@@ -207,7 +207,9 @@ function petsGroup(text: string): string {
 export function supermarketBrowsePath(deal: BrowseDeal): SupermarketBrowsePath {
   const category = deal.category || 'Άλλο';
   const name = normalize(deal.productName);
-  const text = `${normalize(deal.subcategory)} ${name}`;
+  // A leaflet importer gives our own department as the label: it says nothing new
+  // here, and «Προσωπική Φροντίδα» would put each of its items under «Πρόσωπο».
+  const text = `${deal.subcategory === category ? '' : normalize(deal.subcategory)} ${name}`;
 
   if (category === 'Κάβα') return drinksGroup(name);
   if (category === 'Πρωινό & Ροφήματα') return breakfastGroup(name);

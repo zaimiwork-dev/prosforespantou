@@ -34,6 +34,12 @@ describe('supermarketBrowsePath', () => {
       productName: 'Ariel',
     }).groupKey).toBe('laundry');
   });
+
+  it('learns nothing from a label that only repeats the department (leaflets)', () => {
+    const bare = { category: 'Προσωπική Φροντίδα', productName: 'ULTREX αντιπιτυριδικό 330ml' };
+    expect(supermarketBrowsePath({ ...bare, subcategory: 'Προσωπική Φροντίδα' })).toEqual(supermarketBrowsePath(bare));
+    expect(supermarketBrowsePath({ ...bare, subcategory: 'Προσωπική Φροντίδα' }).groupKey).not.toBe('face');
+  });
 });
 
 describe('buildSupermarketCategoryTree', () => {
