@@ -46,8 +46,11 @@ const HEADERS = {
   'x-apollo-operation-name': 'ProductList',
   'apollo-require-preflight': 'true',
 };
-// Fallback if the rootCategoryFacet ever comes back empty (departments rarely change).
-const FALLBACK_ROOTS = ['001','002','003','004','005','006','007','008','009','010','011','012','013','014'];
+// The departments ΑΒ has. The facet below lists only those with a promotion
+// today: the baby aisle (~270 items) had none from 2026-12-14 on and was skipped
+// every night, with no error, until 2026-12-23. So these are always walked, and
+// the facet can only add a new one.
+const KNOWN_ROOTS = ['001','002','003','004','005','006','007','008','009','010','011','012','013','014'];
 
 function buildUrl(vars) {
   const variables = encodeURIComponent(JSON.stringify({
@@ -99,10 +102,11 @@ async function getRoots() {
   try {
     const pl = await fetchList({ productListingType: 'PROMOTION_SEARCH' });
     const f = (pl?.facets || []).find((x) => /rootCategor/i.test(x.code || x.name || ''));
-    const roots = (f?.values || []).map((v) => v.code || v.name).filter(Boolean);
-    if (roots.length) return roots;
-  } catch { /* fall through */ }
-  return FALLBACK_ROOTS;
+    const promoted = (f?.values || []).map((v) => v.code || v.name).filter(Boolean).map(String);
+    return [...new Set([...KNOWN_ROOTS, ...promoted])];
+  } catch {
+    return KNOWN_ROOTS;
+  }
 }
 
 async function run() {
