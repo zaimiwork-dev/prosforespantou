@@ -216,6 +216,8 @@ jobs:
     # Not My Market since 2026-12-23: its robots.txt asks automated visitors to
     # leave its search alone, and the answers had run dry (12 of 368 the last
     # night). Its own photos give more (mymarket-photo-barcodes.mjs).
+    # Not AB either: its robots.txt closes /search too, and the job opened it
+    # with a disguised browser (AGENTS.md rule 7). It found ~50 a night.
     # ubuntu-24.04: AB reads its search hash with Playwright, which has no
     # Chromium build for ubuntu-latest (26.04) yet.
     if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 0 * * *' || github.event.inputs.chain == 'barcode-lookups'
@@ -224,7 +226,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: ${{ fromJSON(github.event.inputs.store && format('["{0}"]', github.event.inputs.store) || '["masoutis","ab"]') }}
+        store: ${{ fromJSON(github.event.inputs.store && format('["{0}"]', github.event.inputs.store) || '["masoutis"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -1250,7 +1252,7 @@ jobs:
     # of the pack? See probe-ab-photos.mjs; remove it once answered.
     if: github.event.inputs.chain == 'ab-photos-probe'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -374,6 +374,8 @@ describe('milk and cheese kinds', () => {
     expect(at('VINCINNI honey cakes πορτοκάλι / κεράσι 350γρ', 'Φρούτα & Λαχανικά')).toBe('bakery/pastry');
     expect(at('NICO LAZARIDI "Ρήγας Κούπα" ερυθρός ξηρός οίνος 750ml', 'Κάβα')).toBe('drinks/wine');
     expect(at('SANITAS αλουμινόχαρτο 20 μέτρα', HOME)).toBe('home/kitchen/wrap');
+    expect(at('ελλήνων στάχυ Αλεύρι για τσουρέκια 1κιλ', 'Αρτοποιία')).toBe('cooking/flour');
+    expect(at('Κρις Κρις Premium Πίτες Με Αλεύρι Ολικής 510γρ.', 'Αρτοποιία')).toBe('bakery/bread');
   });
 
   it('does not freeze a jar because a leaflet reader said so (12-23)', () => {

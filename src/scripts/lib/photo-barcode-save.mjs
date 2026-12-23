@@ -31,7 +31,13 @@ export async function savePhotoBarcodes(prisma, { chain, checked, reviewFile, dr
     deducedOf.set(r.code, (deducedOf.get(r.code) ?? new Set()).add(r.barcode));
   }
 
-  const { accepted, held } = decidePhotoBarcodes({ items: checked, othersOf, deducedOf });
+  const makers = await prisma.$queryRawUnsafe(
+    `SELECT DISTINCT left(lpad(barcode, 13, '0'), 7) AS maker FROM item_barcodes
+     WHERE source NOT IN ('inferred', 'photo') AND length(barcode) IN (12, 13)`);
+  // An empty list would throw every unconfirmed barcode out: a failed read, not an answer.
+  if (makers.length < 1000) throw new Error(`only ${makers.length} makers known: item_barcodes was not read whole`);
+
+  const { accepted, held } = decidePhotoBarcodes({ items: checked, othersOf, deducedOf, knownMakers: new Set(makers.map((m) => m.maker)) });
   const sold = accepted.filter((a) => othersOf.get(a.barcode)?.length).length;
   const confirms = accepted.filter((a) => deducedOf.get(a.code)?.has(a.barcode)).length;
   const reasons = {};

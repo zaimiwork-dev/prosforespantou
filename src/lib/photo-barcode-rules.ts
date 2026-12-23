@@ -16,7 +16,15 @@
 //   4. it agrees with the barcode we had deduced for the item, if any;
 //   5. other stores selling that barcode name the same size, flavour and
 //      brand; with no other store to compare, a multipack is held back (its
-//      photo may show one unit's barcode).
+//      photo may show one unit's barcode);
+//   6. with nothing from 4 or 5, some store has given us a barcode of the same
+//      maker (first 7 digits). Two reads are not enough: a small barcode is
+//      misread the SAME way every time, in its left half (12-23, seen on the
+//      packs: DROLIO 5208046040881 read 3 times as 4209006040881; printed
+//      stripes and lines of text read as barcodes too). That gives a maker
+//      nobody has. All 6 wrong codes found that day fail this check; 30 of 30
+//      random codes that pass it were right. A held one comes back by itself
+//      once a store gives us a barcode of that maker.
 // Pure: src/scripts/sklavenitis-photo-barcodes.mjs reads and writes.
 import { isUniversalGtin } from './gtin.ts';
 import { sameSize } from './packaging.ts';
@@ -49,6 +57,11 @@ const greekTwins = (s: string) => s.replace(/\b[ABEHIKMNOPTXYZ]{2,}\b/g, (w) => 
 const LATIN_OF = Object.fromEntries(Object.entries(TWIN).map(([l, g]) => [g, l]));
 const latinTwins = (s: string) => s.replace(/[\p{L}]+/gu, (w) => (/[A-Za-z]/.test(w) && /[Α-Ω]/.test(w) ? [...w].map((c) => LATIN_OF[c] ?? c).join('') : w));
 
+/** The maker's number: the first 7 of 13 digits. An 8-digit code has none we can tell. */
+export function makerOf(barcode: string): string | null {
+  return barcode.length === 12 || barcode.length === 13 ? barcode.padStart(13, '0').slice(0, 7) : null;
+}
+
 /** The other store's name for the barcode tells the same product: size, flavour, brand. */
 export function otherNameAgrees(name: string, other: string): boolean {
   if (!sameSize(name, other) || variantConflict(name, other)) return false;
@@ -64,6 +77,8 @@ export function decidePhotoBarcodes(input: {
   othersOf: Map<string, string[]>;
   // item code → barcodes deduced for it earlier (item_barcodes source 'inferred').
   deducedOf: Map<string, Set<string>>;
+  // makerOf() of every barcode a store gave us itself (not photos, not deductions).
+  knownMakers: Set<string>;
 }): { accepted: AcceptedPhotoBarcode[]; held: HeldPhotoBarcode[] } {
   const codesOf = new Map<string, string[]>();
   const photoOwners = new Map<string, Set<string>>();
@@ -103,6 +118,7 @@ export function decidePhotoBarcodes(input: {
     if (clash) { hold(`other store names another size: «${clash}»`); continue; }
     const agrees = others.some((o) => otherNameAgrees(it.name, o));
     if (others.length && !agrees) { hold(`no other store's name agrees: «${others[0]}»`); continue; }
+    if (!others.length && !deduced?.has(barcode) && !input.knownMakers.has(makerOf(barcode) ?? '')) { hold('no store has a barcode of this maker'); continue; }
     if (!others.length && looksMultipack(it.name)) { hold('multipack, no other store to compare'); continue; }
     const reads = it.photos.reduce((n, p) => n + (p.codes.includes(barcode) ? (p.hits?.[barcode] ?? 1) : 0), 0);
     if (reads < 2 && !agrees && !deduced?.has(barcode)) { hold('read only once, nothing to confirm it'); continue; }

@@ -543,6 +543,8 @@ const KNOWN: { cat: string; sub: string; terms: string[]; not?: string[] }[] = [
   // One odd word sent them elsewhere: «κρέμα» to the body creams, «Gourmet» to
   // the cat, «κοκτέιλ» to the spirits, «τρίγωνα» to the pies (2026-12-23).
   { cat: 'cooking', sub: 'oil', terms: ['κρεμα βαλσαμικ'] },
+  // Flour named after what is made of it («Αλεύρι για τσουρέκι», «Αλεύρι Σπιτικά Ζυμώματα Ψωμί»).
+  { cat: 'cooking', sub: 'flour', terms: ['αλευρι για', 'αλευρι σπιτικ'] },
   { cat: 'cooking', sub: 'baking', terms: ['κρεμα αραβοσ'], not: ['επιδορπ', 'μηνων', 'βρεφ'] },
   { cat: 'cooking', sub: 'olives', terms: ['αγγουρακι τουρσ', 'αγγουρακια τουρσ'] },
   { cat: 'canned', sub: 'veg', terms: ['πολτοσ ψητησ μελιτζ'] },

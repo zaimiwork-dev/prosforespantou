@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { decidePhotoBarcodes, looksMultipack, otherNameAgrees, type PhotoItem } from './photo-barcode-rules';
+import { decidePhotoBarcodes, looksMultipack, makerOf, otherNameAgrees, type PhotoItem } from './photo-barcode-rules';
 
 const NOUNOU = '5206851071410'; // read 12-19 on Σκλαβενίτης' photo of ΝΟΥΝΟΥ Στραγγιστό 1kg
 const DROLIO = '5202576872240';
-const SOUPLINE = '0728811733787';
+const SOUPLINE = '8718951733787';
 
 // Each read found twice unless said otherwise (a real barcode is found by several overlapping reads).
 const item = (code: string, name: string, photos: [string, string[], number?][]) => ({
   code, name, photos: photos.map(([sha1, codes, n = 2]) => ({ sha1, codes, hits: Object.fromEntries(codes.map((c) => [c, n])) })),
 });
-const decide = (items: PhotoItem[], others: Record<string, string[]> = {}, deduced: Record<string, string[]> = {}) =>
+const MAKERS = [NOUNOU, DROLIO, SOUPLINE].map((b) => makerOf(b)!);
+const decide = (items: PhotoItem[], others: Record<string, string[]> = {}, deduced: Record<string, string[]> = {}, makers = MAKERS) =>
   decidePhotoBarcodes({
     items,
     othersOf: new Map(Object.entries(others)),
     deducedOf: new Map(Object.entries(deduced).map(([k, v]) => [k, new Set(v)])),
+    knownMakers: new Set(makers),
   });
 
 describe('decidePhotoBarcodes', () => {
@@ -30,6 +32,22 @@ describe('decidePhotoBarcodes', () => {
   it('accepts a barcode no other store sells', () => {
     const r = decide([item('1423252', 'DROLIO Ελαιόλαδο 1lt', [['a', [DROLIO]]])]);
     expect(r.accepted.map((a) => a.barcode)).toEqual([DROLIO]);
+  });
+
+  // 12-23, checked on the packs: 5208046040881, 8718951733787 and 5202302010014 were printed.
+  it.each([['1452482', 'DROLIO Απορρυπαντικό Υγρό 30 πλύσεις', '4209006040881'], ['1648174', 'Soupline Aroma Μαλακτικό 1,26lt', '0728811733787'], ['5400221', 'Ελιές Θρούμπες LELIA 150g', '1282322010014']])(
+    'holds a barcode misread the same way every time (%s %s)', (code, name, misread) => {
+      const r = decide([item(code, name, [['a', [misread], 5]])]);
+      expect(r.accepted).toEqual([]);
+      expect(r.held[0].reason).toBe('no store has a barcode of this maker');
+    });
+
+  it('takes an unknown maker when another store or the deduction confirms the code', () => {
+    const HERRING = '3038680065955';
+    const one = [item('1226092', 'Καπνιστή Ρέγγα YORK φιλέτο 200g', [['a', [HERRING]]])];
+    expect(decide(one).accepted).toEqual([]);
+    expect(decide(one, { [HERRING]: ['YORK Ρέγγα Φιλέτο Καπνιστή 200γρ'] }).accepted).toHaveLength(1);
+    expect(decide(one, {}, { 1226092: [HERRING] }).accepted).toHaveLength(1);
   });
 
   it('ignores photos with no barcode and codes that are no universal GTIN', () => {
