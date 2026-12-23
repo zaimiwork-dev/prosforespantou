@@ -304,7 +304,7 @@ const NEVER = /(^|\s)(βαλιτσ|παντοφλ|καλτσοπαντοφλ|σ�
 
 /** The product's shelf: its name, corrected by the aisles it stands in. */
 export function placeByAisles(name: string, dept: string | null | undefined, aisles: StoreAisle[], learned: Map<string, AisleShelves>): BrowsePlace | null {
-  if (NEVER.test(norm(name))) return null;
+  if (NEVER.test(norm(name)) || /(^|\s)\.$/.test(name)) return null; // «.»: the store has not named it yet
   const own = browsePlace(name, dept);
 
   // One voice per store; its most exact aisle speaks. Of two as exact («καθαριστικό
@@ -347,6 +347,9 @@ export function placeByAisles(name: string, dept: string | null | undefined, ais
   // likeliest; a broad aisle alone is not enough for a guess.
   const hasWord = (c: string) => !!placeIn(c, name, dept, subsOf(c))?.byWord;
   const cat = own && may.includes(own.cat) && hasWord(own.cat) ? own.cat : may.find(hasWord) ?? (!sure && (own || may.length > 1) ? null : may[0]);
+  // ΑΒ has one aisle for the whole house, heaters and pencils too: without a word
+  // for one of our shelves such a product has none.
+  if (cat === 'home' && exact === 0 && !hasWord('home')) return null;
   return (cat && placeIn(cat, name, dept, subsOf(cat))?.place) || own;
 }
 

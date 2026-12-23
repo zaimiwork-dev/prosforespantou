@@ -65,8 +65,8 @@ describe('browsePlace', () => {
     expect(at('Χαλβάς Δραπετσώνας Μπισκότο και Κακάο 450g', SNACKS)).toBe('snacks/candy');
     expect(at('ION Break Σοκολάτα Γάλακτος με γέμιση Μπισκότο Speculoos 100g', SNACKS)).toBe('snacks/chocolate');
     expect(at('Kinder Bueno 43g', SNACKS)).toBe('snacks/wafers');
-    expect(at('Φαράσι Πλαστικό με Λάστιχο', 'Άλλο')).toBeNull();
-    expect(at('Μανταλάκια Πλαστικά 24 Τεμάχια', 'Άλλο')).toBeNull();
+    expect(at('Φαράσι Πλαστικό με Λάστιχο', 'Άλλο')).toBe('home/clean');
+    expect(at('Μανταλάκια Πλαστικά 24 Τεμάχια', 'Άλλο')).toBe('home/laundry');
     expect(at('Νέκταρ Καρέκλα Πλαστική Απλή Χωρίς Μπράτσα Μπεζ Πράσινη', 'Πρωινό & Ροφήματα')).toBeNull();
     expect(at('Κυκλωψ Παγοθήκη Πλαστική Giga', 'Κατεψυγμένα')).toBeNull();
     expect(at('Saltseties Αλμυρά Sticks 250gr', SNACKS)).toBe('snacks/salty');

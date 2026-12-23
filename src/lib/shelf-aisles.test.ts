@@ -32,6 +32,20 @@ describe('placeByAisles', () => {
     expect(path(placeByAisles('Ρύζι Καρολίνα 500g', null, aisles([['ab', 'Βασικά']]), learned))).toBe('pasta/rice');
   });
 
+  it('takes only cleaning things from the one aisle ΑΒ has for the whole house', () => {
+    const house: A = ['ab', 'Καθαριστικά - Χαρτικά & είδη σπιτιού'];
+    expect(at('Σόμπα Χαλαζία 800W 1 Τεμάχιο', null, house)).toBeNull();
+    expect(at('FABER Μολύβια Νο2 Μαύρα Σετ 6 Τεμάχια', null, house)).toBeNull();
+    expect(at('Φαράσι Πλαστικό 1 Τεμάχιο', null, house)).toBe('home/clean');
+    expect(at('Μανταλάκια Πλαστικά 24 Τεμάχια', null, house)).toBe('home/laundry');
+    expect(at('ΑΒ Χλωρίνη 2lt', null, house)).toBe('home/clean');
+  });
+
+  it('waits for the name of a product the store lists as «.»', () => {
+    expect(at('.', null, ['ab', 'Κάβα, αναψυκτικά, νερά, ξηροί καρποί'])).toBeNull();
+    expect(at('BERTAGNI .', null, ['ab', 'Βασικά τυποποιημένα τρόφιμα'])).toBeNull();
+  });
+
   it('keeps appliances off the shelves and coffee filters with the coffee', () => {
     expect(at('Βραστήρας 1.7lt', null, ['mymarket', 'Κουζίνα, Μικροσυσκευές & Σπίτι > Μικροσυσκευές'])).toBeNull();
     expect(at('Φίλτρα Καφέ Νο4', null, ['masoutis', 'Είδη Οικιακής > Εργαλεία Κουζίνας'])).toBe('drinks/coffee/filter');

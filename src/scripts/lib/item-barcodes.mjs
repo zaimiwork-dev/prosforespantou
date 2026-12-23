@@ -2,7 +2,8 @@
 // price (2026-11-23, owner: «anywhere we get the items from we need the
 // barcode»):
 //   recordItemBarcodes — every (source, store, item, barcode) seen → item_barcodes
-//   recordItemNames    — the store's own name for each item code → chain_product_mappings.item_name
+//   recordItemNames    — the store's own name for each item code → chain_product_mappings.item_name;
+//                        a product created while the store still wrote «.» gets its name
 //                        (with the store's own brand field in front when the name lacks it)
 // Both batched (unnest), idempotent, and only touch rows that change.
 // lib/barcode-links + src/scripts/barcode-links.mjs turn them into matches.
@@ -75,5 +76,14 @@ export async function recordItemNames(prisma, chain, items) {
       chunk.map((p) => p[0]), chunk.map((p) => p[1]), chain,
     );
   }
-  return { items: pairs.length, updated };
+  // ΑΒ lists new products as «.» and writes the name days later. Only products
+  // made from this store's own item, so no other store's wording is touched.
+  const named = await prisma.$executeRawUnsafe(
+    `UPDATE products p SET name = m.item_name
+     FROM chain_product_mappings m
+     WHERE m.product_id = p.id AND m.supermarket = $1 AND m.matched_via = 'catalog'
+       AND p.name ~ '(^|\\s)\\.$' AND m.item_name !~ '(^|\\s)\\.$'`,
+    chain,
+  );
+  return { items: pairs.length, updated, named };
 }
