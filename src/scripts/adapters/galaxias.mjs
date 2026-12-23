@@ -14,6 +14,7 @@
 // Rules tagged «ΦΥΛΛΑΔΙΟ» go to the leaflet feed, the rest to the web feed
 // (like Μασούτης' two feeds). Dates are the shop's own. The item code is the
 // barcode (EAN-13), so offers link to products by barcode.
+import { athensTime } from '../lib/athens-dates.mjs';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { loadProducts, athensToday, topCategory, imageOf } from '../lib/galaxias-api.mjs';
 import { galaxiasPrice } from '../lib/galaxias-promos.mjs';
@@ -27,8 +28,8 @@ if (FEED !== 'web' && FEED !== 'leaflet') {
 }
 
 // The shop's dates are Greek calendar days; an offer runs to the end of its last day.
-const startOf = (d) => (d ? new Date(`${d}T00:00:00+02:00`).toISOString() : undefined);
-const endOf = (d) => (d ? new Date(`${d}T23:59:59+02:00`).toISOString() : undefined);
+const startOf = (d) => (d ? athensTime(...d.split('-')).toISOString() : undefined);
+const endOf = (d) => (d ? athensTime(...d.split('-'), 23, 59, 59).toISOString() : undefined);
 
 async function run() {
   console.log(`🛒 Γαλαξίας adapter — ${FEED}${DRY_RUN ? ' (DRY_RUN)' : ''}`);

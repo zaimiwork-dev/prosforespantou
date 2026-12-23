@@ -40,6 +40,7 @@ import { mirrorImages } from '../lib/mirror-images.mjs';
 // («Υγρό Απορρυπαντικό Ρούχων 40 μεζούρες» is PRODERM): the card shows
 // «PRODERM Υγρό …», as AB's own site shows the brand above the name (11-25).
 import { abItemName, abSticker } from '../lib/ab-name.mjs';
+import { athensTime } from '../lib/athens-dates.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -150,15 +151,6 @@ function parseAbDate(s, { endOfDay = false } = {}) {
   return endOfDay
     ? athensTime(yyyy, mm, dd, '23', '59', '59')
     : athensTime(yyyy, mm, dd, h, mi, ss);
-}
-
-// A wall-clock time in Athens → Date, with the right offset for that date
-// (+02:00 winter, +03:00 summer).
-function athensTime(yyyy, mm, dd, h, mi, ss) {
-  const guess = new Date(`${yyyy}-${mm}-${dd}T${h}:${mi}:${ss}Z`);
-  const athens = new Date(guess.toLocaleString('en-US', { timeZone: 'Europe/Athens' }));
-  const utc = new Date(guess.toLocaleString('en-US', { timeZone: 'UTC' }));
-  return new Date(guess.getTime() - (athens.getTime() - utc.getTime()));
 }
 
 // AB product → contract OfferItem (or null to skip).

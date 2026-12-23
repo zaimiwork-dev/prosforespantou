@@ -69,26 +69,6 @@ export async function renderPages(pdf) {
   }
 }
 
-// «ΑΠΟ ΔΕΥΤΕΡΑ 23/11 ΕΩΣ ΣΑΒΒΑΤΟ 28/11» → the Greek calendar days as ISO
-// instants (start of the first day, end of the last). The year is the one that
-// puts the range nearest to `now` (a December leaflet can run into January).
-export function parseHeaderDates(text, now = new Date()) {
-  const m = String(text ?? '').match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?[^0-9]+?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
-  if (!m) return null;
-  const [, d1, m1, y1, d2, m2, y2] = m;
-  const fullYear = (y) => (y ? (y.length === 2 ? 2000 + Number(y) : Number(y)) : null);
-  const base = now.getUTCFullYear();
-  let startYear = fullYear(y1) ?? fullYear(y2) ?? base;
-  // A leaflet read in early January for a December start belongs to last year.
-  if (!y1 && !y2 && Number(m1) === 12 && now.getUTCMonth() === 0) startYear = base - 1;
-  const endYear = fullYear(y2) ?? (Number(m2) < Number(m1) ? startYear + 1 : startYear);
-  const pad = (n) => String(n).padStart(2, '0');
-  const from = new Date(`${startYear}-${pad(m1)}-${pad(d1)}T00:00:00+02:00`);
-  const until = new Date(`${endYear}-${pad(m2)}-${pad(d2)}T23:59:59+02:00`);
-  if (Number.isNaN(from.getTime()) || Number.isNaN(until.getTime()) || until < from) return null;
-  return { validFrom: from.toISOString(), validUntil: until.toISOString() };
-}
-
 // Total kg / litres / pieces / metres a size states, every plausible reading:
 // «10τεμ 400γρ» is 400 g in all, «50γρ 2τεμ» and «2x50γρ» are 100 g.
 export function sizeReadings(size) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { parseHeaderDates, unitPriceCheck, multiBuy, displayName, itemCode, prepareOffers, validBox, checkPageCount, renderPages } from './discountmarkt-leaflet.mjs';
+import { unitPriceCheck, multiBuy, displayName, itemCode, prepareOffers, validBox, checkPageCount, renderPages } from './discountmarkt-leaflet.mjs';
 
 // A PDF with `n` pages, each drawing a red square in its lower half: vector
 // content, no JPEG inside (like the print version uploaded on 12-22).
@@ -55,21 +55,6 @@ describe('validBox — a reader\'s photo box', () => {
 
 const kg = (size: string | null, price: number, perUnit: number, extra = {}) =>
   unitPriceCheck({ size, price, perUnit, perUnitOf: 'κιλό', priceFor: 'item', ...extra });
-
-describe('parseHeaderDates', () => {
-  it('reads the printed Greek day range', () => {
-    expect(parseHeaderDates('ΑΠΟ ΔΕΥΤΕΡΑ 23/11 ΕΩΣ ΣΑΒΒΑΤΟ 28/11', new Date('2026-11-25'))).toEqual({
-      validFrom: '2026-11-22T22:00:00.000Z',
-      validUntil: '2026-11-28T21:59:59.000Z',
-    });
-  });
-  it('rolls a range over the new year', () => {
-    expect(parseHeaderDates('ΑΠΟ 28/12 ΕΩΣ 03/01', new Date('2026-12-27'))?.validUntil).toBe('2027-01-03T21:59:59.000Z');
-  });
-  it('returns null without dates', () => {
-    expect(parseHeaderDates('ΦΟΥΡΝΟΣ')).toBeNull();
-  });
-});
 
 describe('unitPriceCheck — the leaflet checks its own prices', () => {
   it('confirms right readings in the leaflet\'s many size forms', () => {

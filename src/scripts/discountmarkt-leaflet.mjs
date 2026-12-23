@@ -151,7 +151,7 @@ async function attachPhotos(offers, pagesDir) {
 async function importStep() {
   const files = (process.env.IN || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!files.length) throw new Error('IN is required (comma-separated read-*.json files)');
-  const { parseHeaderDates } = await import('./lib/discountmarkt-leaflet.mjs');
+  const { parseHeaderDates } = await import('./lib/athens-dates.mjs');
   const { readings, headers, offers, dropped } = await readOffers(files);
   // Pages can run on their own dates (11-23 leaflet: «ΤΕΤΑΡΤΗ 25/11 έως
   // ΣΑΒΒΑΤΟ 28/11» on the Black Friday page, 23/11–28/11 elsewhere). An offer
