@@ -45,7 +45,7 @@ jobs:
       matrix:
         include:
           - store: ab
-            run: node src/scripts/adapters/ab.mjs
+            run: node src/scripts/adapters/ab.mjs && node src/scripts/ab-leaflet.mjs
           - store: lidl
             run: node src/scripts/adapters/lidl.mjs
           - store: mymarket

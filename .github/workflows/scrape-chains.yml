@@ -77,7 +77,7 @@ on:
     - cron: '20 22 * * *' # daily 22:20 UTC = 00:20 Athens — Lidl again: its week starts at midnight Greek time (data check 12-17: at 00:03 Athens the site had 12 new offers we lacked and had dropped 18 we still showed, until the 06:15 run)
     - cron: '15 6 * * *'  # daily 06:15 UTC — Lidl offers (e-shop, ~2 min). Was weekly Thu: GitHub skipped the Thu 12-03 run and Lidl showed 0 offers all afternoon; Lidl also starts offers on Mondays
     - cron: '45 3 * * *'  # daily 03:45 UTC — Lidl catalog (e-shop grid)
-    - cron: '30 4 * * *'  # daily 04:30 UTC — AB full catalog (CATEGORY walk)
+    - cron: '30 4 * * *'  # daily 04:30 UTC — AB full catalog (CATEGORY walk), then AB's paper leaflets
     - cron: '0 5 * * 0'   # weekly Sun 05:00 UTC — Wolt barcode enrichment, all four chains in sequence (sklavenitis → mymarket → masoutis → ab)
     # (Κρητικός Sunday catalog — retired 2026-11-22, see above)
     - cron: '0 6 * * *'   # daily 06:00 UTC — My Market full catalog (own job since 2026-11-23)
@@ -103,6 +103,7 @@ on:
           - bazaar-resolver-only
           - ab-offers
           - ab-catalog
+          - ab-leaflet
           - ab-catalog-probe
           - ab-offers-probe
           - ab-pq-probe
@@ -1252,6 +1253,27 @@ jobs:
           LIMIT: ${{ github.event.inputs.limit }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  ab-leaflet:
+    # ΑΒ's paper leaflets (PDFs with real text), read by an ordinary program, no
+    # AI (2026-12-23, scripts/ab-leaflet). After the catalogue, whose prices prove
+    # which item of ab.gr an offer is; it runs even when the catalogue failed.
+    needs: ab-catalog
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 4 * * *' || github.event.inputs.chain == 'ab-leaflet') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: node src/scripts/ab-leaflet.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
   ab-catalog-probe:
     # One-shot discovery (manual only): what AB GraphQL listing type returns the

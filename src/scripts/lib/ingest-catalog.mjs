@@ -16,9 +16,11 @@
 // fills in.
 //
 // items: [{ chainItemcode, name, price, imageUrl?, brand?, unitInfo?, barcode?,
-//           description?, baseline?, aisle? (or category?) }]
+//           description?, baseline?, aisle? (or category?), place? }]
 //   aisle           → where the store keeps it («Πρωινά > Δημητριακά»), saved for
 //                     lib/shelf-aisles; see lib/item-aisles.
+//   place           → { cat, sub, leaf } of lib/browse-tree: where a NEW product
+//                     stands until backfill-browse places all of them at night.
 //   baseline:false  → create/keep the Product + SKU mapping but DON'T snapshot a
 //                     shelf price (use for rows whose `price` is a promo price,
 //                     e.g. an on-offer card — its real shelf price arrives on a
@@ -307,6 +309,9 @@ export async function ingestCatalog({
             imageUrl: it.imageUrl || null,
             brand: it.brand?.trim() || null,
             unitInfo: it.unitInfo?.trim() || null,
+            browseCat: it.place?.cat ?? null,
+            browseSub: it.place?.sub ?? null,
+            browseLeaf: it.place?.leaf ?? null,
             supermarket: chain,
             storeId: store.id,
           },

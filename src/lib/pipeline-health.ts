@@ -46,6 +46,9 @@ export const EXPECTED_FEEDS: FeedSpec[] = [
   // chain); its feeds are no longer expected. See RETIRED_SUPERMARKET_IDS in lib/constants.js.
   { chain: 'bazaar', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 02:30 UTC — GitHub Actions' },
   { chain: 'ab', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 03:00 UTC — GitHub Actions' },
+  // ΑΒ's paper leaflets (added 2026-12-23): between two leaflets nothing holds
+  // and no run is recorded, hence three days.
+  { chain: 'ab', source: 'leaflet', maxAgeHours: 72, schedule: 'καθημερινά 04:30 UTC, μετά τον κατάλογο — GitHub Actions (ab-leaflet)' },
   { chain: 'masoutis', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 03:30 UTC — GitHub Actions' },
   { chain: 'masoutis', source: 'leaflet', maxAgeHours: 8 * 24, schedule: 'κάθε Πέμπτη 03:00 UTC — GitHub Actions' },
   // Γαλαξίας (added 2026-11-23): one daily walk feeds all three.
