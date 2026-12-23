@@ -143,6 +143,7 @@ on:
           - claude-auth-check
           - barcode-lookups
           - ab-barcode-probe
+          - ab-photos-probe
           - scheduled
       limit:
         description: 'Cap items for a *-resolver-only smoke run (blank = no cap)'
@@ -165,7 +166,7 @@ on:
         default: ''
         type: string
       store:
-        description: 'barcode-lookups only: one store (masoutis, mymarket or ab); blank = all three'
+        description: 'barcode-lookups only: one store (masoutis or ab); blank = both'
         required: false
         default: ''
         type: string
@@ -212,6 +213,9 @@ jobs:
     # job's barcode_links step (04:00) turns them into links. Every answer is
     # remembered in barcode_lookups. A manual run with a `limit` gets a long
     # budget (first fill); `store` picks one store.
+    # Not My Market since 2026-12-23: its robots.txt asks automated visitors to
+    # leave its search alone, and the answers had run dry (12 of 368 the last
+    # night). Its own photos give more (mymarket-photo-barcodes.mjs).
     # ubuntu-24.04: AB reads its search hash with Playwright, which has no
     # Chromium build for ubuntu-latest (26.04) yet.
     if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 0 * * *' || github.event.inputs.chain == 'barcode-lookups'
@@ -220,7 +224,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: ${{ fromJSON(github.event.inputs.store && format('["{0}"]', github.event.inputs.store) || '["masoutis","mymarket","ab"]') }}
+        store: ${{ fromJSON(github.event.inputs.store && format('["{0}"]', github.event.inputs.store) || '["masoutis","ab"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -1241,6 +1245,25 @@ jobs:
       - run: npm ci
       - run: node src/scripts/probe-ab-catalog.mjs
 
+  ab-photos-probe:
+    # Manual only, read-only (2026-12-23): do ΑΒ's product pages show the back
+    # of the pack? See probe-ab-photos.mjs; remove it once answered.
+    if: github.event.inputs.chain == 'ab-photos-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: node src/scripts/probe-ab-photos.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
   ab-offers-probe:
     # Manual only, read-only. From 2026-09-18 ab-offers parsed 0 of the 1,169
     # promotions the API said it had, while ab-catalog (same hash) still
@@ -1671,7 +1694,7 @@ jobs:
   mymarket-catalog:
     if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 6 * * *' || github.event.inputs.chain == 'mymarket-catalog'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -1686,6 +1709,16 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           PACE_MS: '1200'
           JITTER_MS: '600'
+          LINKS_FILE: /tmp/mymarket-links.json
+      - name: Barcodes from My Market's own photos
+        # 2026-12-23: the back of the pack is on most product pages. About 5,500
+        # items the first time, 75 minutes a night; then only new ones.
+        run: node src/scripts/mymarket-photo-barcodes.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          LINKS_FILE: /tmp/mymarket-links.json
+          MAX_MINUTES: '75'
 
   sklavenitis-canonical:
     # First of the Sunday Wolt chain (see the note above mymarket-canonical).

@@ -300,7 +300,7 @@ const EXACT_FIRST = ['galaxias', 'marketin', 'mymarket', 'masoutis', 'sklaveniti
 const rank = (store: string) => (EXACT_FIRST.indexOf(store) + 1 || (BROAD_STORES.has(store) ? 99 : 50));
 
 // Sold in supermarkets, but no shelf of ours in any aisle.
-const NEVER = /(^|\s)(βαλιτσ|παντοφλ|καλτσοπαντοφλ|σαγιοναρ|γαλοτσ|μπαλονι|σεσουαρ|multistyler|καλσον|καλτσακι|kαλτσακι|τηλεφωνο ντουσ)/;
+const NEVER = /(^|\s)(βαλιτσ|παντοφλ|καλτσοπαντοφλ|σαγιοναρ|γαλοτσ|μπαλονι|σεσουαρ|multistyler|καλσον|καλτσακι|kαλτσακι|τηλεφωνο ντουσ|σακιδιο|σακβουαγιαζ|μπουκαλακια ταξιδ|επιτραπεζια ταξιδ|ισιωτικ\S* (μαλλ|πρεσ)|γαντια .*πλεξη)|^νεσεσερ/;
 
 /** The product's shelf: its name, corrected by the aisles it stands in. */
 export function placeByAisles(name: string, dept: string | null | undefined, aisles: StoreAisle[], learned: Map<string, AisleShelves>): BrowsePlace | null {

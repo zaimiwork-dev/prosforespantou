@@ -64,7 +64,7 @@ function readBasePrice($, $art, price, l, perKilo) {
 }
 
 /**
- * [{ sku, name, brand, category, price, perKilo, pack, basePrice, lowest30, note, isSet, onOffer, imageUrl }]
+ * [{ sku, name, brand, category, price, perKilo, pack, basePrice, lowest30, note, isSet, onOffer, imageUrl, url }]
  * price is the big price of the card (per kilo when perKilo). basePrice is null
  * on «1+1»: one piece costs what it always did, the offer is the free one.
  * pack: «4x35gr» when the printed kilo price proves what the name leaves open.
@@ -125,6 +125,7 @@ export function parseMyMarketCards(html) {
       onOffer: basePrice != null || isSet || OFFER_NOTE.test(note ?? '')
         || $art.find('.selling-unit-row.is-on-offer').length > 0,
       imageUrl,
+      url: $art.find('a[href]').first().attr('href') || null, // the product page
     });
   });
   return [...bySku.values()];

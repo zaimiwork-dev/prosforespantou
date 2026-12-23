@@ -104,6 +104,12 @@ describe('what has no shelf, and drinks by their aisle', () => {
     expect(at('Uhu Κόλλα Power 33ml', null, OIKIAKA, ['mymarket', 'Εποχιακά > Υλικά Χειροτεχνίας'])).toBeNull();
   });
 
+  it('gives no shelf to bags, hair irons and winter gloves (12-23)', () => {
+    for (const name of ['Σακβουαγιάζ ταξιδίου δερμάτινο 58x36x25,5cm', 'Μπουκαλάκια ταξιδίου 7τεμ', 'Ισιωτική μαλλιών με κεραμικές πλάκες', 'Νεσεσέρ καλλυντικών 23x11,5x12,5cm', 'Γάντια παιδικά ειδική ενισχυμένη πλέξη για το κρύο'])
+      expect(at(name, 'Είδη Παντοπωλείου')).toBeNull();
+    expect(at('AXE Σετ Δώρου Africa σε Νεσεσέρ', 'Προσωπική Φροντίδα')).not.toBeNull();
+  });
+
   it('knows spirits, pickles, carpet cleaner and white cheese', () => {
     expect(at('Hennessy V.S. 700ml', 'Κάβα', ['mymarket', 'Μπύρες, Αναψυκτικά, Κρασιά & Ποτά > Cognac'])).toBe('drinks/spirits');
     expect(at('Αμβροσία Αλκοολούχο Ποτό 30% 200ml', 'Κάβα')).toBe('drinks/spirits');

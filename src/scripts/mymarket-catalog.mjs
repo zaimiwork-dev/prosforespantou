@@ -22,6 +22,7 @@
 //   PROXY_URL=... ...              # route via proxy if ever IP-blocked
 
 import 'dotenv/config';
+import fs from 'node:fs';
 import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
@@ -128,6 +129,7 @@ function extractCatalogItems(html, category) {
       unitInfo: c.perKilo ? PER_KILO_NOTE : c.pack,
       unitStated: Boolean(c.perKilo || c.pack),
       imageUrl: absoluteUrl(c.imageUrl),
+      url: absoluteUrl(c.url),
       category: category.name,
       aisle: [category.name, c.category].filter(Boolean).join(' > '),
       baseline: normal != null,
@@ -212,6 +214,13 @@ async function run() {
   const baselineItems = items.filter((it) => it.baseline !== false).length;
   const promoItems = items.length - baselineItems;
   console.log(`   ${items.length} unique products ready (${baselineItems} baseline, ${promoItems} current-offer/no-baseline)`);
+
+  // For mymarket-photo-barcodes.mjs, the next step of the same workflow job.
+  if (process.env.LINKS_FILE) {
+    const links = Object.fromEntries(items.filter((it) => it.url).map((it) => [it.chainItemcode, it.url]));
+    fs.writeFileSync(process.env.LINKS_FILE, JSON.stringify(links));
+    console.log(`   ${Object.keys(links).length} product pages → ${process.env.LINKS_FILE}`);
+  }
 
   const report = await ingestCatalog({ chain: 'mymarket', items, dryRun: DRY_RUN, extraWarnings });
   console.log(`\nDone - created=${report.created} existing=${report.existing} mapped=${report.mapped} snapshots=${report.snapshots} err=${report.errors}`);

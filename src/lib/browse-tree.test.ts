@@ -362,6 +362,26 @@ describe('milk and cheese kinds', () => {
     expect(at('Καλαμάκια Κοτόπουλο Νωπά 500g', 'Κρέας & Ψάρι')).toMatch(/^meat\//);
   });
 
+  it('is not led astray by one odd word in a leaflet name (12-23)', () => {
+    expect(at('GALAXY κρέμα βαλσάμικο 250ml', null)).toBe('cooking/oil');
+    expect(at('ΓΛΥΚΕΜΑ κρέμα αραβοσίτου βανίλια 37γρ 3τεμ', null)).toBe('cooking/baking');
+    expect(at('εκλεκτό Gourmet πεπερόνε 310γρ', null)).toBe('cheese/deli');
+    expect(at('ROYAL τρίγωνα τυράκια πλήρη / light 8τεμ 140γρ', null)).toBe('cheese/spread');
+    expect(at('ΚΑΡΠΟΙ ΖΩΗΣ κοκτέιλ mix ξηρών καρπών 160γρ', null)).toBe('snacks/nuts');
+    expect(at('GREEN mocktails pink grapefruit 330ml 4τεμ', null)).toBe('drinks/soft');
+    expect(at('Μηλοκλέφτης Pink Splash 330ml', 'Κάβα')).toBe('drinks/spirits');
+    expect(at('ελλήνων στάχυ Κουσκουσάκι με γάλα και αυγά 500γρ', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('pasta/pasta');
+    expect(at('VINCINNI honey cakes πορτοκάλι / κεράσι 350γρ', 'Φρούτα & Λαχανικά')).toBe('bakery/pastry');
+    expect(at('NICO LAZARIDI "Ρήγας Κούπα" ερυθρός ξηρός οίνος 750ml', 'Κάβα')).toBe('drinks/wine');
+    expect(at('SANITAS αλουμινόχαρτο 20 μέτρα', HOME)).toBe('home/kitchen/wrap');
+  });
+
+  it('does not freeze a jar because a leaflet reader said so (12-23)', () => {
+    expect(at('Ο ΜΠΑΞΕΣ αγγουράκια τουρσί μικρά στραγγιστό βάρος 190γρ 350γρ', 'Κατεψυγμένα')).toBe('cooking/olives');
+    expect(at('Ο ΜΠΑΞΕΣ πολτός ψητής μελιτζάνας 520γρ', 'Κατεψυγμένα')).toBe('canned/veg');
+    expect(at('ΕΚΛΕΚΤΗ ΣΟΔΕΙΑ ελληνικό σπανάκι 1κιλ', 'Κατεψυγμένα')).toBe('frozen/veg');
+  });
+
   it('knows whose photo may stand for a whole group', () => {
     expect(isFace('meat', 'poultry', 'Mimikos Κοπανάκια Κοτόπουλο Ελληνικό Νωπό 590gr')).toBe(true);
     expect(isFace('meat', 'poultry', 'MAGGI Air Fryer Mix Cheesy Crispy Chicken 70g')).toBe(false);

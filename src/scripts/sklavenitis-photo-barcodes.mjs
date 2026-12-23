@@ -66,9 +66,8 @@ class Blocked extends Error {}
 
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
-  const { decidePhotoBarcodes } = await import('../lib/photo-barcode-rules.ts');
-  const { isUniversalGtin } = await import('../lib/gtin.ts');
   const { readPhotoBarcodes } = await import('./lib/photo-barcode.mjs');
+  const { savePhotoBarcodes } = await import('./lib/photo-barcode-save.mjs');
 
   const state = loadState();
   // Σκλαβενίτης items sold in the last 30 days that have no barcode we can
@@ -157,65 +156,9 @@ async function run() {
   if (!DRY_RUN) saveState(state);
   console.log(`📷 checked ${tally.items} items, ${tally.photos} photos (${(tally.bytes / 1e6).toFixed(0)} MB, not kept), ${tally.withBarcode} with a barcode, ${tally.errors} errors, ${Math.round((Date.now() - started) / 60_000)} min${stopReason ? ` — stopped: ${stopReason}` : ''}`);
 
-  // ── Decide over everything ever checked ──
-  // Codes are kept as read (EAN-13; a UPC-A comes back with its leading 0).
+  // ── Decide over everything ever checked, and rebuild this store's photo rows ──
   const checked = Object.entries(state.items).map(([code, s]) => ({ code, name: nameOf.get(code) ?? s.name, photos: s.photos }));
-  const read = [...new Set(checked.flatMap((c) => c.photos.flatMap((p) => p.codes)))].filter(isUniversalGtin);
-  // Other stores' names for each code — a 12-digit UPC row matches its 13-digit read.
-  const alt = (b) => (b.length === 13 && b.startsWith('0') ? b.slice(1) : b);
-  const otherRows = read.length ? await prisma.$queryRawUnsafe(
-    `SELECT DISTINCT barcode, name FROM item_barcodes
-     WHERE barcode = ANY ($1::text[]) AND chain <> 'sklavenitis' AND source NOT IN ('inferred', 'photo')`,
-    [...new Set([...read, ...read.map(alt)])]) : [];
-  const othersOf = new Map();
-  for (const b of read) othersOf.set(b, otherRows.filter((r) => r.barcode === b || r.barcode === alt(b)).map((r) => r.name));
-  const deducedOf = new Map();
-  for (const r of await prisma.$queryRawUnsafe(`SELECT chain_itemcode AS code, barcode FROM item_barcodes WHERE source = 'inferred' AND chain = 'sklavenitis' AND chain_itemcode IS NOT NULL`)) {
-    deducedOf.set(r.code, (deducedOf.get(r.code) ?? new Set()).add(r.barcode));
-  }
-  const { accepted, held } = decidePhotoBarcodes({ items: checked, othersOf, deducedOf });
-  const sold = accepted.filter((a) => othersOf.get(a.barcode)?.length).length;
-  const confirms = accepted.filter((a) => deducedOf.get(a.code)?.has(a.barcode)).length;
-  const reasons = {};
-  for (const h of held) { const k = h.reason.replace(/«.*»|item [\d, ]+|\d{8,}(, \d{8,})*/g, '…').trim(); reasons[k] = (reasons[k] || 0) + 1; }
-  console.log(`✅ barcodes accepted: ${accepted.length} of ${checked.length} items checked (${sold} sold in other stores too; ${confirms} confirm the deduced barcode, ${accepted.length - confirms} new)`);
-  console.log(`   held for review: ${held.length} ${JSON.stringify(reasons)}`);
-  for (const a of [...accepted].sort(() => Math.random() - 0.5).slice(0, 8)) {
-    console.log(`     ${a.code} ${a.barcode} «${a.name}»${othersOf.get(a.barcode)?.length ? ` = «${othersOf.get(a.barcode)[0]}»` : ''}`);
-  }
-  for (const h of held.slice(0, 8)) console.log(`     ✋ ${h.code} ${h.barcodes.join(',')} «${h.name}» — ${h.reason}`);
-  fs.mkdirSync(path.dirname(REVIEW_FILE), { recursive: true });
-  fs.writeFileSync(REVIEW_FILE, JSON.stringify(held, null, 1));
-
-  // ── Rebuild this store's photo rows for the items in the state file ──
-  const existing = await prisma.$queryRawUnsafe(
-    `SELECT source_item_id AS code, barcode FROM item_barcodes WHERE source = 'photo' AND chain = 'sklavenitis'`);
-  const want = new Map(accepted.map((a) => [a.code, a]));
-  const stale = existing.filter((e) => state.items[e.code] && want.get(e.code)?.barcode !== e.barcode);
-  const had = new Set(existing.map((e) => `${e.code}#${e.barcode}`));
-  const fresh = accepted.filter((a) => !had.has(`${a.code}#${a.barcode}`));
-  console.log(`   item_barcodes 'photo': ${existing.length} now → ${fresh.length} new, ${stale.length} dropped`);
-  if (DRY_RUN) {
-    console.log('🏁 photo barcodes done (DRY_RUN — nothing written)');
-    await prisma.$disconnect();
-    return;
-  }
-  await prisma.$transaction(async (tx) => {
-    if (stale.length) {
-      await tx.$executeRawUnsafe(`DELETE FROM item_barcodes b USING unnest($1::text[], $2::text[]) AS v(code, barcode)
-        WHERE b.source = 'photo' AND b.chain = 'sklavenitis' AND b.source_item_id = v.code AND b.barcode = v.barcode`,
-      stale.map((e) => e.code), stale.map((e) => e.barcode));
-    }
-    for (let i = 0; i < accepted.length; i += 1000) {
-      const chunk = accepted.slice(i, i + 1000);
-      await tx.$executeRawUnsafe(`INSERT INTO item_barcodes (source, chain, source_item_id, name, barcode, chain_itemcode, matched_via)
-        SELECT 'photo', 'sklavenitis', v.code, v.name, v.barcode, v.code, 'photo'
-        FROM unnest($1::text[], $2::text[], $3::text[]) AS v(code, name, barcode)
-        ON CONFLICT (source, chain, source_item_id, barcode) DO UPDATE SET name = EXCLUDED.name, last_seen_at = CURRENT_TIMESTAMP`,
-      chunk.map((a) => a.code), chunk.map((a) => a.name), chunk.map((a) => a.barcode));
-    }
-  }, { timeout: 120_000, maxWait: 30_000 });
-  console.log(`🏁 photo barcodes done: ${accepted.length} kept, ${fresh.length} new, ${stale.length} dropped`);
+  await savePhotoBarcodes(prisma, { chain: 'sklavenitis', checked, reviewFile: REVIEW_FILE, dryRun: DRY_RUN });
   await prisma.$disconnect();
   if (stopReason?.startsWith('Σκλαβενίτης refused')) process.exitCode = 2;
 }

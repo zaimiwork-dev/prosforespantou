@@ -585,6 +585,19 @@ model BarcodeLookup {
   @@map("barcode_lookups")
 }
 
+// Items whose own store photos were read for a barcode, and what each photo
+// gave: [{ sha1, codes, hits }] (src/scripts/mymarket-photo-barcodes.mjs).
+// Σκλαβενίτης keeps the same in a file on the home PC, the only place it runs.
+model PhotoCheck {
+  chain         String
+  chainItemcode String   @map("chain_itemcode")
+  photos        Json
+  checkedAt     DateTime @default(now()) @map("checked_at")
+
+  @@id([chain, chainItemcode])
+  @@map("photo_checks")
+}
+
 // Barcodes (GTIN/EAN) seen for a store's item, from ANY source we read: the
 // store's own feed, Wolt, a barcode lookup… (owner 2026-11-23: «anywhere we get
 // the items from we need the barcode»). One row per (source, store, source item,

@@ -93,7 +93,7 @@ export const BROWSE_TREE: BrowseGroup[] = [
       { id: 'eggs', label: 'Αυγά', terms: ['=αυγα', '=αυγο=', '=αυγουλ', '=αυγοδ/', 'ασπραδι', 'eggs'] },
       { id: 'cream', label: 'Κρέμα γάλακτος', terms: ['κρεμα γαλακτ', 'κρεμα μαγειρ', 'cooking cream', 'μαγειρικησ', 'σαντιγ', 'κρεμα για μαγειρ', 'κρεμα γαλ', 'φυτικη κρεμα', 'κρεμα φυτικη'] },
       { id: 'yogurt', label: 'Γιαούρτι', terms: ['γιαουρτ', 'yogurt', 'yoghurt', 'skyr', 'κεφιρ', 'kefir', 'activia', 'danone', 'total 2', 'fage', 'φαγε', 'fruyo', 'κρι κρι'] },
-      { id: 'butter', label: 'Βούτυρο & μαργαρίνη', terms: ['βουτυρ', 'μαργαριν', 'flora', 'becel', '=vitam=', 'butter', 'lurpak'] },
+      { id: 'butter', label: 'Βούτυρο & μαργαρίνη', terms: ['βουτυρ', 'μαργαριν', 'flora', 'becel', '=vitam=', '=βιταμ=', 'butter', 'lurpak'] },
       { id: 'desserts', label: 'Επιδόρπια ψυγείου', terms: ['ρυζογαλ', 'πουτιγκ', 'pudding', 'επιδορπ', 'κρεμ καραμελ', 'creme caramel', 'panna cotta', 'πανακοτ', 'πανα κοτ', 'μους', 'mousse', 'ζελε', 'dessert', 'κρεμα', 'μπουγατσ', 'γαλακτομπουρεκ', 'προφιτερολ'] },
       { id: 'milk', label: 'Γάλα', terms: [
         '=γαλα=', 'milk', 'ροφημα βρωμ', 'ροφημα αμυγδ', 'ροφημα φιστικ', 'ροφημα φυστικ', 'ροφημα καρποσ', 'drink eat', 'ροφημα σογι', 'ροφημα γαλακτ', 'ροφημα καρυδ', 'ροφημα ρυζ',
@@ -470,7 +470,7 @@ const HOMEWARE = [
 ];
 // Groceries that carry such a word: a cleaner for wooden floors, an electric
 // toothbrush or air freshener, «Γκαζόζα», the wines «Κούπα» and «Βιβλία Χώρα».
-const GROCERY_ANYWAY = /\s(καθαριστικ|απορρυπαντ|γυαλιστικ|air ?wick|glade|baygon|aroxol|teza|oral-? ?b|οδοντοβουρτσ|υποσεντον|αρωματικο χωρου|αποσμητικο χωρου|swiffer|vileda|wettex|γκαζοζ|βιβλια χωρα|(βαλεσ|νταμα|ρηγασ) κουπα)/;
+const GROCERY_ANYWAY = /\s(καθαριστικ|απορρυπαντ|γυαλιστικ|air ?wick|glade|baygon|aroxol|teza|oral-? ?b|οδοντοβουρτσ|υποσεντον|αρωματικο χωρου|αποσμητικο χωρου|swiffer|vileda|wettex|γκαζοζ|βιβλια χωρα|αλουμινοχαρτ|"?(βαλεσ|νταμα|ρηγασ) κουπα)/;
 // «Επιτραπέζιο Tapple», not «Επιτραπέζιο νερό».
 const BOARD_GAME = /^\s*επιτραπεζιο (?!νερο|αλατι|κρασι|οινο)/;
 // A chocolate Santa is a chocolate; a Hello Kitty figure is a toy.
@@ -510,7 +510,7 @@ const KNOWN: { cat: string; sub: string; terms: string[]; not?: string[] }[] = [
   { cat: 'cheese', sub: 'yellow', terms: ['καπνιστο βερμιου', 'dirollo καπνιστ'] },
   { cat: 'cheese', sub: 'deli', terms: ['καβουρμα', '=χοιρομερι'], not: ['πιτ', 'κονσερβ', 'κρουασαν', 'τοστ', 'τσιπσ', 'chips', 'κριτσιν'] },
   { cat: 'bakery', sub: 'pies', terms: ['ταρτα κισ', '=κισ='] },
-  { cat: 'bakery', sub: 'pastry', terms: ['μελομακαρον', 'κουραμπι', 'βασιλοπιτ', 'panettone', 'πανετον', 'pandoro', '=stollen', '=τσουρεκι', 'σιροπιαστ', 'μπακλαβ', 'παστακια', 'ρολακια κανελ', 'σοκολατοπιτ', 'ντονατ'],
+  { cat: 'bakery', sub: 'pastry', terms: ['μελομακαρον', 'κουραμπι', 'βασιλοπιτ', 'panettone', 'πανετον', 'pandoro', '=stollen', '=τσουρεκι', 'σιροπιαστ', 'μπακλαβ', 'παστακια', 'ρολακια κανελ', 'σοκολατοπιτ', 'ντονατ', 'honey cake'],
     not: ['μειγμα', 'μιγμα', 'αλευρι', 'χοιριν', 'νωπ', 'χαλβασ', 'γευσ', 'πραλινα με', 'παγωτ', 'λικερ', 'καφε', 'τσαι', 'αρωμα', 'κερι', 'μπυρα', 'φυλλο', 'μπαχαρ', 'σοκολατα γ', 'μπαρα', 'γιαουρτ', 'κατεψ', 'καψουλ'] },
   { cat: 'bakery', sub: 'cereal', terms: ['ποριτζ', 'πορριτζ', 'porridge'], not: ['μηνων', 'βρεφ', 'μπαρ', 'baby'] },
   { cat: 'cooking', sub: 'olives', terms: ['=πικλα', '=πικλεσ', 'αμπελοφυλλ'], not: ['πιπεροριζ', 'κοτοπουλ', 'κατεψ', 'σαλτσ', 'chips', 'τσιπσ', 'γευσ', 'burger', 'σαντουιτσ', 'ντολμα'] },
@@ -522,7 +522,7 @@ const KNOWN: { cat: string; sub: string; terms: string[]; not?: string[] }[] = [
   { cat: 'cooking', sub: 'olives', terms: ['=ελιεσ='], not: ['ψωμ', 'κριτσιν', 'πιτ', 'μπισκοτ', 'κρακερ', 'τυρι', 'λαδι', 'σαλτσ', 'κουλουρ', 'σαπουν', 'μπρουσκετ', 'παξιμαδ', 'φοκατσ', 'focaccia', 'πεστο', 'pesto', 'μπαγκετ', 'cracker', 'ζυμαρικ', 'σαλαμ', 'μορταδελ', 'οινοσ', 'κρασ'] },
   { cat: 'cooking', sub: 'oil', terms: ['=ξυδι=', '=ξιδι='], not: ['τουρσ', 'τσιπσ', 'chips', 'πατατ', 'αγγουρ', 'πικλ', 'πιπερ', 'σνακ', 'κρεμμυδ', 'γευσ', '=lay'] },
   { cat: 'cooking', sub: 'baking', terms: ['καψουλεσ βανιλ'] },
-  { cat: 'snacks', sub: 'nuts', terms: ['=φιστικια', '=φυστικια', '=πινατσ'], not: ['σοκολ', 'μπαρ', 'βουτυρ', 'παγωτ', 'χαλβ', 'παστελ', 'μπισκ', 'cookie', 'κρεμα', 'γκοφρ', 'μειγμα για'] },
+  { cat: 'snacks', sub: 'nuts', terms: ['=φιστικια', '=φυστικια', '=πινατσ', '=peanuts=', 'nut mix', 'mix ξηρων καρπ', 'χουανιτ'], not: ['σοκολ', 'μπαρ', 'βουτυρ', 'παγωτ', 'χαλβ', 'παστελ', 'μπισκ', 'cookie', 'κρεμα', 'γκοφρ', 'μειγμα για'] },
   { cat: 'care', sub: 'other', terms: ['υποσεντον'], not: ['βρεφ', 'μωρ', '=pet', 'σκυλ'] },
   { cat: 'snacks', sub: 'crackers', terms: ['γκοφρετεσ φακ', 'γκοφρετεσ καλαμποκ', 'γκοφρετεσ ρεβ', 'γκοφρετεσ αφρατ', 'γκοφρετεσ ρυζ'] },
   { cat: 'snacks', sub: 'chocolate', terms: ['tabby μπουτι', 'tabby σοκολατα γαλ', 'tabby σε σχημα'] },
@@ -540,6 +540,20 @@ const KNOWN: { cat: string; sub: string; terms: string[]; not?: string[] }[] = [
   { cat: 'snacks', sub: 'salty', terms: ['popcorn', 'pop corn', 'ποπ κορν'], not: ['μηχαν', 'κοτοπ', 'παγωτ', 'παρασκευ'] },
   { cat: 'bakery', sub: 'cereal', terms: ['=δημητριακα=', 'corn flakes', '=μουσλι', 'granola', 'γκρανολα'], not: ['μπαρ', '=bar', 'μπισκοτ', 'γιαουρτ', 'κρεμα', 'γαλα', 'σνακ', 'παγωτ', 'ψωμι', 'cookie', 'παστελ', 'κρακερ', 'cake', 'μηνων', 'επιδορπ', 'μπουκι', 'κρεμουλ', '=nan', 'βρεφικ', 'μπολ', 'φρυγαν', 'σπαγγετ', 'κριθαρακ', 'πεν', 'μακβελ', 'ζυμαρ', 'τροφη', 'σοκ.', 'σοκολατα', 'γκοφρετ'] },
   { cat: 'cooking', sub: 'sauces', terms: ['καραμελωμενα κρεμμυδ'] },
+  // One odd word sent them elsewhere: «κρέμα» to the body creams, «Gourmet» to
+  // the cat, «κοκτέιλ» to the spirits, «τρίγωνα» to the pies (2026-12-23).
+  { cat: 'cooking', sub: 'oil', terms: ['κρεμα βαλσαμικ'] },
+  { cat: 'cooking', sub: 'baking', terms: ['κρεμα αραβοσ'], not: ['επιδορπ', 'μηνων', 'βρεφ'] },
+  { cat: 'cooking', sub: 'olives', terms: ['αγγουρακι τουρσ', 'αγγουρακια τουρσ'] },
+  { cat: 'canned', sub: 'veg', terms: ['πολτοσ ψητησ μελιτζ'] },
+  { cat: 'cheese', sub: 'deli', terms: ['πεπερονε', 'πεπερονι'], not: ['πιτσ', 'pizza', 'ριζοτ', 'ψωμ', 'bread', 'τοστ', 'σαντουιτσ', 'σαλτσ', 'κρουασαν', 'τσιπσ', 'chips', 'κατεψ', 'κτψ', 'γευσ', 'πιτα'] },
+  { cat: 'cheese', sub: 'spread', terms: ['τριγωνα τυρακ', 'τυρακια τριγων'] },
+  { cat: 'cheese', sub: 'spread', terms: ['=mascarpone', '=μασκαρπον'], not: ['gorgonz', 'παγωτ', 'cake', 'κεικ', 'σαλτσ', 'ραβιολ', 'τορτελ', 'πιτσ', 'γευσ', 'σοκολ', 'επιδορπ', 'τιραμισ', 'κρουασαν'] },
+  { cat: 'cheese', sub: 'dips', terms: ['παστα ψητησ', 'παστα κοκκινησ ψητησ'] },
+  { cat: 'pasta', sub: 'pasta', terms: ['=κουσκουσακ'] },
+  { cat: 'drinks', sub: 'soft', terms: ['mocktail'], not: ['perrier', 'νερο'] },
+  { cat: 'drinks', sub: 'spirits', terms: ['μηλιτησ', 'μηλοκλεφτ', 'kopparberg', 'strongbow', 'somersby'] },
+  { cat: 'meat', sub: 'meat', terms: ['σουτζουκακια προψημ'] },
   { cat: 'care', sub: 'women', terms: ['liposan', 'labello', 'lip balm', 'balm χειλ'] },
   { cat: 'fresh', sub: 'salads', terms: ['σαλατα φρεσκουλησ', 'φρεσκουλησ σαλατ', 'μπαρμπα σταθησ σαλατ'] },
   { cat: 'baby', sub: 'nappies', terms: ['υποσεντονα βρεφ', 'βρεφικα υποσεντ', 'υποσεντονα μωρ'] },
@@ -610,6 +624,8 @@ function pickIn<T extends { id: string; terms: string[] }>(key: string, list: T[
 // «κατάψυξης», which is freezer bags; not «μείγμα για παγωτό» or cones).
 // Brands that only sell frozen goods count too («Χρυσή Ζύμη Τρίγωνα»).
 const FROZEN_WORD = /κατεψυγμ|\sκτψ[\s.]|χρυση ζυμη|mccain|ecofrost|\s(ardo|hortex|lutosa|farm frites|harvest basket|εκλεκτη σοδεια|7 θαλασσεσ|μουραγιο|kolymbi|sargopesca)\s|φουρνιστο\s|=?gelato|gelatelli|mr\.? croquette|mr\.? croket|τυροκροκετ|ψαροκροκετ|πατατοκροκετ/;
+// A jar with a drained weight is not frozen, whatever a leaflet reader said.
+const JARRED = /στραγγι\S* βαρ|τουρσι|πολτοσ ψητ/;
 const TINNED = /σε σιροπ|γιαχνι|κονσερβ|κομποστα/;
 const ICE_CREAM = /παγωτ|γρανιτ[αε]|σορμπε|sorbet|algida|cornetto|calippo|magnum|ξυλακι.*(βανιλ|κακαο|σοκολ)/;
 const NOT_ICE_CREAM = /μειγμα|μιγμα|καλαμακ|χωνακια για|για παγωτ|γευσ/;
@@ -710,7 +726,8 @@ export function browsePlace(name: string | null | undefined, dept: string | null
     }
     own = GROUP_BY_ID.get(id);
   }
-  if (isFrozen(dept, head, full)) own = GROUP_BY_ID.get('frozen');
+  if (own?.id === 'frozen' && JARRED.test(full) && !FROZEN_WORD.test(full)) own = undefined;
+  else if (isFrozen(dept, head, full)) own = GROUP_BY_ID.get('frozen');
   const known = own?.id === 'frozen' ? undefined : knownKind(head);
   if (known) {
     const g = GROUP_BY_ID.get(known.cat)!;
