@@ -763,8 +763,10 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     );
 
     // SAFETY 2: compare this run's size to what's currently live for this chain+source.
+    // Only what is still on: on 25-12 Lidl's 156 offers stood against 344 rows, 149 of
+    // them past their last day, and offers it had really ended stayed in the app.
     const existingActive = await prisma.discount.count({
-      where: { supermarket: chain, source, isActive: true },
+      where: { supermarket: chain, source, isActive: true, validUntil: { gt: runStart } },
     });
     const suspiciouslyLow = existingActive > 20 && items.length < existingActive * 0.5;
     // Floor of 50: a glitching API that reports a tiny list must not be
