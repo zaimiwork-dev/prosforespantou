@@ -35,7 +35,7 @@ export async function GET() {
       // the website, lib/analytics-mode.js). The app sends id-less events
       // without consent only while this is true; mobile/src/lib/analytics.ts.
       analytics: { anonymous: process.env.NEXT_PUBLIC_ANON_ANALYTICS === '1' },
-    });
+    }, counts.total === 0 ? null : undefined); // without counts the stores are still right, for this phone only
   } catch (error) {
     Sentry.captureException(error);
     console.error(`[api/v1] meta unavailable:`, error);

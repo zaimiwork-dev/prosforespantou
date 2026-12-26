@@ -26,8 +26,8 @@
 //      random codes that pass it were right. A held one comes back by itself
 //      once a store gives us a barcode of that maker.
 // Pure: src/scripts/sklavenitis-photo-barcodes.mjs reads and writes.
-import { isUniversalGtin } from './gtin.ts';
-import { sameSize } from './packaging.ts';
+import { agreedGtin, isUniversalGtin } from './gtin.ts';
+import { sameSizeByName } from './packaging.ts';
 import { mentionsWord } from './gtin-fold.ts';
 import { variantConflict } from './offer-similarity.ts';
 
@@ -64,7 +64,7 @@ export function makerOf(barcode: string): string | null {
 
 /** The other store's name for the barcode tells the same product: size, flavour, brand. */
 export function otherNameAgrees(name: string, other: string): boolean {
-  if (!sameSize(name, other) || variantConflict(name, other)) return false;
+  if (!sameSizeByName(name, other) || variantConflict(name, other)) return false;
   const [a, b] = [greekTwins(latinTwins(name)), greekTwins(latinTwins(other))];
   const [c, d] = [latinTwins(name), latinTwins(other)];
   return mentionsWord(name, other) || mentionsWord(other, name) || mentionsWord(a, b) || mentionsWord(b, a)
@@ -97,8 +97,11 @@ export function decidePhotoBarcodes(input: {
     const codes = codesOf.get(it.code) ?? [];
     if (codes.length === 0) continue;
     const hold = (reason: string) => held.push({ code: it.code, name: it.name, barcodes: codes, reason });
-    const deduced = input.deducedOf.get(it.code);
-    const confirmed = (b: string) => Boolean(deduced?.has(b)) || (input.othersOf.get(b) ?? []).some((o) => otherNameAgrees(it.name, o));
+    // Deduced from another store's item, which may write more zeros before the number
+    // than the pack does («0000054492387» for 54492387).
+    const deduced = new Set([...(input.deducedOf.get(it.code) ?? [])].map(agreedGtin));
+    const isDeduced = (b: string) => deduced.has(agreedGtin(b));
+    const confirmed = (b: string) => isDeduced(b) || (input.othersOf.get(b) ?? []).some((o) => otherNameAgrees(it.name, o));
     let barcode = codes[0];
     if (codes.length > 1) {
       const sure = codes.filter(confirmed);
@@ -112,16 +115,16 @@ export function decidePhotoBarcodes(input: {
     if (sharedPhoto.length) { hold(`same photo as item ${[...new Set(sharedPhoto)].join(', ')}`); continue; }
     const sameBarcode = [...(barcodeOwners.get(barcode) ?? [])].filter((c) => c !== it.code);
     if (sameBarcode.length) { hold(`same barcode read for item ${sameBarcode.join(', ')}`); continue; }
-    if (deduced?.size && !deduced.has(barcode)) { hold(`deduced ${[...deduced].join(', ')} earlier`); continue; }
+    if (deduced.size && !isDeduced(barcode)) { hold(`deduced ${[...deduced].join(', ')} earlier`); continue; }
     const others = input.othersOf.get(barcode) ?? [];
-    const clash = others.find((o) => !sameSize(it.name, o));
+    const clash = others.find((o) => !sameSizeByName(it.name, o));
     if (clash) { hold(`other store names another size: «${clash}»`); continue; }
     const agrees = others.some((o) => otherNameAgrees(it.name, o));
     if (others.length && !agrees) { hold(`no other store's name agrees: «${others[0]}»`); continue; }
-    if (!others.length && !deduced?.has(barcode) && !input.knownMakers.has(makerOf(barcode) ?? '')) { hold('no store has a barcode of this maker'); continue; }
+    if (!others.length && !isDeduced(barcode) && !input.knownMakers.has(makerOf(barcode) ?? '')) { hold('no store has a barcode of this maker'); continue; }
     if (!others.length && looksMultipack(it.name)) { hold('multipack, no other store to compare'); continue; }
     const reads = it.photos.reduce((n, p) => n + (p.codes.includes(barcode) ? (p.hits?.[barcode] ?? 1) : 0), 0);
-    if (reads < 2 && !agrees && !deduced?.has(barcode)) { hold('read only once, nothing to confirm it'); continue; }
+    if (reads < 2 && !agrees && !isDeduced(barcode)) { hold('read only once, nothing to confirm it'); continue; }
     accepted.push({ code: it.code, name: it.name, barcode });
   }
   return { accepted, held };

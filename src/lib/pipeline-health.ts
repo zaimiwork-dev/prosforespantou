@@ -6,6 +6,9 @@
 // the alarm threshold: cadence plus slack — daily feeds get 36h, weekly feeds
 // 8 days — so one delayed run doesn't alert but a genuinely dead feed does.
 
+/** How a run's warning begins when the shop itself has closed its website (polite-http closedNotice). */
+export const SITE_CLOSED = "The store's own website is closed";
+
 // 'web' | 'leaflet' are the OFFER feeds. The rest write no Discount rows but
 // are just as load-bearing: 'catalog' is a chain's own full-catalog walk (it
 // grows the Product catalog and writes the kind='normal' shelf prices the
@@ -44,17 +47,17 @@ export const EXPECTED_FEEDS: FeedSpec[] = [
   { chain: 'sklavenitis', source: 'web', maxAgeHours: 48, schedule: 'καθημερινά 02:30 τοπική ώρα — Windows task (dev PC)' },
   // Κρητικός retired 2026-11-22: kritikos-sm.gr redirects to masoutis.gr (Μασούτης bought the
   // chain); its feeds are no longer expected. See RETIRED_SUPERMARKET_IDS in lib/constants.js.
-  { chain: 'bazaar', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 02:30 UTC — GitHub Actions' },
+  { chain: 'bazaar', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 02:30 και 07:30 UTC — GitHub Actions (bazaar)' },
   { chain: 'ab', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 03:00 UTC — GitHub Actions' },
   // ΑΒ's paper leaflets (added 2026-12-23): between two leaflets nothing holds
   // and no run is recorded, hence three days.
   { chain: 'ab', source: 'leaflet', maxAgeHours: 72, schedule: 'καθημερινά 04:30 UTC, μετά τον κατάλογο — GitHub Actions (ab-leaflet)' },
   { chain: 'masoutis', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 03:30 UTC — GitHub Actions' },
-  { chain: 'masoutis', source: 'leaflet', maxAgeHours: 8 * 24, schedule: 'κάθε Πέμπτη 03:00 UTC — GitHub Actions' },
+  { chain: 'masoutis', source: 'leaflet', maxAgeHours: 36, schedule: 'καθημερινά 03:15 UTC — GitHub Actions' },
   // Γαλαξίας (added 2026-11-23): one daily walk feeds all three.
   { chain: 'galaxias', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 02:15 UTC — GitHub Actions (galaxias)' },
   { chain: 'galaxias', source: 'leaflet', maxAgeHours: 36, schedule: 'καθημερινά 02:15 UTC — GitHub Actions (galaxias)' },
-  { chain: 'lidl', source: 'leaflet', maxAgeHours: 8 * 24, schedule: 'κάθε Πέμπτη 06:00 UTC — GitHub Actions' },
+  { chain: 'lidl', source: 'leaflet', maxAgeHours: 36, schedule: 'καθημερινά 22:20 και 06:15 UTC — GitHub Actions' },
   // Market In (added 2026-11-23). Its «WEB ONLY» listing is often empty — the
   // adapter then records no run, so only the leaflet feed is watched.
   { chain: 'marketin', source: 'leaflet', maxAgeHours: 36, schedule: 'καθημερινά 02:45 UTC — GitHub Actions (marketin)' },
@@ -67,7 +70,7 @@ export const EXPECTED_FEEDS: FeedSpec[] = [
   { chain: 'lidl', source: 'catalog', maxAgeHours: DAILY_CATALOG, schedule: 'καθημερινά 03:45 UTC — GitHub Actions (lidl-catalog)' },
   { chain: 'ab', source: 'catalog', maxAgeHours: DAILY_CATALOG, schedule: 'καθημερινά 04:30 UTC — GitHub Actions (ab-catalog)' },
   { chain: 'masoutis', source: 'catalog', maxAgeHours: DAILY_CATALOG, schedule: 'καθημερινά 06:30 UTC — GitHub Actions (masoutis-catalog)' },
-  { chain: 'bazaar', source: 'catalog', maxAgeHours: DAILY_CATALOG, schedule: 'καθημερινά 07:30 UTC — GitHub Actions (bazaar-catalog)' },
+  { chain: 'bazaar', source: 'catalog', maxAgeHours: DAILY_CATALOG, schedule: 'καθημερινά 02:30 και 07:30 UTC — GitHub Actions (bazaar)' },
   { chain: 'galaxias', source: 'catalog', maxAgeHours: DAILY_CATALOG, schedule: 'καθημερινά 02:15 UTC — GitHub Actions (galaxias)' },
   { chain: 'marketin', source: 'catalog', maxAgeHours: DAILY_CATALOG, schedule: 'καθημερινά 02:45 UTC — GitHub Actions (marketin)' },
   // My Market's catalog is a continue-on-error STEP inside the mymarket-canonical
@@ -162,8 +165,10 @@ export function evaluateVolume(
 
 // A feed is worth waking someone for if it stopped running OR its last run came
 // back suspiciously small. 'unknown' never alarms — too little history to judge.
-export function feedAlarms(feed: { status: FeedStatus; volumeStatus?: VolumeStatus }): boolean {
-  return isAlarming(feed.status) || feed.volumeStatus === 'collapsed';
+// Wolt never does either: it only adds barcodes to products we already have, and
+// one skipped Sunday kept the whole watchdog red for a week (2026-12-20).
+export function feedAlarms(feed: { spec?: Pick<FeedSpec, 'source'>; status: FeedStatus; volumeStatus?: VolumeStatus }): boolean {
+  return feed.spec?.source !== 'wolt' && (isAlarming(feed.status) || feed.volumeStatus === 'collapsed');
 }
 
 export type IngestRunRow = {

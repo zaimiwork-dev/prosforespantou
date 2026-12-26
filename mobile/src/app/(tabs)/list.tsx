@@ -18,6 +18,7 @@ import {
   changeQuantity,
   groupByChain,
   isExpired,
+  withPriceNow,
   isNote,
   putBack,
   removeChecked,
@@ -120,18 +121,20 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
     return () => clearTimeout(t);
   }, [shareNote]);
   // Written lines («ψωμί») have no store and no price: never priced, compared or totalled.
-  const offers = useMemo(() => items.filter((i) => !isNote(i)), [items]);
   const notes = useMemo(() => items.filter(isNote), [items]);
+  // Typed lines priced with their closest offer, for the one line at the top
+  // (owner 12-13); priced in the same request as the offers.
+  const guesses = useNoteGuesses(notes);
+  const guessIds = useMemo(() => [...new Set(Object.values(guesses).flatMap((g) => (g ? [g.id] : [])))], [guesses]);
+  const allPrices = useListPrices(items, guessIds);
+  // Sums, tags and the shared text use the price of today, not of the day an offer was added.
+  const current = useMemo(() => items.map((i) => withPriceNow(i, allPrices[i.id])), [items, allPrices]);
+  const offers = useMemo(() => current.filter((i) => !isNote(i)), [current]);
   const { groups, total } = useMemo(() => groupByChain(offers), [offers]);
   // What is left to buy once some lines are ticked (round 4: a ticked item
   // still counted in the total and nothing said how much was left).
   const left = useMemo(() => groupByChain(offers.filter((i) => !i.checked)).total, [offers]);
   const anyChecked = offers.some((i) => i.checked);
-  // Typed lines priced with their closest offer, for the one line at the top
-  // (owner 12-13); priced in the same request as the offers.
-  const guesses = useNoteGuesses(notes);
-  const guessIds = useMemo(() => [...new Set(Object.values(guesses).flatMap((g) => (g ? [g.id] : [])))], [guesses]);
-  const allPrices = useListPrices(offers, guessIds);
   // «Μόνο τα καταστήματά μου»: hints and the store card compare only those
   // stores (round 2 — a tester saw «Πιο φθηνά στο …» for stores she never visits).
   const { myChains, onlyMine, textSize } = useSettings();
@@ -193,7 +196,7 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   }
 
   const share = async () => {
-    const message = buildShareText(items, (id) => chainOf(id)?.name ?? 'Κατάστημα');
+    const message = buildShareText(current, (id) => chainOf(id)?.name ?? 'Κατάστημα');
     if (!message) return;
     setShareNote(null);
     try {

@@ -12,7 +12,7 @@ import { getPriceComparison } from '@/actions/get-price-comparison';
 import { getOfferPriceTimeline } from '@/actions/get-price-timeline';
 import { getSimilarOffers } from '@/actions/get-similar-offers';
 import { recordInterest, WEIGHT } from '@/lib/interest-profile';
-import { displayCategoryForProduct } from '@/lib/display-category';
+import { offerCategory } from '@/lib/display-category';
 
 // Bottom-sheet quick view of an offer. All content comes from OfferDetails —
 // the same component the /offer/[id] page renders — so the two surfaces can't
@@ -32,7 +32,7 @@ export function ProductSheet({ product, onClose, onAdd }) {
     // Opening an offer is the lightest interest signal (lib/interest-profile).
     const productName = product.productName || product.product_name;
     recordInterest(
-      { category: displayCategoryForProduct(productName, product.category), productName },
+      { category: offerCategory(product), productName },
       WEIGHT.view
     );
     window.history.pushState({ offerSheet: product.id }, '', `/offer/${product.id}`);
@@ -114,8 +114,10 @@ function ProductSheetInner({ product, onClose, onAdd }) {
       <OfferDetails offer={product} comparison={comparison} timeline={timeline} similar={similar} onAdd={onAdd} compact />
       <Link href={`/offer/${product.id}`} className="modal-link" onClick={(e) => {
         // Full navigation, not the pushState'd URL — let Next render the page.
+        // router.push would close this sheet, whose cleanup goes back in history.
         e.preventDefault();
         track({ eventType: 'deal_click', supermarket: product.supermarket, discountId: product.id });
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.href = `/offer/${product.id}`;
       }}>
         Δες αναλυτικά <Icon.ArrowRight size={12} />

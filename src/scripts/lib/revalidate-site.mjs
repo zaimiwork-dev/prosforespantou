@@ -5,13 +5,9 @@
 // Never throws and never fails a run: a run whose data is written is a good
 // run even if the site could not be told — the caches then expire on their
 // own timer as before. No-op without CRON_SECRET (local experiments).
-const SITE = process.env.SITE_URL || 'https://prosforespantou.gr';
+import { isQuietHour } from '../../lib/quiet-hours.ts';
 
-// Athens hours when nobody opens the app while imports finish one after the
-// other: the lists are left for the first import after 05:00 (or the first
-// visitor), so the night does not build the same lists ten times.
-const QUIET_HOURS = new Set([1, 2, 3, 4]);
-const athensHour = (at = new Date()) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Athens', hour: '2-digit', hourCycle: 'h23' }).format(at));
+const SITE = process.env.SITE_URL || 'https://prosforespantou.gr';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -59,7 +55,7 @@ export async function revalidateSite(label = '') {
     });
     console.log(`   ↻ site cache refreshed${label ? ` (${label})` : ''}: HTTP ${res.status}`);
     if (!res.ok) return false;
-    if (QUIET_HOURS.has(athensHour())) {
+    if (isQuietHour()) {
       console.log('   ↻ lists: quiet hours in Athens, left for the morning');
       return true;
     }

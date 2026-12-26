@@ -59,7 +59,8 @@ export async function watchProductByEmail(input: unknown) {
       const sub = existing ?? await prisma.subscriber.create({ data: { email, source: 'product_watch', preferredStores: [] } });
       if (existing?.unsubscribedAt) {
         // Asking for an alert again is a new opt-in: confirm the address again.
-        await prisma.subscriber.update({ where: { id: existing.id }, data: { unsubscribedAt: null, confirmedAt: null } });
+        // To alerts only: the daily email they left does not come back with it.
+        await prisma.subscriber.update({ where: { id: existing.id }, data: { unsubscribedAt: null, confirmedAt: null, newsletter: false } });
       }
 
       const res = await saveWatch(prisma as never, { subscriberId: sub.id }, {

@@ -32,6 +32,8 @@ import { samePack } from '../lib/packaging.ts';
 import { sizeConflict } from '../lib/pack-info.ts';
 import { foldHomoglyphs, variantConflict } from '../lib/offer-similarity.ts';
 import { freeFromConflict } from '../lib/free-from.ts';
+import { claimOffers } from '../lib/claim-offers.ts';
+import { SM_MAPPING, withDbRetry } from './lib/ingest-offers.mjs';
 
 const CHAIN = process.env.CHAIN;
 const SOURCE = process.env.SOURCE || 'web';
@@ -80,19 +82,6 @@ if (!['web', 'leaflet'].includes(SOURCE)) {
   process.exit(1);
 }
 
-// Chain slug → Store.name. MUST match lib/ingest-offers.mjs.
-const SM_MAPPING = {
-  ab: 'AB Vassilopoulos',
-  lidl: 'Lidl',
-  sklavenitis: 'Σκλαβενίτης',
-  mymarket: 'My Market',
-  masoutis: 'Μασούτης',
-  bazaar: 'Bazaar',
-  kritikos: 'Κρητικός',
-  marketin: 'Market In',
-  galaxias: 'Γαλαξίας',
-  efresh: 'e-fresh',
-};
 if (!SM_MAPPING[CHAIN]) {
   console.error(`Unknown chain slug "${CHAIN}". Known: ${Object.keys(SM_MAPPING).join(', ')}`);
   process.exit(1);
@@ -287,20 +276,6 @@ RULES:
 5. Return JSON only: {"match": <number 1-${candidates.length} or 0>, "confidence": <0-100>, "category": "<one above>"}`;
 }
 
-// ── DB retry (same shape as ingest-offers.mjs) ───────────────────────────────
-const RETRY_DELAYS = [5000, 10000, 20000, 30000, 60000];
-async function withDbRetry(label, fn) {
-  for (let attempt = 0; ; attempt++) {
-    try { return await fn(); } catch (e) {
-      const transient = /EAUTHTIMEOUT|ECONNREFUSED|ETIMEDOUT|Connection terminated|connection|socket|08006/i.test(e.message || '');
-      if (!transient || attempt >= RETRY_DELAYS.length) throw e;
-      const wait = RETRY_DELAYS[attempt];
-      console.log(`   ⏳ ${label} hiccup — retry ${attempt + 1} in ${wait / 1000}s`);
-      await sleep(wait);
-    }
-  }
-}
-
 async function run() {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) { console.error('❌ GROQ_API_KEY not set in env'); process.exit(1); }
@@ -487,62 +462,16 @@ async function run() {
       }
 
       await withDbRetry('write resolved', async () => {
-        // Display-first: the ingest pipeline already wrote this offer as a
-        // visible productless Discount with the chain's REAL dates/image/
-        // original price. Claiming = just setting productId — overwriting the
-        // rest with resolver-synthesized data (now+14d, no original) would
-        // degrade the row.
-        //
-        // Claim at ANY source. PendingMatch is keyed (rawName, chain) with no
-        // source, so the masoutis web and leaflet steps read the same queue;
-        // a product identity is the same fact for both rows.
-        // Raw SQL so updated_at («ελέγχθηκε») stays the importer's.
-        const claimed = await prisma.$executeRaw`
-          UPDATE discounts SET product_id = ${chosenProductId}::uuid
-          WHERE supermarket = ${CHAIN} AND product_name = ${pm.rawName} AND product_id IS NULL`;
+        // The offer is on screen without a product; it gets one (lib/claim-offers).
+        const claimed = await claimOffers(prisma, {
+          chain: CHAIN, rawName: pm.rawName, productId: chosenProductId,
+          brandToken: normalizeBrandToken(pm.brand || pm.rawName.split(/\s+/)[0]) || null, source: 'llm',
+        });
         if (claimed === 0) {
-          // No live productless row for this name at any source: the offer
-          // expired since the row was queued, or the chain dropped it. Until
-          // 2026-09-15 this fell into a legacy path that CREATED a fresh
-          // Discount with a now+14d window — a phantom offer the chain no
-          // longer lists. Every adapter is display-first now, so the right
-          // move is to remember the match (MatchCache below) and stop: the
-          // next ingest that sees the name resolves instantly, with real data.
+          // Ended since it was queued. The match is remembered: the next ingest
+          // that sees the name resolves at once, with real data.
           console.log('   ↪ no live productless row — match cached, no offer written');
           unclaimed++;
-        }
-
-        // MatchCache — next adapter run for the same rawName hits this and skips the LLM.
-        await prisma.matchCache.upsert({
-          where: { rawName_supermarket: { rawName: pm.rawName, supermarket: CHAIN } },
-          create: {
-            rawName: pm.rawName,
-            supermarket: CHAIN,
-            productId: chosenProductId,
-            brandToken: normalizeBrandToken(pm.brand || pm.rawName.split(/\s+/)[0]) || null,
-            source: 'llm',
-          },
-          update: { productId: chosenProductId, lastUsedAt: new Date(), source: 'llm' },
-        });
-
-        // PriceSnapshot — only when the offer is live (a queued price from an
-        // expired offer is not today's price) and only when it actually moved.
-        if (claimed > 0) {
-          const last = await prisma.priceSnapshot.findFirst({
-            where: { productId: chosenProductId, supermarket: CHAIN },
-            orderBy: { recordedAt: 'desc' },
-          });
-          if (!last || last.price !== pm.rawPrice) {
-            await prisma.priceSnapshot.create({
-              data: {
-                productId: chosenProductId,
-                supermarket: CHAIN,
-                price: pm.rawPrice,
-                // PendingMatch carries no originalPrice — single-price (ΜΟΝΟ-style).
-                isDiscounted: false,
-              },
-            });
-          }
         }
 
         // Drop the resolved PendingMatch.

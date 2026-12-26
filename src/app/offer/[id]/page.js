@@ -1,5 +1,4 @@
 import prisma from "@/lib/prisma";
-import { formatPrice } from "@/lib/format-price";
 import { notFound } from "next/navigation";
 import OfferClientContent from "./OfferClientContent";
 import { getPriceComparison } from "@/actions/get-price-comparison";
@@ -7,6 +6,10 @@ import { getOfferPriceTimeline } from "@/actions/get-price-timeline";
 import { getSimilarOffers } from "@/actions/get-similar-offers";
 import { cache } from 'react';
 import { SUPERMARKETS } from "@/lib/constants";
+import { nameWithNote } from "@/lib/sticker";
+import { isEnded } from "@/lib/expiry-label";
+import { LIST_COLUMNS } from "@/lib/api/deal-card";
+import { offerDescription, offerJsonLd, scriptJson } from "./offer-seo";
 
 // One primary-key read per request (React cache shares it between metadata and
 // the page). Not unstable_cache: that is stale-while-revalidate, and the first
@@ -15,11 +18,8 @@ import { SUPERMARKETS } from "@/lib/constants";
 const getCachedOffer = cache((id) =>
   prisma.discount.findUnique({
     where: { id },
-    include: {
-      store: true,
-      leaflet: true,
-      product: true
-    }
+    // All of it goes to the phone as text: only what the page shows.
+    select: { ...LIST_COLUMNS, isActive: true, store: { select: { name: true } } }
   })
 );
 
@@ -35,22 +35,14 @@ export async function generateMetadata({ params }) {
   if (!offer) return { title: "Προσφορά μη διαθέσιμη" };
 
   const storeName = offer.store?.name || "Σούπερ Μάρκετ";
-  const title = offer.productName;
-  
-  const formatDate = (date) => {
-    if (!date) return "";
-    const d = new Date(date);
-    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-  };
-
-  // SEO honesty: only chain-published end dates reach metadata — a fabricated
-  // +14d default in Google results would be a public false promise.
-  const expiryStr = offer.datesFromSource && offer.validUntil ? ` έως ${formatDate(offer.validUntil)}` : "";
-  const description = `${offer.productName} στα ${storeName}. Τιμή: ${formatPrice(offer.discountedPrice)} (${offer.discountPercent}% έκπτωση)${expiryStr}.`;
+  const title = nameWithNote(offer.productName, offer.description);
+  const description = offerDescription(offer, storeName);
 
   return {
     title,
     description,
+    // An ended offer keeps its page (shared links, the list) but leaves the results.
+    robots: isEnded(offer) ? { index: false, follow: true } : undefined,
     alternates: {
       canonical: `/offer/${id}`,
     },
@@ -97,34 +89,11 @@ export default async function OfferPage({ params }) {
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://prosforespantou.gr";
   const supermarketName = SUPERMARKETS.find(s => s.id === offer.supermarket)?.name || "Σούπερ Μάρκετ";
 
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    "name": offer.productName,
-    "description": offer.description || undefined,
-    "image": offer.imageUrl ? [offer.imageUrl] : undefined,
-    "category": offer.category,
-    "offers": {
-      "@type": "Offer",
-      "price": offer.discountedPrice,
-      "priceCurrency": "EUR",
-      "availability": "https://schema.org/InStock",
-      // Same honesty rule as the metadata: no fabricated validity in JSON-LD.
-      "priceValidUntil": offer.datesFromSource ? toIso(offer.validUntil) : undefined,
-      "seller": { "@type": "Organization", "name": offer.store?.name || supermarketName },
-      "url": `${baseUrl}/offer/${offer.id}`
-    }
-  };
-
-  // Strip undefined
-  const cleanJsonLd = JSON.parse(JSON.stringify(jsonLd));
+  const jsonLd = offerJsonLd(offer, offer.store?.name || supermarketName, `${baseUrl}/offer/${offer.id}`);
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(cleanJsonLd) }}
-      />
+      {jsonLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(jsonLd) }} />}
       <OfferClientContent offer={serializedOffer} comparison={comparison} timeline={timeline} similar={similar} />
     </>
   );

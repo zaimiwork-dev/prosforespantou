@@ -13,6 +13,7 @@
 // shop exposes no barcode.
 import * as cheerio from 'cheerio';
 import fs from 'node:fs';
+import { whyPartial } from './whole-list.mjs';
 
 export const BASE = 'https://www.market-in.gr';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
@@ -54,10 +55,11 @@ export function departmentOf(url) {
   return null;
 }
 
-// «1,99 €» → 1.99; «4,89€ / κιλό» → 4.89 (perKilo). null when unreadable.
+// «1,99 €» → 1.99; «4,89€ / κιλό» → 4.89 (perKilo). null when unreadable: of
+// «12.50 €» only the 50 would fit the pattern.
 export function parsePrice(text) {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
-  const m = t.match(/(\d+(?:\.\d{3})*(?:,\d+)?)\s*€/);
+  const m = t.match(/(?<![\d.,])(\d+(?:\.\d{3})*(?:,\d+)?)\s*€/);
   if (!m) return null;
   const value = Number(m[1].replace(/\./g, '').replace(',', '.'));
   if (!(value > 0)) return null;
@@ -114,22 +116,24 @@ async function fetchText(path, tries = 3) {
 }
 
 // Every page of one listing. complete = the walk saw the stated total (or, with
-// no total stated, ended on a short page).
-export async function walkListing(path) {
+// no total stated, ended on a short page). While the shop says more follow, a page
+// with a card too few is not the end: an item without a price is counted by the
+// shop and unreadable to us (one on page 3 of 10 hid the other seven pages).
+export async function walkListing(path, { getPage = fetchText, wait = () => sleep(PACE_MS) } = {}) {
   const seen = new Map();
   let total = null;
   let pages = 0;
   for (let page = 1; page <= 400; page++) {
     const sep = path.includes('?') ? '&' : '?';
-    const html = await fetchText(page === 1 ? path : `${path}${sep}pageno=${page}`);
+    const html = await getPage(page === 1 ? path : `${path}${sep}pageno=${page}`);
     const parsed = parseListing(html);
     pages++;
     if (page === 1) total = parsed.total;
     let added = 0;
     for (const it of parsed.items) if (!seen.has(it.id)) { seen.set(it.id, it); added++; }
     const expectedPages = total != null ? Math.ceil(total / PAGE_SIZE) : null;
-    if (parsed.items.length < PAGE_SIZE || added === 0 || (expectedPages != null && page >= expectedPages)) break;
-    await sleep(PACE_MS);
+    if (added === 0 || (expectedPages == null ? parsed.items.length < PAGE_SIZE : page >= expectedPages)) break;
+    await wait();
   }
   const items = [...seen.values()];
   const complete = total != null ? items.length >= total : true;
@@ -222,7 +226,18 @@ export async function loadCatalog({ cachePath } = {}) {
   return out;
 }
 
-export const loadOffers = (feed) => walkListing(feed === 'web' ? WEB_ONLY_PATH : LEAFLET_PATH);
+// An offer list that does not say how long it is proves nothing about what is missing
+// from it, so it is not complete (a department of the catalogue may be: nothing ends there).
+export async function loadOffers(feed, walk) {
+  const r = await walkListing(feed === 'web' ? WEB_ONLY_PATH : LEAFLET_PATH, walk);
+  const why = whyPartial({ read: r.items.length, stated: r.total, of: 'offers' });
+  return { ...r, complete: why.length === 0, why };
+}
+
+// «No offers today», in the shop's own number. Only of the web-only list, which often is
+// empty: of the leaflet it is a failure, as at Μασούτης, for one bad answer would end
+// every offer of the store.
+export const saysNoOffers = (feed, { total, items }) => feed === 'web' && total === 0 && items.length === 0;
 
 // Listings carry 200×200 thumbnails; the product page has the 800×800 photo,
 // named by a different product code (/Images/Products/<code>_1.jpg), so it can
@@ -234,5 +249,4 @@ export async function largeImage(productUrl) {
   return m ? new URL(m[1], BASE).href : null;
 }
 
-export const isThumb = (url) => /\/Images\/Products\/Thumbs\//i.test(String(url ?? ''));
 export { sleep, PACE_MS };

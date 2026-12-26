@@ -6,6 +6,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { Chain } from '@/lib/api';
+import { dealsLink } from '@/components/deals/deals-link';
 import { Fonts, Radius, Space, useType, useColors, type Palette, readableOn } from '@/constants/theme';
 import { formatCount } from './count';
 import { ArrowRightIcon, GearIcon, ListIcon, SearchIcon } from './icons';
@@ -110,7 +111,7 @@ export function ChainStrip({ chains }: { chains: Chain[] }) {
       contentContainerStyle={{ paddingHorizontal: Space[4], gap: Space[3] }}
       renderItem={({ item: c }) => (
         <Pressable
-          onPress={() => router.navigate({ pathname: '/deals', params: { chain: c.id } })}
+          onPress={() => router.navigate(dealsLink({ chain: c.id }))}
           accessibilityRole="button"
           accessibilityLabel={`${c.name}, ${c.offers} προσφορές`}
           style={({ pressed }) => [s.chainTile, pressed && s.pressed]}>

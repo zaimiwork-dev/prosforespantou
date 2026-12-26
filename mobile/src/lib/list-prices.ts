@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ItemPrices } from '@shared/list-basket';
 import { api } from './api';
 import type { ListItem } from './shopping-list';
+const MAX_IDS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // `extraIds`: offers that are not on the list but priced with it in the same
@@ -14,9 +15,10 @@ export function useListPrices(items: ListItem[], extraIds: string[] = []): Recor
   // Sorted, so the same list asks the same (edge-cached) URL.
   // Offer ids only: a line added at its regular price («shelf:…», item page)
   // is no offer, and one non-uuid id made the server refuse the whole request.
+  // So does a 101st id: the list's own offers first, then the guesses.
   const extraKey = extraIds.join(',');
   const idsKey = useMemo(
-    () => [...new Set([...items.map((i) => i.id), ...(extraKey ? extraKey.split(',') : [])].filter((id) => UUID.test(id)))].sort().join(','),
+    () => [...new Set([...items.map((i) => i.id), ...(extraKey ? extraKey.split(',') : [])].filter((id) => UUID.test(id)))].slice(0, MAX_IDS).sort().join(','),
     [items, extraKey],
   );
   useEffect(() => {

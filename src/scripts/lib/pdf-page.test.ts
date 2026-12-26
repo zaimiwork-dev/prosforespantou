@@ -26,6 +26,25 @@ function smallPdf(): Buffer {
   return Buffer.from(out, 'latin1');
 }
 
+// Four pages saved «for fast web view»: the list of pages first, their words after it.
+function webPdf(): Buffer {
+  const pages = [1, 2, 3, 4];
+  const words = pages.map((no) => `BT /F1 20 Tf 30 210 Td (page ${no}) Tj ET`);
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pages.map((no) => `${3 + no} 0 R`).join(' ')}] /Count 4 >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
+    ...pages.map((no) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents ${7 + no} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`),
+    ...words.map((w) => `<< /Length ${w.length} >>\nstream\n${w}\nendstream`),
+  ];
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n`;
+  let out = '%PDF-1.4\n';
+  const at = objects.map((o, i) => { if (i === 7) out += trailer; const offset = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return offset; });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}${trailer}startxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, 'latin1');
+}
+
 describe('openPdf', () => {
   it('gives the words, the boxes and the pictures with their places, y from the top', async () => {
     const pdf = await openPdf(smallPdf());
@@ -68,6 +87,15 @@ describe('openPdf', () => {
 
   it('says so when a file is no PDF', async () => {
     await expect(openPdf(Buffer.from('<html>Access denied</html>'))).rejects.toThrow('does not open as a PDF');
+  });
+
+  it('says so when the end of the file did not arrive, instead of showing empty pages', async () => {
+    const whole = webPdf();
+    const pdf = await openPdf(whole);
+    expect([1, 2, 3, 4].map((no) => pdf.readPage(no).runs[0]?.text)).toEqual(['page 1', 'page 2', 'page 3', 'page 4']);
+    pdf.close();
+    // Without its end PDFium opens it with four pages, the last one without a word.
+    await expect(openPdf(whole.subarray(0, whole.indexOf('11 0 obj')))).rejects.toThrow('cut off');
   });
 });
 

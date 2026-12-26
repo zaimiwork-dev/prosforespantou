@@ -14,18 +14,42 @@ function checkDigitOk(code: string): boolean {
   return (10 - (sum % 10)) % 10 === check;
 }
 
+// One number, several spellings: Μασούτης and Wolt fill an EAN-8 with zeros up
+// to 13 digits, an American barcode comes with 12 or 13. On 2026-12-25 158 of
+// our 385 EAN-8 numbers stood in both spellings, and code that compared the text
+// took them for two products. So codes are compared in ONE spelling: 8 digits
+// for an 8-digit number, 13 for the rest, 14 only with a real leading digit.
+// What no store writes as a barcode (letters, other lengths, a row of zeros)
+// comes back as it is. normalizeBarcode (scripts/lib/ingest-offers) is another
+// thing: it decides what is STORED, and that text is part of a unique key.
+export function agreedGtin(raw: string): string {
+  if (!/^(?:\d{8}|\d{12,14})$/.test(raw)) return raw;
+  const number = raw.replace(/^0+/, '');
+  if (number.length < 8) return raw;
+  return number.length === 8 ? number : number.padStart(13, '0');
+}
+
+// Every spelling a maker's barcode may be stored in, the one asked for first.
+// A store's private code has only its own: nothing else may be found by it.
+export function gtinForms(raw: string): string[] {
+  if (!isUniversalGtin(raw)) return [raw];
+  const number = agreedGtin(raw.trim()).replace(/^0+/, '');
+  const lengths = [8, 13, 12, 14].filter((n) => n >= number.length);
+  return [...new Set([raw, ...lengths.map((n) => number.padStart(n, '0'))])];
+}
+
 export function isUniversalGtin(raw: unknown): boolean {
-  const code = String(raw ?? '').trim();
-  if (!/^\d+$/.test(code) || !checkDigitOk(code)) return false;
+  const read = String(raw ?? '').trim();
+  if (!/^(?:\d{8}|\d{12,14})$/.test(read) || !checkDigitOk(read)) return false;
+  // The number decides, not its spelling: «0000021011337» is the private code
+  // 21011337 (2026-12-25). A carton's 14 digits hold the number it packs.
+  const code = agreedGtin(read);
+  const number = code.length === 14 ? agreedGtin(code.slice(1)) : code;
   // A placeholder, not a barcode: «0000000000000» passes the check digit and
   // sat on a Μασούτης watermelon record (2026-12-07). The shortest real code is
   // an EAN-8, so fewer than 8 digits after the leading zeros is never one.
-  if (code.replace(/^0+/, '').length < 8) return false;
-  switch (code.length) {
-    case 8: return !/^[02]/.test(code); // EAN-8 0/2: restricted circulation
-    case 12: return !/^[245]/.test(code); // UPC-A 2 weight, 4 in-store, 5 coupon
-    case 13: return !/^(2|0[245]|98|99)/.test(code); // in-store, padded UPC 2/4/5, coupons/receipts
-    case 14: return code[0] !== '0' || isUniversalGtin(code.slice(1));
-    default: return false;
-  }
+  if (number.replace(/^0+/, '').length < 8) return false;
+  return number.length === 8
+    ? !/^[02]/.test(number) // EAN-8 0/2: restricted circulation
+    : !/^(2|0[245]|98|99)/.test(number); // in-store, UPC 2 weight / 4 in-store / 5 coupon, coupons/receipts
 }

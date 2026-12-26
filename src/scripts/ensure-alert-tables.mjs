@@ -77,6 +77,8 @@ try {
   // The store's own item name on its item-code record (same day, additive):
   // barcode matching by exact name needs it (lib/barcode-links).
   await client.query(`ALTER TABLE "chain_product_mappings" ADD COLUMN IF NOT EXISTS "item_name" TEXT`);
+  // «Μόνο στα καταστήματά μου» (2026-12-09).
+  await client.query(`ALTER TABLE "product_watches" ADD COLUMN IF NOT EXISTS "chains" TEXT[] DEFAULT ARRAY[]::TEXT[]`);
   // Foreign keys (no IF NOT EXISTS for constraints in Postgres: check first).
   const fks = await client.query(`SELECT conname FROM pg_constraint WHERE conname IN ('product_watches_device_id_fkey', 'product_watches_subscriber_id_fkey')`);
   const have = new Set(fks.rows.map((r) => r.conname));

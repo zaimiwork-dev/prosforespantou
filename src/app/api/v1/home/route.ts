@@ -15,6 +15,7 @@ export async function GET() {
       getTopDeals(20),
       getEndingSoonDeals(10),
     ]);
+    if (counts.total === 0) return fail(500, 'home unavailable'); // a failed read, as in /feed
     return ok({
       total: counts.total,
       counts: { bySupermarket: counts.bySupermarket, byCategory: counts.byCategory },

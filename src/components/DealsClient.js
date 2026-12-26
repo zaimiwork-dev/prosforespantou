@@ -12,9 +12,7 @@ import { ShoppingList } from "@/components/ShoppingList";
 import { PreferredStoresSheet } from "@/components/PreferredStoresSheet";
 import { SiteHeader } from "@/components/SiteHeader";
 import { DealGrid } from "@/components/DealGrid";
-import { dedupeDeals } from "@/lib/dedupe-deals";
-import { interleaveByCategory } from "@/lib/interleave-deals";
-import { spreadFamilies } from "@/lib/deal-family";
+import { appendPage } from "@/components/deal-pages";
 import { Sheet } from "@/components/Sheet";
 import { Icon } from "@/components/Icons";
 import { SUPERMARKETS, CATEGORIES } from "@/lib/constants";
@@ -31,10 +29,15 @@ const SORTS = [
 ];
 
 export default function DealsClient({ initial }) {
-  const [discounts, setDiscounts] = useState(initial.deals);
+  // Default (hot) view: departments rotate and same-brand rows are spaced out, so
+  // no single one floods the first screenful. Explicit sorts render exactly what
+  // the user asked for.
+  const [discounts, setDiscounts] = useState(() => appendPage([], initial.deals, (initial.sort || "hot") === "hot"));
   const [totalCount, setTotalCount] = useState(initial.total);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // The list for the chosen filters did not arrive (no signal).
+  const [failed, setFailed] = useState(false);
   const [offset, setOffset] = useState(initial.deals.length);
   const [hasMore, setHasMore] = useState(initial.deals.length < initial.total);
 
@@ -52,6 +55,8 @@ export default function DealsClient({ initial }) {
   // Two cursors for the blended default view: one into the shopper's own
   // chains, one into everyone else's (see actions/get-blended-deals).
   const streamRef = useRef({ mine: 0, rest: 0 });
+  // The newest request; an older answer is for filters no longer on the screen.
+  const requestRef = useRef(0);
 
   // «Τα καταστήματά μου» leads the default order instead of filtering it.
   // Measured 2026-09-16: as a WHERE clause it showed an ΑΒ+Lidl shopper 471
@@ -64,8 +69,10 @@ export default function DealsClient({ initial }) {
 
   const load = useCallback(
     async (reset) => {
+      const request = ++requestRef.current;
       if (reset) setLoading(true);
       else setLoadingMore(true);
+      setFailed(false);
 
       try {
         const currentOffset = reset ? 0 : offset;
@@ -80,6 +87,7 @@ export default function DealsClient({ initial }) {
             mineOffset: cursor.mine,
             restOffset: cursor.rest,
           });
+          if (request !== requestRef.current) return;
           streamRef.current = { mine: res.mineOffset, rest: res.restOffset };
           deals = res.deals;
           total = res.total;
@@ -93,6 +101,7 @@ export default function DealsClient({ initial }) {
             sortBy,
             selectedSMs.length > 0 ? selectedSMs : undefined
           );
+          if (request !== requestRef.current) return;
           deals = res.deals;
           total = res.total;
           setHasMore(currentOffset + deals.length < total);
@@ -110,9 +119,16 @@ export default function DealsClient({ initial }) {
           });
         }
         setOffset(currentOffset + deals.length);
-        setDiscounts(reset ? deals : (prev) => [...prev, ...deals]);
+        setDiscounts((prev) => appendPage(reset ? [] : prev, deals, sortBy === "hot"));
       } catch (e) {
         console.error(e);
+        if (request !== requestRef.current) return;
+        // Never the previous filters' offers under the new title.
+        if (reset) {
+          setDiscounts([]);
+          setHasMore(false);
+          setFailed(true);
+        }
       }
       setLoading(false);
       setLoadingMore(false);
@@ -207,10 +223,7 @@ export default function DealsClient({ initial }) {
           <header className="listing-head">
             <h1>{title}</h1>
             <div className="count">
-              {totalCount.toLocaleString("el-GR")} προσφορές
-              {preferredStores.length > 0 && selectedSMs.length === 0 && (
-                <> · από {preferredStores.length} αγαπημένα καταστήματα</>
-              )}
+              {!failed && `${totalCount.toLocaleString("el-GR")} προσφορές`}
             </div>
           </header>
 
@@ -276,13 +289,7 @@ export default function DealsClient({ initial }) {
           )}
 
           <DealGrid
-            // Default (hot, no category filter) view rotates across categories
-            // so no single department floods the first screenful, then spaces
-            // out same-brand rows (lib/deal-family spreadFamilies; keeps every
-            // row). Explicit sorts/filters render exactly what the user asked for.
-            deals={sortBy === "hot"
-              ? spreadFamilies(interleaveByCategory(dedupeDeals(discounts)))
-              : dedupeDeals(discounts)}
+            deals={discounts}
             loading={loading}
             loadingMore={loadingMore}
             hasMore={hasMore}
@@ -290,9 +297,10 @@ export default function DealsClient({ initial }) {
             onLoadMore={handleLoadMore}
             onAdd={addItem}
             onSelect={setSelectedProduct}
-            emptyTitle="Δεν βρέθηκαν προσφορές"
-            emptyText="Δοκίμασε να καθαρίσεις κάποιο φίλτρο ή να αλλάξεις ταξινόμηση."
-            onClearFilters={hasActiveFilters ? handleClearFilters : null}
+            emptyTitle={failed ? "Κάτι πήγε στραβά" : "Δεν βρέθηκαν προσφορές"}
+            emptyText={failed ? "Οι προσφορές δεν φορτώθηκαν." : "Δοκίμασε να καθαρίσεις κάποιο φίλτρο ή να αλλάξεις ταξινόμηση."}
+            onRetry={failed ? () => load(true) : null}
+            onClearFilters={hasActiveFilters && !failed ? handleClearFilters : null}
           />
         </div>
       </main>
@@ -309,7 +317,7 @@ export default function DealsClient({ initial }) {
               </button>
             )}
             <button type="button" className="btn btn-primary" onClick={() => setIsFilterOpen(false)}>
-              {loading ? "Φόρτωση…" : `Δες ${totalCount.toLocaleString("el-GR")} προσφορές`}
+              {loading ? "Φόρτωση…" : failed ? "Κλείσιμο" : `Δες ${totalCount.toLocaleString("el-GR")} προσφορές`}
             </button>
           </>
         }

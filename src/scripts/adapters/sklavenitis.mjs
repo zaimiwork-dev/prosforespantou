@@ -35,9 +35,11 @@ import dotenv from 'dotenv';
 import { parseSklavenitisCards, saleNote } from '../lib/sklavenitis-cards.mjs';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
-import { sharpChainImage, sklavenitisOriginal } from '../../lib/chain-images.ts';
+import { photoSource, sharpChainImage } from '../../lib/chain-images.ts';
 import { installProxyFromEnv } from '../lib/proxy-fetch.mjs';
-import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
+import { envInt, fetchWithBackoff, openPage, pace, SiteClosed } from '../lib/polite-http.mjs';
+import { wholeNumber } from '../lib/greek-number.mjs';
+import { whyPartial } from '../lib/whole-list.mjs';
 
 dotenv.config({ path: '.env.local' });
 
@@ -61,21 +63,6 @@ const HEADERS = {
   Referer: 'https://www.sklavenitis.gr/',
 };
 
-function parseEur(s) {
-  if (!s) return null;
-  const m = String(s).replace(/\s/g, '').match(/(\d+(?:[.,]\d+)?)/);
-  if (!m) return null;
-  return parseFloat(m[1].replace(',', '.'));
-}
-
-// "12.345 προϊόντα" / "12 προϊόντα" → 12345 / 12
-function parseGreekInt(s) {
-  if (!s) return null;
-  const m = String(s).match(/([0-9][0-9.]*)/);
-  if (!m) return null;
-  return parseInt(m[1].replace(/\./g, ''), 10);
-}
-
 // "/trofima-pantopoleioy/ntomatika/ntomata-passata/-8494791/" →
 // "trofima-pantopoleioy/ntomatika" — the RAW slug pair, passed through as the
 // chain's native category label. The per-chain map in
@@ -98,7 +85,7 @@ async function fetchPage(pg) {
   const url = `${BASE}?pg=${pg}`;
   const res = await fetchWithBackoff(url, { headers: HEADERS }, { label: `Sklavenitis page ${pg}`, retries: 1 });
   if (!res.ok) throw new Error(`page ${pg} HTTP ${res.status}`);
-  return res.text();
+  return openPage(await res.text());
 }
 
 // Card parsing lives in lib/sklavenitis-cards (shared with the full catalog;
@@ -114,7 +101,7 @@ function extractItemsFromHtml(html) {
     unit: c.unit,
     note: saleNote(c),
     href: c.href,
-    // 450 px, not the list thumbnail (lib/chain-images, owner 12-03).
+    // 480 px, not the list thumbnail (lib/chain-images, owner 12-03).
     imageUrl: sharpChainImage(c.imageUrl),
   }));
 }
@@ -122,10 +109,10 @@ function extractItemsFromHtml(html) {
 function readTotalCount(html) {
   // Since 2026-12: «<span class="seen">30</span> από <span class="remain">2622</span> προϊόντα».
   const now = html.match(/class="remain">\s*([0-9][0-9.]*)\s*</);
-  if (now) return parseGreekInt(now[1]);
+  if (now) return wholeNumber(now[1]);
   // Before: "24 από τα 2.895 προϊόντα"
   const m = html.match(/από\s*τα\s*([0-9][0-9.]*)\s*προϊ/);
-  return m ? parseGreekInt(m[1]) : null;
+  return m ? wholeNumber(m[1]) : null;
 }
 
 function toOfferItem(raw) {
@@ -151,7 +138,8 @@ function toOfferItem(raw) {
  * sells out, the rest slide one place up), so a walk can step over a few: on
  * 2026-12-22 it read 3,256 of 3,284 and 28 live offers were ended. The store
  * states how many it lists, so a short walk is repeated and the walks merged;
- * still short after MAX_WALKS = partial, and a partial read ends no offer.
+ * still short after MAX_WALKS = partial, and a partial read ends no offer. So is one
+ * without that number: the last redesign took it from its old place (2026-12-05).
  */
 export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_PAGES, wait = () => pace(PACE_MS, JITTER_MS), log = console.log }) {
   const byCode = new Map();
@@ -167,7 +155,7 @@ export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_
     for (let page = 1; page <= maxPages; page++) {
       const html = await getPage(page);
       if (page === 1) {
-        total = readTotalCount(html);
+        total = readTotalCount(html) ?? total;
         log(`   total reported: ${total ?? '?'} offers`);
       }
       const items = extractItemsFromHtml(html);
@@ -189,13 +177,8 @@ export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_
     if (!short()) break;
   }
 
-  const partial = short();
-  return {
-    items: [...byCode.values()],
-    total,
-    partial,
-    warnings: partial ? [`Read ${byCode.size} of the ${total} offers the store lists, after ${MAX_WALKS} walks.`] : [],
-  };
+  const warnings = whyPartial({ read: byCode.size, stated: total, of: 'offers', limit });
+  return { items: [...byCode.values()], total, partial: warnings.length > 0, warnings };
 }
 
 export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {
@@ -220,7 +203,11 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
     return { healthOk: true, skipped: true, scrapedItems: 0, matched: 0, errors: 0, warnings: [] };
   }
 
-  const { items: found, partial, warnings } = await collectOffers({ getPage: fetchPage, limit });
+  const { items: found, partial, warnings } = await collectOffers({ getPage: fetchPage, limit }).catch((e) => {
+    if (!(e instanceof SiteClosed)) throw e;
+    console.log(`   ${e.message}`);
+    return { items: [], partial: true, warnings: [e.message] };
+  });
 
   let offers = found.map(toOfferItem).filter((it) => it && it.name && it.price > 0);
   if (offers.length > limit) offers = offers.slice(0, limit);
@@ -235,8 +222,10 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
       chain: 'sklavenitis',
       items: offers,
       match: (u) => u.includes('sklavenitis.gr'),
-      // From the 1600 px original; the mirror keeps an 800 px WebP.
-      rewrite: sklavenitisOriginal,
+      // From the 960 px one; the mirror keeps an 800 px WebP.
+      rewrite: photoSource,
+      // The offers wait for this: what is not copied by then links the store's 480 px.
+      until: Date.now() + 40 * 60_000,
     });
     mirrorWarnings = mirror.warnings;
   }

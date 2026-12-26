@@ -1,5 +1,10 @@
 // The dates a store prints are days in Greece. Shared by the importers.
 
+/** Today in Athens, «2026-12-24». */
+export function athensToday(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
 /** A wall-clock time in Athens → Date, with the right offset for that day (+02:00 winter, +03:00 summer). */
 export function athensTime(yyyy, mm, dd, h = 0, mi = 0, ss = 0) {
   const two = (n) => String(n).padStart(2, '0');

@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { ShoppingList } from "@/components/ShoppingList";
 import { OfferDetails } from "@/components/OfferDetails";
 import { recordInterest, WEIGHT } from "@/lib/interest-profile";
+import { offerCategory } from "@/lib/display-category";
 
 // Thin shell: header + back link around the shared OfferDetails component.
 // All offer content (image, price, dates, verdict, comparison) lives there,
@@ -18,7 +19,7 @@ export default function OfferClientContent({ offer, comparison = [], timeline = 
   // Direct page views (shared links, SEO) count as interest too — the sheet
   // path records its own.
   useEffect(() => {
-    recordInterest({ category: offer.category, productName: offer.productName }, WEIGHT.view);
+    recordInterest({ category: offerCategory(offer), productName: offer.productName }, WEIGHT.view);
   }, [offer.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (

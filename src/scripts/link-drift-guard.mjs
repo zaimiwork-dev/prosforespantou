@@ -30,19 +30,24 @@ try {
   })).filter((l) => !DRIFT_EXEMPT_MODELS.has(l.model));
 
   // Each code's name today: the store's own name kept by the catalogue runs,
-  // else the newest offer row's name.
-  const current = new Map();
-  const offers = await prisma.discount.findMany({
-    where: { chainItemcode: { not: null } },
-    select: { supermarket: true, chainItemcode: true, productName: true },
-    orderBy: { updatedAt: 'asc' },
-  });
-  for (const d of offers) current.set(`${d.supermarket}#${d.chainItemcode}`, d.productName);
-  const mappings = await prisma.chainProductMapping.findMany({
-    where: { itemName: { not: null } },
-    select: { supermarket: true, chainItemcode: true, itemName: true },
-  });
-  for (const m of mappings) current.set(`${m.supermarket}#${m.chainItemcode}`, m.itemName);
+  // else the newest offer row's name. Asked only for the codes of these links:
+  // reading every offer ever seen and every mapping brought ~140,000 rows a night.
+  const names = await prisma.$queryRaw`
+    WITH used AS (
+      SELECT chain_a AS chain, code_a AS code FROM comparison_verdicts
+      WHERE verdict = 'same' AND code_a IS NOT NULL AND code_b IS NOT NULL AND model <> ALL (${[...DRIFT_EXEMPT_MODELS]}::text[])
+      UNION SELECT chain_b, code_b FROM comparison_verdicts
+      WHERE verdict = 'same' AND code_a IS NOT NULL AND code_b IS NOT NULL AND model <> ALL (${[...DRIFT_EXEMPT_MODELS]}::text[])
+    ), named AS (
+      SELECT u.chain, u.code, m.item_name FROM used u
+      LEFT JOIN chain_product_mappings m ON m.supermarket = u.chain AND m.chain_itemcode = u.code
+    )
+    SELECT chain, code, item_name AS name FROM named WHERE item_name IS NOT NULL
+    UNION ALL
+    (SELECT DISTINCT ON (n.chain, n.code) n.chain, n.code, d.product_name
+     FROM named n JOIN discounts d ON d.supermarket = n.chain AND d.chain_itemcode = n.code
+     WHERE n.item_name IS NULL ORDER BY n.chain, n.code, d.updated_at DESC)`;
+  const current = new Map(names.map((n) => [`${n.chain}#${n.code}`, n.name]));
 
   const drifted = links.filter((l) => linkDrifted(l, current.get(`${l.chainA}#${l.codeA}`), current.get(`${l.chainB}#${l.codeB}`)));
   console.log(`🔗 link drift: ${drifted.length} of ${links.length} checked links now join two different products`);

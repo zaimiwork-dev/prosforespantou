@@ -197,8 +197,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
 .btn-primary:hover { background: var(--brand-2); }
 .btn-accent { background: var(--accent); color: #fff; }
 .btn-accent:hover { background: var(--accent-2); }
-.btn-ghost { color: var(--ink); background: transparent; }
-.btn-ghost:hover { background: var(--bg-soft); }
 .btn-outline { border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); }
 .btn-outline:hover { border-color: var(--brand); color: var(--brand); }
 /* An armed destructive action — the second tap of an inline confirmation
@@ -236,26 +234,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
   font-family: var(--font-sans);
   font-weight: 800; font-size: 15px;
   letter-spacing: -0.02em;
-}
-.topbar-search { flex: 1; max-width: 520px; position: relative; }
-.topbar-search input {
-  width: 100%; height: 40px;
-  padding: 0 14px 0 40px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  font-size: 14px; color: var(--ink);
-  transition: border-color .15s, box-shadow .15s;
-}
-.topbar-search input::placeholder { color: var(--ink-4); }
-.topbar-search input:focus {
-  outline: none; border-color: var(--brand);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand) 15%, transparent);
-}
-.topbar-search .search-ico {
-  position: absolute; left: 14px; top: 50%;
-  transform: translateY(-50%); color: var(--ink-3);
-  pointer-events: none;
 }
 .topbar-nav {
   display: flex;
@@ -364,14 +342,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
 /* =========================================================
    Chain tiles
    ========================================================= */
-
-.chains-row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-@media (max-width: 900px)  { .chains-row { grid-template-columns: repeat(3, minmax(0,1fr)); } }
-@media (max-width: 560px)  { .chains-row { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 
 .chain-tile {
   background: var(--surface);
@@ -1109,10 +1079,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
   margin-top: -2px;
   font-variant-numeric: tabular-nums;
 }
-.card-meta {
-  font-size: 11.5px; color: var(--ink-3);
-  display: flex; align-items: center; gap: 6px;
-}
 .card-price-row {
   display: flex; align-items: flex-end;
   justify-content: space-between; gap: 8px;
@@ -1528,12 +1494,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
 .listing-head .count { color: var(--ink-3); font-size: 14px; }
 
 /* Supermarket selector — bold, logo-forward, multi-selectable */
-.sm-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 18px 0 14px;
-}
 .sm-chip {
   position: relative;
   display: inline-flex;
@@ -1598,19 +1558,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
 }
 .sm-chip-all.active .sm-chip-all-icon { color: var(--bg); }
 
-.sm-multi-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  margin-bottom: 8px;
-  border-radius: var(--r-pill);
-  background: color-mix(in oklab, var(--brand) 12%, transparent);
-  color: var(--brand);
-  font-size: 13px;
-  font-weight: 600;
-}
-
 @media (max-width: 600px) {
   .sm-chip {
     padding: 6px 12px 6px 6px;
@@ -1623,14 +1570,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
     overflow: hidden;
     text-overflow: ellipsis;
   }
-}
-
-.filter-bar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 20px;
-  flex-wrap: wrap;
 }
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
@@ -1650,37 +1589,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
   border-color: var(--ink);
 }
 .chip .dot { width: 6px; height: 6px; border-radius: 50%; }
-.chip .chip-count {
-  font-size: 11px; color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-.chip.active .chip-count { color: color-mix(in oklab, var(--bg) 70%, transparent); }
-.filter-bar .divider {
-  width: 1px; height: 20px; background: var(--line);
-  margin: 0 6px;
-}
-.filter-bar .sort-select {
-  margin-left: auto;
-  display: flex; align-items: center; gap: 8px;
-  font-size: 13px; color: var(--ink-2);
-}
-.filter-bar .sort-select select {
-  appearance: none;
-  -webkit-appearance: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  padding: 6px 28px 6px 10px;
-  font: inherit;
-  color: var(--ink);
-  cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
-  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-}
-.filter-bar .sort-select select:hover { border-color: var(--line-2); }
-.filter-bar .sort-select select:focus { outline: 2px solid color-mix(in oklab, var(--brand) 40%, transparent); outline-offset: 2px; }
 
 .pref-banner {
   display: flex; align-items: center; justify-content: space-between;
@@ -1724,7 +1632,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
    ========================================================= */
 
 @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
-.animate-pulse { animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
 
 @keyframes skeleton {
   0% { background-position: 200% 0; }
@@ -1740,9 +1647,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
   animation: spin 0.8s linear infinite;
   display: inline-block;
 }
-
-.hstack { display: flex; align-items: center; gap: 8px; }
-.vstack { display: flex; flex-direction: column; gap: 8px; }
 .muted  { color: var(--ink-3); }
 .nowrap { white-space: nowrap; }
 

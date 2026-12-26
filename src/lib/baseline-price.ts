@@ -57,6 +57,14 @@ export const SHELF_HISTORY_DAYS = 400;
 /** How far back a ΜΟΝΟ price is evidence of a standing price (isStandingPrice). */
 export const MONO_HISTORY_DAYS = 180;
 export const NEW_NORMAL_DAYS = 30;
+/**
+ * How long ago the store may have shown the regular price behind «κανονικά».
+ * While an item is on offer most stores publish only the offer, so this reading
+ * is as old as the offer itself: with the comparison's 10 days 600 offers lost a
+ * true «κανονικά ~Y €» in their second week (measured 12-24). A month, then
+ * silence.
+ */
+export const BEFORE_OFFER_MAX_AGE_DAYS = 30;
 
 /**
  * The price that held the most days in the last USUAL_PRICE_WINDOW_DAYS, from
@@ -89,7 +97,7 @@ export function usualShelfPrice(snapshots: ShelfSnapshotInput[], now: Date = new
 
 // The chain's normal shelf price for a product, or null: its usual price
 // (usualShelfPrice), dated by the last catalogue run that had it, and only
-// while the store still lists it (pickShelfRows). `normalSnapshots` must
+// when that is within BEFORE_OFFER_MAX_AGE_DAYS. `normalSnapshots` must
 // already be kind='normal' for that item (any chain; filtered here), with
 // `lastSeenAt` and SHELF_HISTORY_DAYS of history. One product record can hold
 // several items of a chain: pass the offer's own (offerItemSnapshots).
@@ -106,7 +114,7 @@ export function shelfPriceFor({
 }): ShelfPrice | null {
   if (!supermarket) return null;
   const own = normalSnapshots.filter((s) => s.supermarket === supermarket);
-  const row = pickShelfRows({ snapshots: own, excludedChains: [], freshChains, now })[0];
+  const row = pickShelfRows({ snapshots: own, excludedChains: [], freshChains, now, maxAgeDays: BEFORE_OFFER_MAX_AGE_DAYS })[0];
   if (!row) return null;
   return { price: usualShelfPrice(own, now) ?? row.price, checkedAt: row.checkedAt };
 }

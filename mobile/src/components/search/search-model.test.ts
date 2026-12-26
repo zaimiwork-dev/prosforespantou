@@ -11,6 +11,7 @@ import {
   toggle,
   nappySize,
   sizeFacets,
+  wantsCatalog,
 } from './search-model';
 
 const deal = (id: string, over: Partial<DealCard> = {}): DealCard =>
@@ -157,5 +158,21 @@ describe('nappy sizes (persona test r3)', () => {
     expect(sizeFacets(ds)).toEqual([{ id: 'Νο 1', count: 1 }, { id: 'Νο 5', count: 2 }]);
     expect(applyFacets(ds, { chains: [], categories: [], sizes: ['Νο 5'] }).map((d) => d.id)).toEqual(['0', '2']);
     expect(sizeFacets(ds.slice(0, 1))).toEqual([]);
+  });
+});
+
+describe('wantsCatalog', () => {
+  it('asks when nothing found is the thing itself', () => {
+    expect(wantsCatalog(0, 0, 'φέτα', '')).toBe(true);
+    expect(wantsCatalog(12, 0, 'φέτα', '')).toBe(true);
+    expect(wantsCatalog(12, 3, 'φέτα', '')).toBe(false);
+    // An older server does not say how many are full matches.
+    expect(wantsCatalog(12, undefined, 'φέτα', '')).toBe(false);
+  });
+  // «φέτα», then a kind before the catalogue came: asked again. After it came: kept.
+  it('does not ask twice for the same words, only after a cancelled ask', () => {
+    expect(wantsCatalog(5, 0, 'φέτα', '')).toBe(true);
+    expect(wantsCatalog(5, 0, 'φέτα', 'φέτα')).toBe(false);
+    expect(wantsCatalog(5, 0, 'γάλα', 'φέτα')).toBe(true);
   });
 });

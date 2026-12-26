@@ -13,6 +13,8 @@
 // product (.local-scratch/LINK-1123/exact.mjs).
 //
 // Explicit .ts extension: imported by node-run scripts (verify-comparisons.mjs).
+import { percentsIn } from './opposites.ts';
+import { sameSizeByName } from './packaging.ts';
 import { parseName, compareSizes } from './product-linker.ts';
 
 const wordKey = (name: string): { key: string; n: number; size: ReturnType<typeof parseName>['size'] } => {
@@ -28,7 +30,9 @@ export function sameWordsAndSize(nameA: string | null | undefined, nameB: string
   const b = wordKey(nameB);
   // A brand plus at least one more word: «Lacta 85g» alone says too little.
   if (a.n < 2 || b.n < 2) return false;
-  if (compareSizes(a.size, b.size) !== 'same') return false;
+  if (compareSizes(a.size, b.size) !== 'same' || !sameSizeByName(nameA, nameB)) return false;
+  // «Total 0% 1kg» and Bazaar's «Total 1Kg» (the 5%): said by one name only, it is a missing word.
+  if (!percentsIn(nameA)?.length !== !percentsIn(nameB)?.length) return false;
   return a.key === b.key;
 }
 

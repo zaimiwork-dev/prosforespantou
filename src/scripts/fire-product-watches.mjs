@@ -42,7 +42,7 @@ async function sendPushBatch(messages) {
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const { loadItemPrices } = await import('../lib/list-prices.ts');
-  const { decideWatchAlert, alertText, inScope } = await import('../lib/watch-alerts.ts');
+  const { decideWatchAlert, alertText, inScope, mailsTonight } = await import('../lib/watch-alerts.ts');
   const { atChain } = await import('../lib/list-basket.ts');
   const { formatPrice } = await import('../lib/format-price.ts');
   const { SUPERMARKETS } = await import('../lib/constants.js');
@@ -118,9 +118,9 @@ async function run() {
         console.log(`   ⚠️ push batch failed: ${e.message}`);
       }
     }
-    for (const d of alerts) {
+    const mailable = (s) => (s?.confirmedAt && !s.unsubscribedAt ? s.email : null);
+    for (const d of mailsTonight(alerts, (a) => mailable(a.w.subscriber))) {
       const s = d.w.subscriber;
-      if (!s || !s.confirmedAt || s.unsubscribedAt) continue;
       const r = await sendWatchAlertEmail({
         email: s.email, unsubToken: s.unsubToken, title: d.text.title, body: d.text.body, productName: d.w.name, url: d.url,
       }).catch((e) => ({ ok: false, error: e.message }));

@@ -7,6 +7,8 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   const { q = "" } = await searchParams;
   return {
     title: q.trim() ? `"${q}" — Αναζήτηση` : "Αναζήτηση προσφορών",
+    // One page per word anybody types: not for the search engines.
+    robots: { index: false, follow: true },
   };
 }
 
@@ -35,5 +37,6 @@ export default async function SearchRoute({ searchParams }: { searchParams: Prom
   // section to catalog-only items so the two lists never show duplicates.
   const catalogProducts = catalog.products.filter((p) => !p.offer);
 
-  return <SearchPage query={query} deals={deals} more={total > rawDeals.length} catalogProducts={catalogProducts} />;
+  // key: another search starts clean (the box kept the old word after a starter or Back).
+  return <SearchPage key={query} query={query} deals={deals} more={total > rawDeals.length} catalogProducts={catalogProducts} />;
 }

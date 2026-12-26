@@ -87,6 +87,10 @@ describe('balanceByChain', () => {
     const rows = ['m1', 'm2', 'm3', 'a1', 'm4', 'l1'].map((id) => row(id, chainOf(id), id));
     expect(balanceByChain(rows, 2).map((d) => d.id)).toEqual(['m1', 'm2', 'a1', 'l1']);
   });
+  it('and at most so many of one brand in each chain', () => {
+    const rows = [row('m1', 'mymarket', 'ΔΕΛΤΑ Γάλα 1lt'), row('m2', 'mymarket', 'Δέλτα Γιαούρτι'), row('a1', 'ab', 'ΔΕΛΤΑ Γάλα 1lt'), row('m3', 'mymarket', 'ΦΑΓΕ Total')];
+    expect(balanceByChain(rows, 2, 1).map((d) => d.id)).toEqual(['m1', 'a1', 'm3']);
+  });
 });
 
 describe('savingRank', () => {

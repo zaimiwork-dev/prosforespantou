@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useShoppingListStore } from '@/lib/store';
 import { SUPERMARKETS, ACTIVE_SUPERMARKETS, CATEGORIES } from '@/lib/constants';
 import { CategoryIcon } from './CategoryIcon';
 import { Icon } from './Icons';
+import { useDialogFocus } from './use-dialog-focus';
 import { getTextSize, setTextSize } from '@/lib/text-size';
 import { track } from '@/lib/track';
 
@@ -65,8 +66,15 @@ function PreferredStoresSheetInner({ onClose, intro }) {
 
   const picked = local.length + localCats.length;
 
+  const panelRef = useDialogFocus(true);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 1000 }}>
+    <div role="dialog" aria-modal="true" aria-label={intro ? 'Καλώς ήρθες' : 'Οι προτιμήσεις μου'} style={{ position: "fixed", inset: 0, zIndex: 1000 }}>
       {/* Overlay */}
       <div
         onClick={onClose}
@@ -79,7 +87,10 @@ function PreferredStoresSheetInner({ onClose, intro }) {
 
       {/* Sheet */}
       <div
+        ref={panelRef}
+        tabIndex={-1}
         style={{
+          outline: "none",
           position: "absolute",
           top: 0,
           right: 0,

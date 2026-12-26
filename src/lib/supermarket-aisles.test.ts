@@ -28,3 +28,28 @@ describe('groupSupermarketDealsByAisle', () => {
     expect(groups[2].deals.map((deal) => deal.id)).toEqual(['soft', 'soft-2']);
   });
 });
+
+describe('a product with a shelf stands where its shelf says (12-25)', () => {
+  const on = (productName: string, shelf: string, category = 'Κάβα') => {
+    const [browseCat, browseSub] = shelf.split('/');
+    return supermarketAisleKey({ category, productName, product: { browseCat, browseSub } });
+  };
+
+  it('finds the drinks whose name says no kind', () => {
+    expect(on('Amita Χυμός Πορτοκάλι 1L', 'drinks/juice')).toBe('juice');
+    expect(on('Heineken 6x330ml', 'drinks/beer')).toBe('alcohol');
+    expect(on('Αγιωργίτικο Ερυθρό Ξηρό 750ml', 'drinks/wine')).toBe('alcohol');
+    expect(on('Lipton Ice Tea Λεμόνι 500ml', 'drinks/soft')).toBe('soft-drinks');
+    expect(on('Δημητριακά με Κακάο 375g', 'bakery/cereal', 'Πρωινό & Ροφήματα')).toBe('breakfast');
+    expect(on('Λουμίδης Παραδοσιακός 200g', 'drinks/coffee', 'Πρωινό & Ροφήματα')).toBe('coffee');
+  });
+
+  it('without a shelf, ginger is no gin and tonic water no water', () => {
+    const key = (productName: string) => supermarketAisleKey({ category: 'Κάβα', productName });
+    expect(key('Λεμονάδα με Τζίντζερ 330ml')).toBe('soft-drinks');
+    expect(key('Virgin Mojito Αναψυκτικό 330ml')).toBe('soft-drinks');
+    expect(key('Tonic Water 4x250ml')).toBe('soft-drinks');
+    expect(key("Gordon's London Dry Gin 700ml")).toBe('alcohol');
+    expect(key('Τζιν 700ml')).toBe('alcohol');
+  });
+});

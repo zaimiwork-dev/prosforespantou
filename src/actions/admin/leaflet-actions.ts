@@ -6,6 +6,8 @@ import { requireAdmin } from '@/lib/session';
 import { revalidateTag } from 'next/cache';
 import * as Sentry from "@sentry/nextjs";
 import { SUPERMARKETS } from '@/lib/constants';
+import { dayEnd, dayStart } from '@/lib/validations/discount-input';
+import { athensToday } from '../../scripts/lib/athens-dates.mjs';
 import { pruneExpiredDatelessLeaflets } from '@/lib/leaflet-prune';
 
 const leafletSchema = z.object({
@@ -47,8 +49,8 @@ export async function createLeaflet(input) {
       const leaflet = await prisma.leaflet.create({
         data: {
           title,
-          validFrom: validFrom ? new Date(validFrom) : null,
-          validUntil: validUntil ? new Date(validUntil) : null,
+          validFrom: validFrom ? dayStart(validFrom) : null,
+          validUntil: validUntil ? dayEnd(validUntil) : null,
           pdfUrl,
           pageImages: pageImages ?? [],
           autoDeleteDays: validFrom ? null : (autoDeleteDays ?? null),
@@ -82,8 +84,9 @@ export async function listLeaflets() {
           id: l.id,
           title: l.title,
           storeName: l.store?.name ?? '',
-          validFrom: l.validFrom?.toISOString() ?? null,
-          validUntil: l.validUntil?.toISOString() ?? null,
+          // The day in Greece: midnight there is still the day before in London.
+          validFrom: l.validFrom ? athensToday(l.validFrom) : null,
+          validUntil: l.validUntil ? athensToday(l.validUntil) : null,
           pdfUrl: l.pdfUrl,
           createdAt: l.createdAt.toISOString(),
           autoDeleteDays: l.autoDeleteDays,

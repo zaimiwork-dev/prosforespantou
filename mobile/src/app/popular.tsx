@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useSettings } from '@/lib/settings';
 import { DealCardView } from '@/components/deal-card';
+import { StaleBanner } from '@/components/ui/stale-banner';
 import { Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 export default function PopularScreen() {
@@ -57,11 +58,14 @@ export default function PopularScreen() {
       renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
       columnWrapperStyle={styles.row}
       ListHeaderComponent={
-        deals.length > 0 ? (
+        deals.length > 0 || state.stale ? (
           <View style={styles.head}>
-            <Text style={styles.lead}>
-              Προσφορές σε όσα πουλάνε σχεδόν όλα τα σούπερ μάρκετ{only ? ', από τα καταστήματά σου' : ''}.
-            </Text>
+            {state.stale ? <StaleBanner updatedAt={state.updatedAt} onRetry={state.refresh} /> : null}
+            {deals.length > 0 ? (
+              <Text style={styles.lead}>
+                Προσφορές σε όσα πουλάνε σχεδόν όλα τα σούπερ μάρκετ{only ? ', από τα καταστήματά σου' : ''}.
+              </Text>
+            ) : null}
           </View>
         ) : undefined
       }

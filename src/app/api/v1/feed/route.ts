@@ -14,10 +14,32 @@
 // only with consent). Nothing about the shopper is stored by this endpoint.
 // Rules for each rail: lib/feed-sections + actions/get-feed.
 import * as Sentry from '@sentry/nextjs';
+import { after } from 'next/server';
 import { z } from 'zod';
 import { getFeed } from '@/actions/get-feed';
 import { toDealCard } from '@/lib/api/deal-card';
 import { ok, fail, param, timed } from '@/lib/api/respond';
+import { isFirstHour } from '@/lib/quiet-hours';
+import { athensDay } from '@/lib/shared-list';
+
+export const maxDuration = 60; // for the new day's lists below
+
+// A new day is a new copy of every list (lib/shared-list), and the import that
+// builds them comes after 05:00: until then the first visitor of Προσφορές, the
+// website's home or the search built his own. The timer's first call after
+// midnight does it now, once per server; the answer does not wait for it.
+let readyDay = '';
+async function buildNewDay() {
+  const day = athensDay();
+  if (readyDay === day) return;
+  readyDay = day;
+  try {
+    await (await import('@/lib/warm-lists')).warmLists();
+  } catch (error) {
+    readyDay = '';
+    Sentry.captureException(error);
+  }
+}
 
 const Query = z.object({
   chains: z.string().regex(/^[a-z]{2,20}(,[a-z]{2,20}){0,9}$/).optional(),
@@ -27,11 +49,14 @@ const Query = z.object({
   // v=2: the 2026-12-15 home (lib/feed-sections HOME_V2_TITLES). Without it,
   // installed older apps and the weekly email get the rails they know.
   v: z.enum(['2']).optional(),
+  // ping=1: the timer that keeps the app awake (src/scripts/ensure-keep-awake.mjs):
+  // everything is built as for a phone, the answer is one line.
+  ping: z.enum(['1']).optional(),
 });
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const parsed = Query.safeParse({ chains: param(url, 'chains'), cats: param(url, 'cats'), only: param(url, 'only'), v: param(url, 'v') });
+  const parsed = Query.safeParse({ chains: param(url, 'chains'), cats: param(url, 'cats'), only: param(url, 'only'), v: param(url, 'v'), ping: param(url, 'ping') });
   if (!parsed.success) return fail(400, 'invalid query');
 
   try {
@@ -44,6 +69,10 @@ export async function GET(req: Request) {
     });
     const t1 = performance.now();
     if (sections.length === 0) return fail(500, 'feed unavailable');
+    if (parsed.data.ping) {
+      if (isFirstHour()) after(buildNewDay);
+      return timed(ok({ total }, null), { data: t1 - t0 });
+    }
     const body = {
       total,
       sections: sections.map(({ rows, ...s }) => ({ ...s, deals: rows.map((r) => toDealCard(r as never)) })),

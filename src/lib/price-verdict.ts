@@ -85,6 +85,8 @@ export function computeVerdict(
   const max = Math.max(...clean);
   const avg = clean.reduce((s, p) => s + p, 0) / clean.length;
   const epsilon = 0.01;
+  // Under half a cent is the same price; one cent dearer is not «the lowest».
+  const same = 0.005;
 
   const overMin = current - min;
   const overMinPct = min > 0 ? (overMin / min) * 100 : 0;
@@ -99,12 +101,12 @@ export function computeVerdict(
   // Not enough history, or the price never moved → no honest verdict to give.
   // A flat history means "this is just the price", not a deal.
   const minPoints = opts.minPoints ?? MIN_POINTS;
-  if (clean.length < minPoints || max - min <= epsilon) {
+  if (clean.length < minPoints || max - min < epsilon + same) {
     return { verdict: null, ...stats };
   }
 
   let verdict: Verdict;
-  if (overMin <= epsilon) verdict = 'lowest';         // at/below the lowest we've recorded
+  if (overMin < same) verdict = 'lowest';             // at/below the lowest we've recorded
   else if (overMinPct <= 5) verdict = 'good';         // within 5% of the low
   else if (current < avg) verdict = 'fair';           // cheaper than typical, but not a low
   else if (current <= avg + epsilon) verdict = 'meh'; // about average

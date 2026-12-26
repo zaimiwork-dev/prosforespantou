@@ -10,6 +10,7 @@
 import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { isCronCaller } from '@/lib/cron-auth';
 import { listTag, STALE_SECONDS } from '@/lib/shared-list';
 import { warmLists } from '@/lib/warm-lists';
 
@@ -19,7 +20,7 @@ export const maxDuration = 60;
 const Body = z.object({ since: z.number().int().positive() });
 
 export async function POST(req: Request) {
-  if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronCaller(req)) {
     return new Response('Unauthorized', { status: 401 });
   }
   const body = Body.safeParse(await req.json().catch(() => null));

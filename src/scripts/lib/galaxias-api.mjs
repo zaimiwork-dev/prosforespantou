@@ -4,7 +4,8 @@
 // One walk feeds both the offers adapter (adapters/galaxias.mjs) and the
 // regular-price catalogue (galaxias-catalog.mjs). Their item code (sku) IS the
 // product's barcode (EAN-13), so every item compares by barcode.
-import { pace } from './polite-http.mjs';
+import { fetchWithBackoff, pace } from './polite-http.mjs';
+import { whyPartial } from './whole-list.mjs';
 
 const API = 'https://magento2.galaxias.shop/graphql';
 const PAGE_SIZE = 100;
@@ -16,8 +17,8 @@ const FIELDS = [
   'price_range{ minimum_price{ regular_price{ value } } }',
 ].join(' ');
 
-async function query(q, attempt = 1) {
-  const res = await fetch(API, {
+async function query(q) {
+  const res = await fetchWithBackoff(API, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -27,11 +28,7 @@ async function query(q, attempt = 1) {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
     },
     body: JSON.stringify({ query: q }),
-  });
-  if ((res.status === 429 || res.status >= 500) && attempt < 5) {
-    await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
-    return query(q, attempt + 1);
-  }
+  }, { label: 'Γαλαξίας API', retries: 4, timeoutMs: 60_000, baseDelayMs: 4000 });
   if (!res.ok) throw new Error(`Γαλαξίας API HTTP ${res.status}`);
   const j = await res.json();
   if (j.errors?.length) throw new Error(`Γαλαξίας API: ${j.errors[0].message}`);
@@ -40,27 +37,31 @@ async function query(q, attempt = 1) {
 
 /**
  * Every product of the shop. Returns { products, pages, total, partial }.
- * partial = a page failed after retries (the caller must not treat missing
- * items as gone).
+ * partial = a page failed after retries, or came without products while the shop
+ * says more follow (the caller must not treat missing items as gone).
  */
-export async function fetchAllProducts({ paceMs = 700, jitterMs = 400, maxPages = Infinity, log = console.log } = {}) {
-  const first = await query(`{ products(filter: { price: { from: "0" } }, pageSize: ${PAGE_SIZE}, currentPage: 1) { total_count page_info { total_pages } items { ${FIELDS} } } }`);
+export async function fetchAllProducts({ paceMs = 700, jitterMs = 400, maxPages = Infinity, log = console.log, ask = query } = {}) {
+  const first = await ask(`{ products(filter: { price: { from: "0" } }, pageSize: ${PAGE_SIZE}, currentPage: 1) { total_count page_info { total_pages } items { ${FIELDS} } } }`);
   const total = first.products.total_count;
-  const pages = Math.min(first.products.page_info.total_pages, maxPages);
+  const stated = first.products.page_info.total_pages;
+  const pages = Math.min(stated, maxPages);
   const bySku = new Map(first.products.items.map((p) => [p.sku, p]));
-  let partial = false;
+  let read = first.products.items.length ? 1 : 0;
   for (let page = 2; page <= pages; page++) {
     await pace(paceMs, jitterMs);
     try {
-      const d = await query(`{ products(filter: { price: { from: "0" } }, pageSize: ${PAGE_SIZE}, currentPage: ${page}) { items { ${FIELDS} } } }`);
+      const d = await ask(`{ products(filter: { price: { from: "0" } }, pageSize: ${PAGE_SIZE}, currentPage: ${page}) { items { ${FIELDS} } } }`);
       for (const p of d.products.items) bySku.set(p.sku, p);
+      if (d.products.items.length) read++;
+      else log(`   page ${page} came without products`);
     } catch (e) {
-      partial = true;
       log(`   page ${page} failed: ${e.message}`);
     }
     if (page % 10 === 0) log(`   page ${page}/${pages} — ${bySku.size} products`);
   }
-  return { products: [...bySku.values()], pages, total, partial };
+  const why = whyPartial({ read, stated, of: 'pages' });
+  for (const w of why) log(`   ⚠️ ${w} This walk is partial.`);
+  return { products: [...bySku.values()], pages, total, partial: why.length > 0 };
 }
 
 /**
@@ -78,11 +79,6 @@ export async function loadProducts({ cachePath, maxAgeMs = 3 * 3600_000, ...walk
   const r = await fetchAllProducts(walk);
   if (cachePath) fs.writeFileSync(cachePath, JSON.stringify(r));
   return r;
-}
-
-// Today in Athens as 'YYYY-MM-DD' (their promo dates are Greek dates).
-export function athensToday(now = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
 // The department-level category (level 2), as the shop names it.

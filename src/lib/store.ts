@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { SUPERMARKETS } from './constants';
 import { formatPrice } from './format-price';
+import { nameWithNote } from './sticker';
+import { priceNow, type ItemPrices } from './list-basket';
 
 /**
  * Zustand store for managing the user's shopping list.
@@ -11,6 +13,7 @@ interface ShoppingItem {
   id: string;
   productName?: string;
   product_name?: string;
+  description?: string | null;
   discountedPrice?: number;
   discounted_price?: number;
   quantity?: number;
@@ -53,7 +56,7 @@ interface ShoppingListState {
   clearPreferred: () => void;
   togglePreferredCategory: (id: string) => void;
   toggleFavorite: (offer: any) => void;
-  getShareText: () => string;
+  getShareText: (now?: Record<string, Pick<ItemPrices, 'price' | 'live'>>) => string;
 }
 
 export const useShoppingListStore = create<ShoppingListState>()(
@@ -118,20 +121,24 @@ export const useShoppingListStore = create<ShoppingListState>()(
 
       /**
        * Centralized logic to generate a professional share message.
+       * `now`: today's price of each offer (lib/list-prices); one that is over has none.
        */
-      getShareText: () => {
+      getShareText: (now = {}) => {
         const items = get().items;
         if (items.length === 0) return "";
 
-        const total = items.reduce((sum, item) => 
-          sum + (Number(item.discountedPrice || item.discounted_price) * (item.quantity || 1)), 0
-        );
+        const isOver = (item: ShoppingItem) => now[item.id]?.live === false;
+        const cost = (item: ShoppingItem) =>
+          priceNow(Number(item.discountedPrice || item.discounted_price), now[item.id]) * (item.quantity || 1);
+        const total = items.reduce((sum, item) => (isOver(item) ? sum : sum + cost(item)), 0);
 
         const itemsList = items.map(item => {
           const sm = SUPERMARKETS.find(s => s.id === (item.supermarket || item.supermarket_id));
-          const name = item.product?.name || item.productName || item.product_name;
+          // As the list shows it: the offer's own name (the pack this price buys),
+          // and «με Lidl Plus» when not everyone pays it.
+          const name = nameWithNote(item.productName || item.product_name || item.product?.name || '', item.description);
           const qty = item.quantity || 1;
-          const price = formatPrice(Number(item.discountedPrice || item.discounted_price) * qty);
+          const price = isOver(item) ? 'έληξε' : formatPrice(cost(item));
           return `• ${qty}x ${name} (${sm?.short || 'SM'}) - ${price}`;
         }).join('\n');
 

@@ -4,7 +4,7 @@ import { requireAdmin } from '@/lib/session';
 import * as Sentry from '@sentry/nextjs';
 
 export async function getSubscribers() {
-  return await Sentry.withServerActionInstrumentation('getSubscribers', { recordResponse: true }, async () => {
+  return await Sentry.withServerActionInstrumentation('getSubscribers', { recordResponse: false }, async () => {
     try {
       await requireAdmin();
       

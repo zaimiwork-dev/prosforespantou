@@ -19,7 +19,7 @@ dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
-import { mirrorImages } from './lib/mirror-images.mjs';
+import { abPhoto } from '../lib/chain-images.ts';
 import { abItemName } from './lib/ab-name.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
 import { KNOWN_PQ_HASH, resolvePqHash } from './lib/ab-persisted-query.mjs';
@@ -74,28 +74,48 @@ async function fetchList(vars) {
   return j.data?.productList || null;
 }
 
-function pickImage(images) {
-  if (!Array.isArray(images) || !images.length) return null;
-  const pref = ['respListGrid', 'small', 'zoom', 'xlarge'];
-  let url = null;
-  for (const f of pref) { const img = images.find((i) => i.format === f); if (img) { url = img.url; break; } }
-  url = url || images[0].url;
-  return url?.startsWith('http') ? url : `https://www.ab.gr${url}`;
-}
-
 function toCatalogItem(p) {
   const price = p.price?.value;
-  if (!p.code || !p.name || !(price > 0)) return null;
+  const name = abItemName(p);
+  if (!p.code || !name || !(price > 0)) return null;
   return {
     chainItemcode: String(p.code),
-    name: abItemName(p),
+    name,
     price,                                   // regular shelf price
-    imageUrl: pickImage(p.images),
+    imageUrl: abPhoto(p.images),
     brand: p.manufacturerName?.trim() || null,
     barcode: null,                           // AB exposes no GTIN
     aisle: p.firstLevelCategory?.name?.trim() || null, // the department; AB tells no more
     baseline: true,
   };
+}
+
+// Does ΑΒ mark its silent price cuts? On 2026-12-24 some 1,390 items cost exactly
+// 15, 20, 25, 30 or 40 % less than days before, and are not among the ~960 of its
+// list of promotions. ab.gr answers only GitHub, so the run prints what the store
+// says about such prices. Nothing is stored; to be decided from the log.
+async function printPriceMarks(products) {
+  const euro = (s) => parseFloat(String(s ?? '').replace(/[^\d.,]/g, '').replace(',', '.'));
+  const count = (test) => products.filter(test).length;
+  const promos = {};
+  for (const p of products) for (const t of new Set((p.potentialPromotions ?? []).map((x) => x.promotionType))) promos[t] = (promos[t] ?? 0) + 1;
+  console.log(`   price marks on ${products.length} products: wasPrice ${count((p) => p.price?.wasPrice != null)}, showStrikethroughPrice ${count((p) => p.price?.showStrikethroughPrice)}, a lower discounted price ${count((p) => euro(p.price?.discountedPriceFormatted) < p.price?.value - 0.005)}, promotions ${JSON.stringify(promos)}`);
+  const { default: prisma } = await import('../lib/prisma.ts');
+  const fell = await prisma.$queryRaw`
+    SELECT code, was, price FROM (
+      SELECT chain_itemcode AS code, price, recorded_at, lag(price) OVER w AS was, lead(price) OVER w AS next
+      FROM price_snapshots WHERE supermarket = 'ab' AND kind = 'normal' AND recorded_at > now() - interval '60 days'
+      WINDOW w AS (PARTITION BY product_id, chain_itemcode ORDER BY recorded_at)) s
+    WHERE next IS NULL AND price < was * 0.86 AND recorded_at > now() - interval '21 days'`;
+  const byCode = new Map(products.map((p) => [String(p.code), p]));
+  const seen = fell.filter((f) => byCode.has(f.code));
+  console.log(`   the answer's fields: ${Object.keys(products[0] ?? {}).join(', ')}`);
+  console.log(`   ${seen.length} of them fell by 15 % or more in three weeks; what ΑΒ says about eight:`);
+  for (const f of seen.filter((_, i) => i % Math.ceil(seen.length / 8) === 0)) {
+    const p = byCode.get(f.code);
+    const { value, wasPrice, showStrikethroughPrice, discountedPriceFormatted, priceType } = p.price ?? {};
+    console.log(`      ${f.code} «${p.name}» ${f.was} → ${f.price}: ${JSON.stringify({ value, wasPrice, showStrikethroughPrice, discountedPriceFormatted, priceType, promotions: (p.potentialPromotions ?? []).map((x) => x.title || x.description || x.promotionType), badges: p.badges ?? p.badgeBrand ?? null })}`);
+  }
 }
 
 async function getRoots() {
@@ -139,7 +159,8 @@ async function run() {
       for (const p of prods) if (p.code != null) byCode.set(String(p.code), p);
       process.stdout.write(`\r   cat ${code}: p${page + 1}/${pages ?? '?'} — unique total ${byCode.size}     `);
       if (pages != null && page + 1 >= pages) break;
-      if (prods.length === 0) break;
+      // An empty page is not the end while ΑΒ says that more follow (adapters/ab.mjs).
+      if (prods.length === 0 && pages == null) break;
       if (byCode.size >= LIMIT) break;
       await pace(PACE_MS, JITTER_MS);
     }
@@ -151,28 +172,12 @@ async function run() {
   if (items.length > LIMIT) items = items.slice(0, LIMIT);
   console.log(`   ${items.length} catalog products ready`);
 
-  // Self-host AB images — OFF by default: with ~8k products the per-item writes
-  // already fill the job budget, and inline mirroring (1k+ slow uploads) timed
-  // the run out. Images drain separately/incrementally via mirror-catalog
-  // (CHAIN=ab). Set MIRROR_IMAGES=1 to mirror inline (bounded by MIRROR_MAX_NEW).
-  if (!DRY_RUN && process.env.MIRROR_IMAGES === '1') {
-    await mirrorImages({
-      chain: 'ab',
-      items,
-      match: (u) => u.includes('www.ab.gr'),
-      maxNew: parseInt(process.env.MIRROR_MAX_NEW || '800', 10),
-      headers: {
-        'User-Agent': HEADERS['User-Agent'],
-        Accept: 'image/avif,image/webp,image/png,image/*,*/*;q=0.8',
-        'Accept-Language': HEADERS['Accept-Language'],
-        Referer: HEADERS.Referer,
-      },
-    });
-  }
+  await printPriceMarks([...byCode.values()]).catch((e) => console.log(`   price marks: ${e.message}`));
 
   const report = await ingestCatalog({ chain: 'ab', items, dryRun: DRY_RUN, extraWarnings });
   console.log(`\n✅ AB catalog — created=${report.created} existing=${report.existing} mapped=${report.mapped} snapshots=${report.snapshots} err=${report.errors} (of ${report.total})`);
-  process.exit(0);
+  // Red when a list was missing or rows failed, like the other stores' catalogues.
+  process.exit(report.healthOk || DRY_RUN || Number.isFinite(LIMIT) ? 0 : 1);
 }
 
 run().catch((e) => { console.error(`\n❌ ${e.stack || e.message}`); process.exit(1); });

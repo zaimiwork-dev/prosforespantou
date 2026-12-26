@@ -14,6 +14,16 @@ describe('computeVerdict', () => {
     expect(r.percentAboveMin).toBe(0);
   });
 
+  it('does NOT mark "lowest" one cent above the recorded low, whatever the float says', () => {
+    // 3.5 - 3.49 = 0.00999…, 1.5 - 1.49 = 0.01000…: the same cent.
+    expect(computeVerdict(3.5, [3.49, 3.79, 3.99]).verdict).toBe('good');
+    expect(computeVerdict(1.5, [1.49, 1.69, 1.79]).verdict).toBe('good');
+    expect(computeVerdict(3.49, [3.49, 3.79, 3.99]).verdict).toBe('lowest');
+    // And a price that moved by one cent is a flat history in both.
+    expect(computeVerdict(3.49, [3.49, 3.5, 3.5]).verdict).toBeNull();
+    expect(computeVerdict(1.49, [1.49, 1.5, 1.5]).verdict).toBeNull();
+  });
+
   it('does NOT mark "lowest" when current is above the series (the 7.73€ bug)', () => {
     // Cross-chain history low 6.99, but THIS offer is 7.73 — must not be "lowest".
     const r = computeVerdict(7.73, [6.99, 7.2, 7.42]);

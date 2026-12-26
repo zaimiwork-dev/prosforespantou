@@ -1,6 +1,7 @@
 import prisma from '@/lib/prisma';
 import Link from 'next/link';
 import { leaveNewsletter, unsubscribe } from '@/actions/subscribe';
+import { mailToken } from '@/lib/mail-token';
 
 const page = { padding: '64px 16px', maxWidth: 520, margin: '0 auto', textAlign: 'center' as const, fontFamily: 'sans-serif' };
 const homeLink = { background: '#eee', color: '#1c1e24', padding: '12px 24px', borderRadius: 12, textDecoration: 'none', fontWeight: 700 };
@@ -9,8 +10,8 @@ const button = { background: '#e63946', color: '#fff', padding: '14px 28px', bor
 // list=newsletter: the link in the daily offers email — leaves that email only
 // (product alerts keep coming). Without it: no email from us at all.
 export default async function UnsubscribePage({ searchParams }: { searchParams: Promise<{ token?: string; done?: string; list?: string }> }) {
-  const { token, done, list } = await searchParams;
-  if (!token) return <div style={{ padding: 40, textAlign: 'center' }}>Λείπει το διακριτικό</div>;
+  const { token: given, done, list } = await searchParams;
+  if (!given) return <div style={{ padding: 40, textAlign: 'center' }}>Λείπει το διακριτικό</div>;
   const newsletterOnly = list === 'newsletter';
 
   if (done === '1') {
@@ -27,7 +28,8 @@ export default async function UnsubscribePage({ searchParams }: { searchParams: 
     );
   }
 
-  const sub = await prisma.subscriber.findUnique({ where: { unsubToken: token } });
+  const token = mailToken(given);
+  const sub = token && await prisma.subscriber.findUnique({ where: { unsubToken: token } });
   if (!sub) return <div style={{ padding: 40, textAlign: 'center' }}>Μη έγκυρο διακριτικό</div>;
 
   return (

@@ -5,6 +5,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { FeedSection, MetaResponse } from '@/lib/api';
+import { dealsLink } from '@/components/deals/deals-link';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
 import { noteInterest } from '@/lib/interest';
@@ -31,11 +32,11 @@ export function openSeeAll(seeAll: NonNullable<FeedSection['seeAll']>) {
     router.push('/popular');
     return;
   }
-  const params: Record<string, string> = {};
+  const params: Parameters<typeof dealsLink>[0] = {};
   if (seeAll.chain) params.chain = seeAll.chain;
   if (seeAll.category) params.category = seeAll.category;
   if (seeAll.sort) params.sort = seeAll.sort;
-  router.navigate({ pathname: '/deals', params });
+  router.navigate(dealsLink(params));
 }
 
 export function CategoryChips({ categories }: { categories: MetaResponse['categories'] }) {
@@ -55,7 +56,7 @@ export function CategoryChips({ categories }: { categories: MetaResponse['catego
         <Pressable
           onPress={() => {
             noteInterest('filter', { category: c.id });
-            router.navigate({ pathname: '/deals', params: { category: c.id } });
+            router.navigate(dealsLink({ category: c.id }));
           }}
           accessibilityRole="button"
           accessibilityLabel={`${c.full}, ${c.offers} προσφορές`}

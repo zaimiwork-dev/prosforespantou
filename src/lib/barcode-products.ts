@@ -7,6 +7,10 @@
 // Every barcode → Product lookup should go through here: a plain
 // `findUnique({ where: { barcode } })` lands on a hidden merged record and
 // would hang a store's item from it.
+// A barcode is stored with or without its leading zeros (lib/gtin): the spelling
+// asked for wins, then any other spelling of the same number.
+import { gtinForms } from './gtin.ts';
+
 type Db = { $queryRawUnsafe: (query: string, ...values: unknown[]) => Promise<unknown> };
 
 const SQL = `
@@ -27,8 +31,14 @@ export async function productIdsByBarcode(db: Db, barcodes: readonly (string | n
   const list = [...new Set(barcodes.filter((b): b is string => typeof b === 'string' && b.length > 0))];
   const out = new Map<string, string>();
   for (let i = 0; i < list.length; i += 1000) {
-    const rows = (await db.$queryRawUnsafe(SQL, list.slice(i, i + 1000))) as { barcode: string; id: string }[];
-    for (const r of rows) out.set(r.barcode, r.id);
+    const asked = list.slice(i, i + 1000).map((barcode) => ({ barcode, forms: gtinForms(barcode) }));
+    const spellings = [...new Set(asked.flatMap((a) => a.forms))];
+    const rows = (await db.$queryRawUnsafe(SQL, spellings)) as { barcode: string; id: string }[];
+    const idOf = new Map(rows.map((r) => [r.barcode, r.id]));
+    for (const { barcode, forms } of asked) {
+      const stored = forms.find((f) => idOf.has(f));
+      if (stored) out.set(barcode, idOf.get(stored) as string);
+    }
   }
   return out;
 }

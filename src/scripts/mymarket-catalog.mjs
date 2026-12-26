@@ -193,8 +193,11 @@ async function run() {
         );
 
         if (byCode.size >= LIMIT) break;
-        if (cards.length === 0) break;
         if (categoryPages && page >= categoryPages) break;
+        if (cards.length === 0) {
+          extraWarnings.push(`${category.name}: page ${page} of ${categoryPages} is empty; partial catalog.`);
+          break;
+        }
         await pace(PACE_MS, JITTER_MS);
       }
     } catch (e) {

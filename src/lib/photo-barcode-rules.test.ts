@@ -93,6 +93,12 @@ describe('decidePhotoBarcodes', () => {
     expect(r.held.map((h) => h.reason)).toEqual(['same barcode read for item 2', 'same barcode read for item 1']);
   });
 
+  it('a deduced barcode with zeros before it confirms the read (2026-12-25)', () => {
+    const r = decide([item('1', 'Coca-Cola Zero 330ml', [['a', ['54492387']]])], {}, { 1: ['0000054492387'] });
+    expect(r.held).toEqual([]);
+    expect(r.accepted).toEqual([{ code: '1', name: 'Coca-Cola Zero 330ml', barcode: '54492387' }]);
+  });
+
   it('holds a read that contradicts the barcode deduced earlier', () => {
     const r = decide([item('1', 'DROLIO Ελαιόλαδο 1lt', [['a', [DROLIO]]])], {}, { 1: [NOUNOU] });
     expect(r.held[0].reason).toBe(`deduced ${NOUNOU} earlier`);

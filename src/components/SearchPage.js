@@ -66,7 +66,9 @@ export function SearchPage({ query, deals, more = false, catalogProducts = [] })
         <form onSubmit={handleSubmit} style={{ maxWidth: 1200, margin: "0 auto", display: "flex", gap: 10, alignItems: "center" }}>
           <div style={{ position: "relative", flex: 1 }}>
             <input
-              autoFocus
+              // Only the empty screen: over results the keyboard covered them.
+              autoFocus={!query}
+              aria-label="Αναζήτηση προσφορών"
               type="search"
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}

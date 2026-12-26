@@ -4,6 +4,7 @@
 // Behaviour mirrors the website's store (src/lib/store.ts): adding an offer that
 // is already listed raises its quantity; lowering the last unit removes it.
 import { useSyncExternalStore } from 'react';
+import { priceNow, type ItemPrices } from '@shared/list-basket';
 import type { DealCard } from './api';
 import { track } from './analytics';
 import { formatPrice } from './format';
@@ -32,6 +33,8 @@ export type ListItem = {
   // A line the shopper wrote («ψωμί»), not an offer: no store, no price
   // (persona test 2026-12-02 — «πού γράφω ψωμί;»). Never counted or compared.
   note?: boolean;
+  // Whether the offer is over, as the server answered (withPriceNow). Never saved.
+  ended?: boolean;
 };
 
 export const isNote = (i: Pick<ListItem, 'note'>) => i.note === true;
@@ -65,7 +68,9 @@ export function addNote(text: string) {
     return [
       ...items,
       {
-        id: `note:${Date.now().toString(36)}`,
+        // Two lines in the same millisecond must not share an id: ticking or
+        // removing one would take both.
+        id: `note:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         productId: null,
         name,
         chain: null,
@@ -164,7 +169,7 @@ export function replaceNoteWithOffer(noteId: string, offer: ListableOffer, count
 }
 
 /** «Αναίρεση» after a removal: the line goes back where it was. */
-export function putBack(item: ListItem, index: number) {
+export function putBack({ ended: _, ...item }: ListItem, index: number) {
   return store.update((items) => (items.some((i) => i.id === item.id) ? items : [...items.slice(0, index), item, ...items.slice(index)]));
 }
 
@@ -222,7 +227,16 @@ export function removeChecked() {
     .then(() => trackRemoved(gone));
 }
 
-export const isExpired = (item: Pick<ListItem, 'validUntil' | 'datesFromSource'>, now = Date.now()) => {
+/**
+ * The item as the store sells it today: the server's answer (lib/list-prices) over
+ * what was kept when it was added. A store changes the price of a running offer,
+ * gives it more days, or takes it back early. No answer yet: as it was added.
+ */
+export const withPriceNow = (item: ListItem, now: ItemPrices | undefined): ListItem =>
+  now ? { ...item, price: priceNow(item.price, now), ended: !now.live } : item;
+
+export const isExpired = (item: Pick<ListItem, 'validUntil' | 'datesFromSource' | 'ended'>, now = Date.now()) => {
+  if (item.ended !== undefined) return item.ended;
   if (!item.datesFromSource) return false;
   const t = new Date(item.validUntil).getTime();
   return Number.isFinite(t) && t < now;
@@ -269,6 +283,15 @@ ${lines}
 
 Δες περισσότερα στο: ${SITE_ORIGIN}`;
 }
+
+/** For a card: draws again only when THIS offer enters or leaves the list. */
+export const useIsListed = (id: string): boolean => {
+  const has = () => store.get().some((i) => i.id === id);
+  return useSyncExternalStore(store.subscribe, has, has);
+};
+
+/** How many of it are listed now (not a subscription: for a tap). */
+export const listedQuantity = (id: string): number => store.get().find((i) => i.id === id)?.quantity ?? 0;
 
 export function useShoppingList() {
   const items = useSyncExternalStore(store.subscribe, store.get, store.get);

@@ -21,9 +21,13 @@ import { isBrowsePath } from '@/lib/browse-tree';
 
 const id = z.string().regex(/^[a-z]{2,20}$/).optional();
 
+// A list ends here instead of sending the phone to a page that answers 400
+// (My Market alone has 6,000 offers).
+const MAX_OFFSET = 5000;
+
 const Query = z.object({
   limit: z.coerce.number().int().min(1).max(60).default(24),
-  offset: z.coerce.number().int().min(0).max(5000).default(0),
+  offset: z.coerce.number().int().min(0).max(MAX_OFFSET).default(0),
   chain: z.string().regex(/^[a-z]{2,20}(,[a-z]{2,20}){0,9}$/).optional(),
   category: z.string().max(400).optional(),
   sort: z.enum(['hot', 'expiring', 'discount', 'newest', 'price_asc', 'price_desc', 'unit_asc']).default('hot'),
@@ -66,7 +70,7 @@ export async function GET(req: Request) {
     return ok({
       deals: deals.map(toDealCard),
       total,
-      nextOffset: deals.length === q.limit && next < total ? next : null,
+      nextOffset: deals.length === q.limit && next < total && next <= MAX_OFFSET ? next : null,
     });
   } catch (error) {
     Sentry.captureException(error);

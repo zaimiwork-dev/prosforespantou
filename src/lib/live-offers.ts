@@ -70,3 +70,14 @@ type Hot = Pick<LiveOffer, 'id' | 'hotScore' | 'validUntil'>;
 /** The site's default order: hottest first, then ending first. */
 export const byHot = (a: Hot, b: Hot): number =>
   b.hotScore - a.hotScore || a.validUntil - b.validUntil || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+const SOON_DAYS = 7;
+/** «Λήγουν σύντομα»: only an end date the store itself published. Our own default (+14 days) is no deadline. */
+export const endsSoon = (r: Pick<LiveOffer, 'datesFromSource' | 'validUntil'>, now: number): boolean =>
+  r.datesFromSource && r.validUntil > now && r.validUntil <= now + SOON_DAYS * 86_400_000;
+/**
+ * Its order: the first end first, but what a leaflet has besides groceries comes last.
+ * Until 2026-12-25 the row opened with a dress and leggings of Lidl.
+ */
+export const byEnd = (a: Hot & { category: string }, b: Hot & { category: string }): number =>
+  Number(a.category === 'Άλλο') - Number(b.category === 'Άλλο') || a.validUntil - b.validUntil || byHot(a, b);

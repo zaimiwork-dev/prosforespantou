@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atChain, basketText, cheapestLine, cheaperElsewhere, compareBasket, type ItemPrices } from './list-basket';
+import { atChain, basketText, cheapestLine, cheaperElsewhere, compareBasket, priceNow, type ItemPrices } from './list-basket';
 
 const fmt = (n: number) => `${n.toFixed(2).replace('.', ',')} €`;
 const NAMES: Record<string, string> = { ab: 'AB Vassilopoulos', sklavenitis: 'Σκλαβενίτης', masoutis: 'Μασούτης', mymarket: 'My Market', lidl: 'Lidl' };
@@ -10,6 +10,21 @@ const at = (chain: string, price: number, elsewhere: [string, number][] = [], li
   price,
   live,
   elsewhere: elsewhere.map(([c, p]) => ({ chain: c, price: p, kind: 'offer' as const })),
+});
+
+describe('priceNow', () => {
+  it('today’s price; the one it was added at when the offer is over or nobody answered', () => {
+    expect(priceNow(1.99, { price: 2.49, live: true })).toBe(2.49);
+    expect(priceNow(1.99, { price: 2.49, live: false })).toBe(1.99);
+    expect(priceNow(1.99, undefined)).toBe(1.99);
+  });
+
+  it('the advice follows it: 2,49 € now, 2,19 € next door is cheaper there, not dearer', () => {
+    const prices: ItemPrices = { chain: 'ab', price: 2.49, live: true, elsewhere: [{ chain: 'lidl', price: 2.19, kind: 'shelf' }] };
+    const item = (price: number) => ({ id: 'a', chain: 'ab', price, quantity: 1 });
+    expect(cheaperElsewhere(item(1.99), prices)).toBeNull();
+    expect(cheaperElsewhere(item(priceNow(1.99, prices)), prices)).toMatchObject({ chain: 'lidl', savings: 0.3 });
+  });
 });
 
 describe('compareBasket', () => {
@@ -122,6 +137,23 @@ describe('compareBasket', () => {
     expect(basketText(c, fmt, nameOf).lead).toBeNull();
     // Unknown ids (not returned by the server) are left out too.
     expect(compareBasket(items, {}).items).toBe(0);
+  });
+
+  it('does not call it «όλη η λίστα» while an item is left out', () => {
+    const items = [
+      { id: 'a', chain: 'masoutis', price: 2, quantity: 1 },
+      { id: 'b', chain: 'masoutis', price: 3, quantity: 1 },
+    ];
+    const ended = at('masoutis', 3, [['sklavenitis', 2]], false);
+    const cheaper = compareBasket(items, { a: at('masoutis', 2, [['sklavenitis', 1.5]]), b: ended });
+    expect(cheaper).toMatchObject({ items: 1, left: 1 });
+    const t = basketText(cheaper, fmt, nameOf);
+    expect(t.lead).toBe('Βρήκαμε 1 από τα 2 προϊόντα σου και σε άλλα καταστήματα.');
+    expect(t.rows[0]).toMatchObject({ label: 'Έχει το 1 από τα 2 προϊόντα σου', detail: 'Εκεί αυτά κάνουν 1,50 € αντί 2,00 €: 0,50 € λιγότερα' });
+    expect(cheapestLine(cheaper, 0, false, fmt, nameOf)).toBeNull();
+    // Nor «ήδη στο φθηνότερο κατάστημα».
+    const dearer = compareBasket(items, { a: at('masoutis', 2, [['sklavenitis', 2.5]]), b: ended });
+    expect(basketText(dearer, fmt, nameOf).lead).toBe('Βρήκαμε 1 από τα 2 προϊόντα σου και σε άλλα καταστήματα.');
   });
 
   it('uses the cheapest row per chain and ignores rows at the item\'s own chain', () => {

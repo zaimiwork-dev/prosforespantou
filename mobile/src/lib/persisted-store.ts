@@ -1,24 +1,46 @@
 // Small persisted store shared by the shopping list, favourites, recent
 // searches, interest and taste: a module-level value loaded once from
 // AsyncStorage and written through on every change.
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readOwn, saveOwn } from './own-storage';
 
 export function createPersistedStore<T>(storageKey: string, empty: T, sanitize: (raw: unknown) => T) {
   let state: T = empty;
+  // The first read is over, whatever it gave: the screen may draw.
   let loaded = false;
+  // What is on the phone has been read. Until then nothing is written: it would
+  // replace a whole saved list with the one line just added.
+  let known = false;
+  // Changes made meanwhile, to be made again on the saved copy.
+  let waiting: ((s: T) => T)[] = [];
+  let reading: Promise<void> | null = null;
   const listeners = new Set<() => void>();
-  const ready: Promise<void> = AsyncStorage.getItem(storageKey)
-    .then((raw) => {
-      // Anything changed before the read finished wins over the stale disk copy.
-      if (raw && state === empty) state = sanitize(JSON.parse(raw));
-    })
-    .catch(() => {
-      // Corrupt or unreadable storage: start empty rather than crash the screen.
-    })
-    .then(() => {
-      loaded = true;
-      listeners.forEach((l) => l());
-    });
+  const emit = () => listeners.forEach((l) => l());
+
+  const read = () => {
+    reading ??= readOwn(storageKey)
+      .then((raw) => {
+        let saved = empty;
+        try {
+          if (raw) saved = sanitize(JSON.parse(raw));
+        } catch {
+          // Corrupt: nothing in it to keep. Start empty rather than crash the screen.
+        }
+        state = waiting.reduce((s, fn) => fn(s), saved);
+        waiting = [];
+        known = true;
+      })
+      .catch(() => {
+        // Unreadable for now: the next change tries again.
+      })
+      .finally(() => {
+        reading = null;
+      });
+    return reading;
+  };
+  const ready: Promise<void> = read().then(() => {
+    loaded = true;
+    emit();
+  });
 
   const subscribe = (l: () => void) => {
     listeners.add(l);
@@ -32,12 +54,17 @@ export function createPersistedStore<T>(storageKey: string, empty: T, sanitize: 
     get: () => state,
     isLoaded: () => loaded,
     // Mutations wait for the first read so a quick tap cannot be overwritten by it.
-    update(fn: (s: T) => T) {
-      return ready.then(() => {
-        state = fn(state);
-        listeners.forEach((l) => l());
-        return AsyncStorage.setItem(storageKey, JSON.stringify(state)).catch(() => {});
-      });
+    async update(fn: (s: T) => T): Promise<void> {
+      await ready;
+      state = fn(state);
+      emit();
+      if (!known) {
+        waiting.push(fn);
+        await read();
+        if (!known) return;
+        emit();
+      }
+      await saveOwn(storageKey, JSON.stringify(state));
     },
   };
 }

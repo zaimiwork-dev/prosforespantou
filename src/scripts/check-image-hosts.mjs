@@ -31,6 +31,10 @@ const MIN_OK_PCT = parseFloat(process.env.MIN_OK_PCT || '90');
 const MIN_IMAGES = parseInt(process.env.MIN_IMAGES || '25', 10);
 const CONCURRENCY = parseInt(process.env.CONCURRENCY || '6', 10);
 
+// Answers homes in Greece and refuses this server, whatever its photos do. A few
+// of its offers may link it until their copies are made.
+const REFUSES_THIS_SERVER = /(^|\.)sklavenitis\.gr$/;
+
 const { default: prisma } = await import('../lib/prisma.ts');
 
 const hostOf = (url) => {
@@ -113,7 +117,7 @@ for (const [host, all] of [...byHost.entries()].sort((a, b) => b[1].length - a[1
   const cached = results.filter((r) => r.ok && r.cacheControl).length;
 
   const healthy = pct >= MIN_OK_PCT;
-  const major = all.length >= MIN_IMAGES;
+  const major = all.length >= MIN_IMAGES && !REFUSES_THIS_SERVER.test(host);
   if (!healthy && major) failedHosts++;
   if (!healthy && !major) stragglers.push({ host, count: all.length, examples: [] });
 

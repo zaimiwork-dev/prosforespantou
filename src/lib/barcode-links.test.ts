@@ -62,3 +62,19 @@ describe('barcodePairs', () => {
     expect(barcodePairs([{ item: it_('ab', 'a1'), barcode: 'G' }, { item: it_('ab', 'a2'), barcode: 'G' }])).toEqual([]);
   });
 });
+
+describe('one number in two spellings (2026-12-25)', () => {
+  const [US12, US13] = ['070177050610', '0070177050610'];
+  it('pairs the two stores that write it differently', () => {
+    const pairs = barcodePairs([
+      { item: { chain: 'ab', code: 'a1', name: 'Twinings Earl Grey 50g' }, barcode: US12 },
+      { item: { chain: 'masoutis', code: 'm1', name: 'Twinings Τσάι Earl Grey 50γρ.' }, barcode: US13 },
+    ]);
+    expect(pairs).toMatchObject([{ a: { code: 'a1' }, b: { code: 'm1' }, barcode: US13 }]);
+  });
+  it('a name that carries both spellings carries one barcode', () => {
+    const listing = (id: string, barcode: string) => ({ id, chain: 'ab', name: 'Twinings Earl Grey 50g', barcode, chainItemcode: null });
+    const got = attachByName([listing('w1', US12), listing('w2', US13)], [{ chain: 'ab', code: 'a1', name: 'Twinings Earl Grey 50gr' }]);
+    expect([...got]).toEqual([['w1', 'a1'], ['w2', 'a1']]);
+  });
+});

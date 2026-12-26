@@ -38,7 +38,7 @@ export function pickNewsletter(sections: FeedSectionIn[]): NewsletterSection[] {
     // A photo is what makes a line readable in an inbox: photo rows first,
     // the feed's own order kept within each group.
     const rows = s.rows
-      .filter((d) => !d.points) // a points offer's price is the regular one
+      .filter((d) => !d.points && !d.condition) // the regular price, or one not everyone pays
       .map((d, i) => ({ d, i }))
       .sort((a, b) => Number(!a.d.imageUrl) - Number(!b.d.imageUrl) || a.i - b.i)
       .map((x) => x.d);

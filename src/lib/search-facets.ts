@@ -53,8 +53,8 @@ const groupOf = (key: string) => key.split('/')[0];
 // A key with a third segment is a real kind («drinks/coffee/greek»): a result
 // placed there is trusted to be the thing even when only its department matched
 // the search («Γραβιέρα Κρήτης» for «τυρί»).
-// «Αλοιφώμενα» (cream cheese) is a kind of cheese on its own, without a third level.
-const isKind = (key: string) => key.split('/').length === 3 || key === 'cheese/spread';
+// «Αλοιφώμενα» and «Φυτικά & νηστίσιμα» are kinds of cheese on their own, without a third level.
+const isKind = (key: string) => key.split('/').length === 3 || key === 'cheese/spread' || key === 'cheese/plant';
 
 /**
  * Chips for the result set, biggest first (ties: relevance order; «Άλλα …» last), from the

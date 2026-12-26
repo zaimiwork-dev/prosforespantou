@@ -21,11 +21,13 @@ import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
 import { dietLabels } from '@/lib/diet';
 import { fitFontSize } from '@/lib/fit-text';
 import { useSettings } from '@/lib/settings';
-import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
+import { addToList, changeQuantity, listedQuantity, useIsListed } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
 import { noteRailTap } from '@/lib/for-you';
 import { Tag } from '@/components/ui/tag';
 import { showToast } from '@/components/ui/toast';
+import { useToday } from '@/components/use-coming-back';
+import { usualPriceOf } from '@/components/deal-card-model';
 
 const ADD_SIZE = 48;
 
@@ -50,14 +52,13 @@ export function useCardActions(
   { position, source, onPress }: { position?: number; source?: 'for_you'; onPress?: (deal: Deal) => void } = {},
 ) {
   const { myChains } = useSettings();
-  const { items } = useShoppingList();
-  const added = items.some((i) => i.id === deal.id);
+  const added = useIsListed(deal.id);
   const add = () => {
     tap();
-    const have = items.find((i) => i.id === deal.id);
+    const have = listedQuantity(deal.id);
     void addToList(deal);
     showToast({
-      message: have ? `Στη λίστα: ${have.quantity + 1} τεμάχια` : 'Προστέθηκε στη λίστα',
+      message: have ? `Στη λίστα: ${have + 1} τεμάχια` : 'Προστέθηκε στη λίστα',
       actionLabel: 'Αναίρεση',
       onAction: () => void changeQuantity(deal.id, -1),
     });
@@ -110,6 +111,8 @@ export function DealCardView({
   const { open, add, added } = useCardActions(deal, { position, source, onPress });
   // Room for the badge along the bottom of the photo (measured; see styles.strip).
   const [stripWidth, setStripWidth] = useState(0);
+  // The day itself is an input: a card kept open overnight still said «Λήγει αύριο».
+  const today = useToday();
   const exp = useMemo(
     () =>
       expiryInfo({
@@ -117,8 +120,8 @@ export function DealCardView({
         validUntil: deal.validUntil,
         updatedAt: deal.updatedAt,
         datesFromSource: deal.datesFromSource,
-      }),
-    [deal.validFrom, deal.validUntil, deal.updatedAt, deal.datesFromSource],
+      }, today),
+    [deal.validFrom, deal.validUntil, deal.updatedAt, deal.datesFromSource, today],
   );
 
   // Always the full chain name: the 2-letter `short` codes (ΣΚ, MM) mean
@@ -130,6 +133,7 @@ export function DealCardView({
   // rounds 2 and 3 did not know what it meant).
   const badge = badgeOf(deal);
   const struck = deal.originalPrice != null;
+  const usual = usualPriceOf(deal);
   // At most one chip: an urgent expiry beats the staple label.
   const eyebrow =
     exp.chip && exp.urgent
@@ -254,7 +258,7 @@ export function DealCardView({
       <Pressable
         onPress={add}
         accessibilityRole="button"
-        accessibilityLabel="Προσθήκη στη λίστα"
+        accessibilityLabel={`Προσθήκη στη λίστα: ${titleText}`}
         accessibilityState={{ selected: added }}
         style={({ pressed }) => [styles.add, added && styles.addDone, pressed && styles.pressed]}>
         <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
@@ -262,9 +266,9 @@ export function DealCardView({
         </Svg>
       </Pressable>
 
-      {(!struck && deal.baseline) || deal.unit ? (
+      {usual !== null || deal.unit ? (
         <Pressable onPress={open} accessible={false} style={styles.notes}>
-          {!struck && deal.baseline ? <Text style={styles.secondary}>συνήθως {formatPrice(deal.baseline.price)}</Text> : null}
+          {usual !== null ? <Text style={styles.secondary}>συνήθως {formatPrice(usual)}</Text> : null}
           {/* A pack: the store's price stays the big number, one piece in small
               letters (owner 2026-12-03). `piece` is absent on an older server. */}
           {/* Two lines at most: a line too long even when smaller wraps, never «…». */}

@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { buildPriceTimeline, selectTimelineSnapshots, type PriceTimeline } from '@/lib/price-timeline';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
+import { isPriceForAll } from '@/lib/offer-kinds';
 
 
 // How far back to read. Snapshots go back to April 2026 (~220 days today);
@@ -112,8 +113,9 @@ export async function getOfferPriceTimeline(discountId: string): Promise<PriceTi
         return await getPriceTimeline(d.productId, {
           supermarket: d.supermarket,
           chainItemcode: d.chainItemcode ?? null,
-          // A points offer is at the regular price: no offer period (as the API route).
-          offer: d.offerType === 'points' ? null : { price: Number(d.discountedPrice), firstSeenAt: d.validFrom, active },
+          // A points offer is at the regular price, a members' price is not everyone's:
+          // no offer period (as the API route).
+          offer: !isPriceForAll(d.offerType) ? null : { price: Number(d.discountedPrice), firstSeenAt: d.validFrom, active },
         });
       } catch (error) {
         Sentry.captureException(error);

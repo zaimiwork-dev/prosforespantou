@@ -3,32 +3,41 @@
 import prisma from '@/lib/prisma';
 import { dedupeDeals } from '@/lib/dedupe-deals';
 import { capPerFamily } from '@/lib/deal-family';
-import { activePublicDealWhere, withPublicDealVisibility } from '@/lib/public-deal-filters';
-import { ESSENTIALS, essentialContenders, matchesEssential, normalizeName, pickEssentials, type Recognition } from '@/lib/weekly-essentials';
-import { cardUnitPrice } from '@/lib/api/deal-card';
+import { activePublicDealWhere, knownStores, withPublicDealVisibility } from '@/lib/public-deal-filters';
+import { ESSENTIALS, essentialContenders, makerKey, makersInName, matchesEssential, pickEssentials, type Recognition } from '@/lib/weekly-essentials';
+import { CARD_COLUMNS, LIST_COLUMNS, cardUnitPrice } from '@/lib/api/deal-card';
+import { filed, offerCategory } from '@/lib/display-category';
 import { orderByUnit } from '@/lib/unit-sort';
-import { loadLiveOffers } from '@/lib/live-offers';
+import { byEnd, endsSoon, loadLiveOffers, type LiveOffer } from '@/lib/live-offers';
+import { balanceByChain } from '@/lib/feed-sections';
 import { inDepartments } from '@/lib/shelf-department';
 import { sharedList } from '@/lib/shared-list';
 
+// The most one page can hold, here and in /api/v1/deals.
+const MAX_PAGE = 60;
+const MAX_OFFSET = 20_000; // above the whole live set
+
+// The plain hot list, once, as long as one page can be: every shorter page of it
+// is a part of this one. Until 2026-12-25 each page size was a list of its own,
+// and only the one of 24 was ready before the first visitor (lib/warm-lists).
 const getDefaultDeals = sharedList(
-  'deals-default:v2',
-  async (limit: number) => {
+  'deals-default:v3',
+  async () => {
     const now = new Date();
     const where = activePublicDealWhere(now);
 
     const [deals, total] = await Promise.all([
       prisma.discount.findMany({
         where,
-        include: { store: true, leaflet: true, product: true },
+        select: LIST_COLUMNS,
         // Default sort = fylladio-style hotness (KVI/brand/mechanic + clicks +
         // verdict + recency). id last = fully deterministic pagination.
         orderBy: [{ hotScore: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }],
-        take: limit
+        take: MAX_PAGE
       }),
       prisma.discount.count({ where }),
     ]);
-    return { deals, total };
+    return { deals: filed(deals), total };
   },
   { warmed: true },
 );
@@ -57,16 +66,13 @@ const orderByFor = (sortBy: SortBy): any => {
 export type DealPlace = { cat: string; sub?: string; leaf?: string };
 const placeKey = (p?: DealPlace) => (p ? [p.cat, p.sub ?? '', p.leaf ?? ''].join('/') : '');
 
-function dealsWhere(now: Date, supermarketId: string, category: string | string[], preferredSMs?: string[], place?: DealPlace) {
+/** `stores`: empty = every store. */
+function dealsWhere(now: Date, stores: string[], category: string | string[], place?: DealPlace) {
   const where: any = activePublicDealWhere(now);
   if (place) {
     where.product = { is: { browseCat: place.cat, ...(place.sub ? { browseSub: place.sub } : {}), ...(place.leaf ? { browseLeaf: place.leaf } : {}) } };
   }
-  if (supermarketId !== 'all') {
-    where.supermarket = supermarketId;
-  } else if (preferredSMs && preferredSMs.length > 0) {
-    where.supermarket = { in: preferredSMs };
-  }
+  if (stores.length > 0) where.supermarket = { in: stores };
   const departments = Array.isArray(category) ? category.slice(0, 8) : category === 'all' ? [] : [category];
   return departments.length > 0 ? inDepartments(where, departments) : where;
 }
@@ -80,18 +86,24 @@ function dealsWhere(now: Date, supermarketId: string, category: string | string[
 // ids are cached (~30 B each), well under the 2 MB cache entry limit.
 const MAX_UNIT_SORT_ROWS = 30000;
 const getUnitOrder = sharedList(
-  'deals-unit-order:v4',
-  async (supermarketId: string, category: string | string[], preferredSMs: string[], place: string): Promise<string[]> => {
+  'deals-unit-order:v6',
+  async (stores: string[], category: string | string[], place: string): Promise<string[]> => {
     const [cat, sub, leaf] = place.split('/');
     const rows = await prisma.discount.findMany({
-      where: dealsWhere(new Date(), supermarketId, category, preferredSMs, cat ? { cat, sub: sub || undefined, leaf: leaf || undefined } : undefined),
-      select: { id: true, productName: true, discountedPrice: true, description: true, category: true, product: { select: { name: true, unitInfo: true } } },
+      where: dealsWhere(new Date(), stores, category, cat ? { cat, sub: sub || undefined, leaf: leaf || undefined } : undefined),
+      select: {
+        id: true, productName: true, discountedPrice: true, description: true, category: true,
+        product: { select: { name: true, unitInfo: true, browseCat: true, browseSub: true } },
+      },
       orderBy: orderByFor('hot'),
       take: MAX_UNIT_SORT_ROWS,
     });
-    return orderByUnit(rows.map((r) => ({ id: r.id, unit: cardUnitPrice(r), category: r.category })));
+    return orderByUnit(rows.map((r) => ({ id: r.id, unit: cardUnitPrice(r), category: offerCategory(r) })));
   },
 );
+
+// The browser calls these actions too, with whatever it likes.
+const within = (value: unknown, min: number, max: number) => Math.min(Math.max(Math.trunc(Number(value)) || min, min), max);
 
 export async function getActiveDeals(
   limit = 20,
@@ -106,35 +118,42 @@ export async function getActiveDeals(
 ) {
   return await Sentry.withServerActionInstrumentation('getActiveDeals', { recordResponse: true }, async () => {
     try {
-      if (!place && supermarketId === 'all' && category === 'all' && offset === 0 && sortBy === 'hot' && (!preferredSMs || preferredSMs.length === 0)) {
-        return await getDefaultDeals(limit);
+      const take = within(limit, 1, MAX_PAGE);
+      const skip = within(offset, 0, MAX_OFFSET);
+      const asked = supermarketId !== 'all' ? [supermarketId] : preferredSMs ?? [];
+      const stores = knownStores(asked);
+      if (asked.length > 0 && stores.length === 0) return { deals: [], total: 0 };
+
+      if (!place && category === 'all' && sortBy === 'hot' && stores.length === 0 && skip + take <= MAX_PAGE) {
+        const { deals, total } = await getDefaultDeals();
+        return { deals: deals.slice(skip, skip + take), total };
       }
 
       if (sortBy === 'unit_asc') {
-        const order = await getUnitOrder(supermarketId, category, preferredSMs ?? [], placeKey(place));
-        const ids = order.slice(offset, offset + limit);
+        const order = await getUnitOrder(stores, category, placeKey(place));
+        const ids = order.slice(skip, skip + take);
         const rows = ids.length
-          ? await prisma.discount.findMany({ where: { id: { in: ids } }, include: { store: true, leaflet: true, product: true } })
+          ? await prisma.discount.findMany({ where: { id: { in: ids } }, select: LIST_COLUMNS })
           : [];
-        const byId = new Map(rows.map((r) => [r.id, r]));
+        const byId = new Map(filed(rows).map((r) => [r.id, r]));
         return { deals: ids.map((id) => byId.get(id)).filter((r): r is (typeof rows)[number] => r != null), total: order.length };
       }
 
       const now = new Date();
-      const where = dealsWhere(now, supermarketId, category, preferredSMs, place);
+      const where = dealsWhere(now, stores, category, place);
 
       const [deals, total] = await Promise.all([
         prisma.discount.findMany({
           where,
-          include: { store: true, leaflet: true, product: true },
+          select: LIST_COLUMNS,
           orderBy: orderByFor(sortBy),
-          take: limit,
-          skip: offset,
+          take,
+          skip,
         }),
         prisma.discount.count({ where })
       ]);
 
-      return { deals, total };
+      return { deals: filed(deals), total };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error fetching active deals:', error);
@@ -151,7 +170,7 @@ export async function getActiveDeals(
 // ranking stays per-device. Keys are sorted so {γάλα, καφές} and
 // {καφές, γάλα} are one entry.
 const getPersonalPoolCached = sharedList(
-  'deals-personal-pool:v2',
+  'deals-personal-pool:v3',
   async (catsKey: string, storesKey: string, limit: number) => {
     const now = new Date();
     const cats = catsKey ? catsKey.split('\u0000') : [];
@@ -161,11 +180,11 @@ const getPersonalPoolCached = sharedList(
 
     const deals = await prisma.discount.findMany({
       where,
-      include: { store: true, leaflet: true, product: true },
+      select: LIST_COLUMNS,
       orderBy: orderByFor('hot'),
       take: limit,
     });
-    return { deals, total: deals.length };
+    return { deals: filed(deals), total: deals.length };
   },
 );
 
@@ -181,7 +200,8 @@ export async function getPersonalPool(
   return await Sentry.withServerActionInstrumentation('getPersonalPool', { recordResponse: false }, async () => {
     try {
       const cats = [...new Set(categories.filter(Boolean))].sort().slice(0, 8);
-      const stores = [...new Set(supermarkets.filter(Boolean))].sort().slice(0, 10);
+      const stores = knownStores(supermarkets);
+      if (supermarkets.length > 0 && stores.length === 0) return { deals: [], total: 0 };
       const capped = Math.min(Math.max(1, limit), 60);
       return await getPersonalPoolCached(cats.join('\u0000'), stores.join('\u0000'), capped);
     } catch (error) {
@@ -197,7 +217,7 @@ export async function getPersonalPool(
 const PER_CHAIN_CAP = 3;
 
 const getTopDealsCached = sharedList(
-  'deals-top:v2',
+  'deals-top:v3',
   async (limit: number) => {
     const now = new Date();
     const featured = await prisma.discount.findMany({
@@ -207,7 +227,7 @@ const getTopDealsCached = sharedList(
         OR: [{ featuredUntil: null }, { featuredUntil: { gt: now } }],
         validUntil: { gt: now },
       }),
-      include: { store: true, leaflet: true, product: true },
+      select: LIST_COLUMNS,
       orderBy: { createdAt: 'desc' },
       take: 2,
     });
@@ -221,7 +241,7 @@ const getTopDealsCached = sharedList(
         validUntil: { gt: now },
         id: { notIn: featured.map(f => f.id) },
       }),
-      include: { store: true, leaflet: true, product: true },
+      select: LIST_COLUMNS,
       orderBy: [{ hotScore: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }],
       take: 80,
     });
@@ -241,7 +261,7 @@ const getTopDealsCached = sharedList(
             productId: { in: pids },
             id: { notIn: [...featured.map((f) => f.id), ...pool.map((p) => p.id)] },
           }),
-          include: { store: true, leaflet: true, product: true },
+          select: LIST_COLUMNS,
         })
       : [];
 
@@ -273,7 +293,7 @@ const getTopDealsCached = sharedList(
       const fill = ordered.filter((d) => !picked.includes(d)).slice(0, need - picked.length);
       picked.push(...fill);
     }
-    return [...featured, ...picked];
+    return filed([...featured, ...picked]);
   },
   { warmed: true },
 );
@@ -288,10 +308,9 @@ export async function getTopDeals(limit = 10) {
 }
 
 const getEndingSoonCached = sharedList(
-  'deals-ending-soon:v2',
+  'deals-ending-soon:v4',
   async (limit: number) => {
     const now = new Date();
-    const in7Days = new Date(now.getTime() + 7 * 86400000); // Expanded to 7 days so our new data shows
 
     const featured = await prisma.discount.findMany({
       where: withPublicDealVisibility({
@@ -300,22 +319,19 @@ const getEndingSoonCached = sharedList(
         OR: [{ featuredUntil: null }, { featuredUntil: { gt: now } }],
         validUntil: { gt: now },
       }),
-      include: { store: true, leaflet: true, product: true },
+      select: LIST_COLUMNS,
       orderBy: { createdAt: 'desc' },
       take: 2,
     });
 
+    // The same choice as the app's row (get-feed): the stores' own dates, groceries first.
+    const soon = (await loadLiveOffers()).filter((r) => endsSoon(r, now.getTime()) && !featured.some((f) => f.id === r.id)).sort(byEnd);
+    const ids = balanceByChain(soon, PER_CHAIN_CAP, 2).slice(0, limit - featured.length).map((r) => r.id);
     const deals = await prisma.discount.findMany({
-      where: withPublicDealVisibility({
-        isActive: true,
-        validUntil: { gt: now, lte: in7Days },
-        id: { notIn: featured.map(f => f.id) }
-      }),
-      include: { store: true, leaflet: true, product: true },
-      orderBy: { validUntil: 'asc' },
-      take: limit - featured.length,
+      where: activePublicDealWhere(now, { id: { in: ids } }),
+      select: LIST_COLUMNS,
     });
-    return [...featured, ...deals];
+    return filed([...featured, ...deals.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))]);
   },
   { warmed: true },
 );
@@ -338,14 +354,16 @@ export async function getEndingSoonDeals(limit = 10) {
 // accent-sensitive (γάλα ≠ γαλα), the regexes are not.
 const ESSENTIAL_DEPARTMENTS = Array.from(new Set(ESSENTIALS.flatMap((e) => e.departments)));
 
-// The offers that can be somebody's pick, with how well known each product is:
-// one list for everybody (~250 rows), whatever stores the shopper has.
+// The offers that can be somebody's pick, with how well known each product is
+// and its card: one list for everybody (~250 rows), whatever stores the shopper
+// has. Nothing is read from the database when the app opens (actions/get-feed).
 const getEssentialCandidates = sharedList(
-  'essential-candidates:v3',
+  'essential-candidates:v6',
   async () => {
     const all = (await loadLiveOffers()).filter((r) => ESSENTIAL_DEPARTMENTS.includes(r.category));
-    const rows = all.filter((r) => ESSENTIALS.some((e) => matchesEssential(e, r.productName, r.category)));
-    if (rows.length === 0) return [];
+    const shelfOf = (r: LiveOffer) => (r.browseCat ? [r.browseCat, r.browseSub, r.browseLeaf].filter(Boolean).join('/') : null);
+    const rows = all.filter((r) => ESSENTIALS.some((e) => matchesEssential(e, r.productName, r.category, shelfOf(r))));
+    if (rows.length === 0) return { contenders: [], cards: [] };
 
     // Chains whose catalogue holds this very product …
     const productIds = [...new Set(rows.map((r) => r.productId).filter((x): x is string => !!x))];
@@ -353,34 +371,34 @@ const getEssentialCandidates = sharedList(
     if (productIds.length > 0) {
       const found = await prisma.$queryRaw<{ id: string; n: number }[]>`
         select product_id::text as id, count(distinct supermarket)::int as n
-        from chain_product_mappings where product_id = any(${productIds}::uuid[]) group by 1`;
+        from chain_product_mappings where product_id = any(${productIds}::uuid[]) group by product_id`;
       for (const f of found) perProduct.set(f.id, f.n);
     }
-    // … and chains that sell ANY product of its brand.
-    const brands = [...new Set(rows.map((r) => r.brand).filter((x): x is string => !!x))];
-    const perBrand = new Map<string, Set<string>>();
-    if (brands.length > 0) {
-      const found = await prisma.$queryRaw<{ brand: string; supermarket: string }[]>`
-        select distinct p.brand, m.supermarket
+    // … and chains that sell ANY product of its maker: the brand on record, else the one the
+    // name gives. The translate() is makerKey() in SQL.
+    const makersOf = (r: LiveOffer) => (r.brand ? [makerKey(r.brand)] : makersInName(r.productName));
+    const makers = [...new Set(rows.flatMap(makersOf))];
+    const perMaker = new Map((await prisma.$queryRaw<{ maker: string; n: number }[]>`
+      select maker, count(distinct supermarket)::int as n from (
+        select m.supermarket, translate(upper(p.brand), 'ΆΈΉΊΌΎΏΪΫÉÈÊÁÀÂÄÓÒÔÖÚÙÛÜÍÌÎÏÇÑ -.,''’&!+/()®™', 'ΑΕΗΙΟΥΩΙΥEEEAAAAOOOOUUUUIIIICN') as maker
         from products p join chain_product_mappings m on m.product_id = p.id
-        where p.brand = any(${brands}::text[])`;
-      for (const f of found) {
-        const key = normalizeName(f.brand);
-        if (!perBrand.has(key)) perBrand.set(key, new Set());
-        perBrand.get(key)!.add(f.supermarket);
-      }
-    }
-    return essentialContenders(rows.map((r) => {
+        where p.brand is not null) b
+      where maker = any(${makers}::text[]) group by maker`).map((f) => [f.maker, f.n]));
+    const contenders = essentialContenders(rows.map((r) => {
       const recognition: Recognition = {
         productChains: r.productId ? perProduct.get(r.productId) ?? 0 : 0,
-        brandChains: r.brand ? perBrand.get(normalizeName(r.brand))?.size ?? 0 : 0,
+        brandChains: Math.max(0, ...makersOf(r).map((m) => perMaker.get(m) ?? 0)),
         comparisonCount: r.comparisonCount,
       };
       return {
         id: r.id, productName: r.productName, category: r.category, discountedPrice: r.discountedPrice,
-        supermarket: r.supermarket, hotScore: r.hotScore, recognition, description: r.description,
+        supermarket: r.supermarket, hotScore: r.hotScore, recognition, description: r.description, shelf: shelfOf(r),
       };
     }));
+    const cards = await prisma.discount.findMany({
+      where: activePublicDealWhere(new Date(), { id: { in: contenders.map((c) => c.id) } }), select: CARD_COLUMNS,
+    });
+    return { contenders, cards };
   },
   { warmed: true, inMemory: true },
 );
@@ -389,15 +407,9 @@ const getEssentialCandidates = sharedList(
 export async function getWeeklyEssentials(opts: { chains?: string[]; limit?: number } = {}) {
   try {
     const allow = opts.chains?.length ? new Set(opts.chains) : null;
-    const picks = pickEssentials(await getEssentialCandidates(), ESSENTIALS, { allow }).slice(0, opts.limit ?? 12);
-    if (picks.length === 0) return [];
-    // The cards themselves are read now: a dozen rows by id, always today's.
-    const full = await prisma.discount.findMany({
-      where: activePublicDealWhere(new Date(), { id: { in: picks.map((p) => p.deal.id) } }),
-      include: { store: true, leaflet: true, product: true },
-    });
-    const byId = new Map(full.map((d) => [d.id, d]));
-    return picks.flatMap((p) => {
+    const { contenders, cards } = await getEssentialCandidates();
+    const byId = new Map(cards.map((d) => [d.id, d]));
+    return pickEssentials(contenders, ESSENTIALS, { allow }).slice(0, opts.limit ?? 12).flatMap((p) => {
       const d = byId.get(p.deal.id);
       return d ? [{ ...d, essential: { id: p.id, label: p.label, chainCount: p.chainCount } }] : [];
     });

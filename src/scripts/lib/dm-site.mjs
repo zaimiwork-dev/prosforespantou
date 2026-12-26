@@ -33,11 +33,26 @@ export function leafletsOf(html) {
 /** The PDF named in the flip book's answer. */
 export const pdfOf = (answer) => answer.match(/https?:\\?\/\\?\/[^"\s]+?\.pdf/)?.[0]?.replace(/\\\//g, '/').replace(/^http:/, 'https:') ?? null;
 
+const pagesOf = (hrefs, part) => {
+  const urls = hrefs.map((h) => new URL(h, SITE));
+  return [...new Set(urls.filter((u) => u.origin === SITE && u.pathname.startsWith(`/${part}/`)).map((u) => u.origin + u.pathname))];
+};
 /** The site's own links to its /offer/… or /brand/… pages. */
 export function linksOf(html, part) {
   const $ = load(html);
-  const urls = $(`a[href*="/${part}/"]`).toArray().map((a) => new URL($(a).attr('href'), SITE));
-  return [...new Set(urls.filter((u) => u.origin === SITE && u.pathname.startsWith(`/${part}/`)).map((u) => u.origin + u.pathname))];
+  return pagesOf($(`a[href*="/${part}/"]`).toArray().map((a) => $(a).attr('href')), part);
+}
+
+const MONTH = 30 * 864e5;
+/**
+ * The same pages in the list the store publishes of them (/offer-sitemap.xml), which
+ * does not depend on what its front page shows. An offer page only when it was changed
+ * in the last month: the days printed on one have no year.
+ */
+export function listedPages(xml, part, now) {
+  const $ = load(xml, { xml: true });
+  const rows = $('url').toArray().map((el) => ({ href: $(el).children('loc').text().trim(), changed: Date.parse($(el).children('lastmod').text()) }));
+  return pagesOf(rows.filter((r) => r.href && (part !== 'offer' || now - r.changed < MONTH)).map((r) => r.href), part);
 }
 
 /** «ΑΜΒΡΟΣΙΑΔΗΣ ρολό κοτόπουλο»: the site writes the maker first, in capitals. Null when there is none. */

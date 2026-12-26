@@ -3,11 +3,14 @@ import { useState } from 'react';
 import { formatPrice, formatUnitPrice } from '@/lib/format-price';
 import { createAlert, deleteAlert, deleteWatch } from '@/actions/alerts';
 import { atChain } from '@/lib/list-basket';
-import { SUPERMARKETS, ACTIVE_SUPERMARKETS, CATEGORIES } from '@/lib/constants';
+import { SUPERMARKETS, ACTIVE_SUPERMARKETS, CATEGORIES, categoryFullName } from '@/lib/constants';
 import { Icon } from './Icons';
 
 // One criterion chip on a saved alert: icon and text on the same baseline.
 const CRIT = { display: 'inline-flex', alignItems: 'center', gap: 4 };
+
+// No signal: the button must not stay on «...», nor a delete fail in silence.
+const failed = () => ({ success: false, error: 'Κάτι πήγε στραβά. Δοκίμασε ξανά.' });
 
 export function AlertsClient({ initialAlerts, initialWatches = [], token }) {
   const [alerts, setAlerts] = useState(initialAlerts || []);
@@ -31,7 +34,7 @@ export function AlertsClient({ initialAlerts, initialWatches = [], token }) {
       supermarkets: selectedSMs,
       category: category || undefined,
       maxPrice: maxPrice ? parseFloat(maxPrice) : null,
-    });
+    }).catch(failed);
     if (res.success) {
       setAlerts([res.alert, ...alerts]);
       setKeyword('');
@@ -55,9 +58,9 @@ export function AlertsClient({ initialAlerts, initialWatches = [], token }) {
       return;
     }
     setPendingDelete(null);
-    const res = await deleteAlert(token, id);
+    const res = await deleteAlert(token, id).catch(failed);
     if (res.success) {
-      setAlerts(alerts.filter(a => a.id !== id));
+      setAlerts((prev) => prev.filter(a => a.id !== id));
     }
   };
 
@@ -68,8 +71,8 @@ export function AlertsClient({ initialAlerts, initialWatches = [], token }) {
       return;
     }
     setPendingDelete(null);
-    const res = await deleteWatch(token, id);
-    if (res.success) setWatches(watches.filter((w) => w.id !== id));
+    const res = await deleteWatch(token, id).catch(failed);
+    if (res.success) setWatches((prev) => prev.filter((w) => w.id !== id));
   };
   const chainName = (id) => SUPERMARKETS.find((sm) => sm.id === id)?.name || id;
 
@@ -129,17 +132,17 @@ export function AlertsClient({ initialAlerts, initialWatches = [], token }) {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
             <div>
               <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#999', marginBottom: 6, textTransform: 'uppercase' }}>Λέξη κλειδί (π.χ. γάλα)</label>
-              <input value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="π.χ. ελαιόλαδο" style={inp} required />
+              <input aria-label="Λέξη κλειδί" value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="π.χ. ελαιόλαδο" style={inp} required />
             </div>
             <div>
               <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#999', marginBottom: 6, textTransform: 'uppercase' }}>Μέγιστη τιμή (€)</label>
-              <input type="number" step="0.01" value={maxPrice} onChange={e => setMaxPrice(e.target.value)} placeholder="Προαιρετικό" style={inp} />
+              <input aria-label="Μέγιστη τιμή σε ευρώ" type="number" step="0.01" value={maxPrice} onChange={e => setMaxPrice(e.target.value)} placeholder="Προαιρετικό" style={inp} />
             </div>
           </div>
 
           <div style={{ marginBottom: 16 }}>
             <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#999', marginBottom: 6, textTransform: 'uppercase' }}>Κατηγορία</label>
-            <select value={category} onChange={e => setCategory(e.target.value)} style={inp}>
+            <select aria-label="Κατηγορία" value={category} onChange={e => setCategory(e.target.value)} style={inp}>
               <option value="">Όλες οι κατηγορίες</option>
               {CATEGORIES.filter(c => c.id !== 'all').map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
@@ -153,6 +156,7 @@ export function AlertsClient({ initialAlerts, initialWatches = [], token }) {
                   key={sm.id}
                   type="button"
                   onClick={() => toggleSM(sm.id)}
+                  aria-pressed={selectedSMs.includes(sm.id)}
                   style={{
                     padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer',
                     border: '1px solid',
@@ -190,13 +194,14 @@ export function AlertsClient({ initialAlerts, initialWatches = [], token }) {
               <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>{a.keyword}</div>
               <div style={{ fontSize: 12, color: '#666', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {a.maxPrice && <span style={CRIT}><Icon.Wallet size={13} /> Έως {formatPrice(a.maxPrice)}</span>}
-                {a.category && <span style={CRIT}><Icon.Box size={13} /> {a.category}</span>}
+                {a.category && <span style={CRIT}><Icon.Box size={13} /> {categoryFullName(a.category)}</span>}
                 {a.supermarkets.length > 0 && <span style={CRIT}><Icon.Store size={13} /> {a.supermarkets.map(s => SUPERMARKETS.find(sm => sm.id === s)?.short).join(', ')}</span>}
                 {!a.maxPrice && !a.category && a.supermarkets.length === 0 && <span>Όλα τα κριτήρια</span>}
               </div>
             </div>
             <button
               onClick={() => handleDelete(a.id)}
+              aria-label={pendingDelete === a.id ? `Διαγραφή ειδοποίησης ${a.keyword}; Πάτησε ξανά` : `Διαγραφή ειδοποίησης: ${a.keyword}`}
               style={{
                 background: pendingDelete === a.id ? '#e63946' : 'none',
                 color: pendingDelete === a.id ? '#fff' : '#e63946',

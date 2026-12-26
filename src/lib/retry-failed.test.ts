@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { jobConclusion, jobTimeouts, pickRetries, scheduledJobs } from './retry-failed';
+import { readFileSync } from 'node:fs';
+import { jobConclusion, jobCrons, jobTimeouts, neverStarted, pickRetries, scheduledJobs, stillToCome } from './retry-failed';
 
 const job = (name: string, conclusion: string | null, startedAt: string) => ({ name, conclusion, startedAt });
 
@@ -33,7 +34,7 @@ describe('pickRetries', () => {
       job('pipeline-health', 'failure', '2026-12-17T08:00:00Z'),
       job('retry-failed', 'failure', '2026-12-17T09:00:00Z'),
       job('galaxias', 'skipped', '2026-12-17T02:15:00Z'),
-      job('bazaar-offers', 'cancelled', '2026-12-17T02:30:00Z'),
+      job('bazaar', 'cancelled', '2026-12-17T02:30:00Z'),
     ])).toEqual([]);
   });
 
@@ -53,6 +54,46 @@ describe('pickRetries', () => {
       job('ab-offers', 'failure', '2026-12-17T03:01:00Z'),
       job('verify-comparisons', 'failure', '2026-12-17T11:00:00Z'),
     ], new Set(['ab-offers']))).toEqual(['ab-offers']);
+  });
+});
+
+describe('neverStarted', () => {
+  const crons = new Map([
+    ['ab-offers', ['0 3 * * *', '10 22 * * *']], ['bazaar', ['30 2 * * *', '30 7 * * *']], ['resolvers', ['0 4 * * *']],
+    ['wolt', ['0 5 * * 0']], ['pipeline-health', ['0 8 * * *']], ['kritikos-offers', ['0 2 * * *']],
+  ]);
+  const now = new Date('2026-12-25T09:20:00Z');
+  const all = [job('ab-offers', 'success', '2026-12-25T03:10:00Z'), job('bazaar', 'success', '2026-12-25T07:40:00Z'), job('resolvers', null, '2026-12-25T05:30:00Z')];
+
+  it('nothing, after a night when every slot was started', () => {
+    expect(neverStarted(all, crons, now)).toEqual([]);
+  });
+
+  it('the jobs of a slot GitHub refused, also when other runs list them as skipped', () => {
+    expect(neverStarted([job('ab-offers', 'skipped', '2026-12-25T07:40:00Z'), job('ab-offers', 'success', '2026-12-24T22:10:00Z'), all[1]], crons, now)).toEqual(['ab-offers', 'resolvers-all']);
+  });
+
+  it('not a job that an unfinished run has yet to reach', () => {
+    const run = (status: string) => [{ id: 7, status, created_at: '2026-12-25T07:05:00Z' }];
+    const listed = [{ ...job('ab-offers', 'skipped', '2026-12-25T07:05:00Z'), runId: 7 }, { ...job('resolvers', null, '2026-12-25T07:05:00Z'), runId: 7 }];
+    const missed = (status: string) => neverStarted([...listed, ...stillToCome(run(status), listed, crons.keys())], crons, now);
+    expect(missed('in_progress')).toEqual(['ab-offers']);
+    expect(missed('completed')).toEqual(['ab-offers', 'bazaar']);
+  });
+
+  it('waits until the hour of a slot is over', () => {
+    const before = [all[0], job('bazaar', 'success', '2026-12-25T02:40:00Z'), all[2]];
+    expect(neverStarted(before, crons, new Date('2026-12-25T07:50:00Z'))).toEqual([]);
+    expect(neverStarted(before, crons, now)).toEqual(['bazaar']);
+  });
+
+  it('knows from the workflow file what each job listens for', () => {
+    const real = jobCrons(readFileSync('.github/workflows/scrape-chains.yml', 'utf8'));
+    expect(real.get('ab-offers')).toEqual(['0 3 * * *', '10 22 * * *']);
+    expect(real.get('resolvers')).toEqual(['0 4 * * *']);
+    expect(neverStarted([], real, now)).toEqual(expect.arrayContaining(['ab-catalog', 'mymarket-catalog', 'resolvers-all']));
+    // Started by nobody at night, once a week, or itself.
+    for (const chain of ['kritikos-offers', 'retry-failed', 'pipeline-health']) expect(neverStarted([], real, now)).not.toContain(chain);
   });
 });
 

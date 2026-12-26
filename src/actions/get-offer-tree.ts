@@ -14,6 +14,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { BROWSE_TREE } from '@/lib/browse-tree';
 import { getBrowseTree, type BrowseNode } from '@/actions/get-browse-tree';
+import { knownStores } from '@/lib/public-deal-filters';
 import { sharedList } from '@/lib/shared-list';
 
 export type OfferNode = { id: string; label: string; offers: number; image: string | null; subs?: OfferNode[] };
@@ -41,7 +42,9 @@ const countsCached = sharedList(
 export async function getOfferTree(raw: unknown = {}): Promise<OfferNode[]> {
   return await Sentry.withServerActionInstrumentation('getOfferTree', { recordResponse: false }, async () => {
     const parsed = Input.safeParse(raw ?? {});
-    const chains = parsed.success ? [...new Set(parsed.data.chains ?? [])].sort() : [];
+    const asked = parsed.success ? parsed.data.chains ?? [] : [];
+    const chains = knownStores(asked);
+    if (asked.length > 0 && chains.length === 0) return [];
     // Photos: the same ones as the «Όλα τα προϊόντα» tiles (cached there).
     const [rows, browse] = await Promise.all([countsCached(chains.join(',')), getBrowseTree({})]);
     const image = new Map<string, string | null>();

@@ -1,6 +1,11 @@
-type AisleDeal = {
+type Shelved = {
   category?: string | null;
   productName?: string | null;
+  /** The product's shelf (lib/browse-tree). */
+  product?: { browseCat?: string | null; browseSub?: string | null } | null;
+};
+
+type AisleDeal = Shelved & {
   discountPercent?: number | null;
   discountedPrice?: number | null;
 };
@@ -71,30 +76,71 @@ const META: Record<string, { label: string; icon: string }> = {
 const normalize = (value: string | null | undefined) =>
   (value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-function drinkAisle(name: string): string {
-  if (/(μπυρ|μπιρ|κρασι|οινο|wine|ουζο|τσιπουρ|βοτκ|vodka|ουισκ|whisk|τζιν|gin\b|ρουμι|rum\b|λικερ|σαμπαν|prosecco|ρετσιν|μηλιτ|somersby)/.test(name)) {
-    return 'alcohol';
-  }
-  if (/(νερο|water|εμφιαλωμεν|μεταλλικο|επιτραπεζιο)/.test(name)) return 'water';
-  if (/(αναψυκ|cola|coca|pepsi|fanta|sprite|σοδα|soda|tonic|λεμοναδ|πορτοκαλαδ|γκαζοζ|energy drink|red bull|monster|powerade|schweppes)/.test(name)) {
-    return 'soft-drinks';
-  }
-  return 'drinks-other';
+export type DrinkGroup = { group: string; leaf?: string };
+
+function coffeeLeaf(name: string): string {
+  if (/(espresso|nespresso|καψουλ)/.test(name)) return 'espresso';
+  if (/(ελληνικ)/.test(name)) return 'greek';
+  if (/(στιγμιαι|nescafe|φραπε)/.test(name)) return 'instant';
+  if (/(φιλτρ|filter)/.test(name)) return 'filter';
+  return 'coffee-other';
 }
 
-function breakfastAisle(name: string): string {
-  if (/(καφε|coffee|nescafe|espresso|nespresso|καπουτσιν|φραπε)/.test(name)) return 'coffee';
-  if (/(χυμο|νεκταρ|φρουτοποτο)/.test(name)) return 'juice';
-  if (/(τσαι|tea\b|κακαο|cacao|ροφημα)/.test(name)) return 'tea';
-  return 'breakfast';
+// The shelves of «Ποτά» as the groups of a store's page.
+const DRINK_SHELF: Record<string, DrinkGroup> = {
+  beer: { group: 'alcohol', leaf: 'beer' },
+  wine: { group: 'alcohol', leaf: 'wine' },
+  spirits: { group: 'alcohol', leaf: 'spirits' },
+  water: { group: 'water' },
+  soft: { group: 'soft-drinks' },
+  energy: { group: 'soft-drinks' },
+  juice: { group: 'juice' },
+  tea: { group: 'tea' },
+};
+
+// Only for a product without a shelf. (No \b next to a Greek letter: in JavaScript it never holds there.)
+function drinkByName(name: string): DrinkGroup {
+  if (/(tonic|ginger (ale|beer))/.test(name)) return { group: 'soft-drinks' };
+  if (/(μπυρ|μπιρ|beer|lager|pils|weiss|\bale\b|stout|μηλιτ|cider|somersby)/.test(name)) return { group: 'alcohol', leaf: 'beer' };
+  if (/(κρασι|οινο|wine|σαμπαν|prosecco|αφρωδ|ρετσιν|ροζε)/.test(name)) return { group: 'alcohol', leaf: 'wine' };
+  // «Τζίντζερ» is ginger, «Virgin …» has no gin.
+  if (/(ουζο|τσιπουρ|βοτκ|vodka|ουισκ|whisk|τζιν(?!τζερ)|\bgin\b|ρουμι|\brum\b|λικερ|tequila|aperitif|brandy|κονιακ)/.test(name)) {
+    return { group: 'alcohol', leaf: 'spirits' };
+  }
+  if (/(νερο|water|εμφιαλωμεν|μεταλλικο|επιτραπεζιο)/.test(name)) return { group: 'water' };
+  if (/(αναψυκ|cola|coca|pepsi|fanta|sprite|σοδα|soda|λεμοναδ|πορτοκαλαδ|γκαζοζ|energy drink|red bull|monster|powerade|schweppes)/.test(name)) {
+    return { group: 'soft-drinks' };
+  }
+  return { group: 'drinks-other' };
+}
+
+function breakfastByName(name: string): DrinkGroup {
+  if (/(καφε|coffee|nescafe|espresso|nespresso|καπουτσιν|φραπε)/.test(name)) return { group: 'coffee', leaf: coffeeLeaf(name) };
+  if (/(χυμο|νεκταρ|φρουτοποτο)/.test(name)) return { group: 'juice' };
+  if (/(τσαι|tea\b|κακαο|cacao|ροφημα)/.test(name)) return { group: 'tea' };
+  return { group: 'breakfast' };
+}
+
+/**
+ * Where «Κάβα» and «Πρωινό & Ροφήματα» split on a store's page; null for any
+ * other department. The product's shelf decides, as in every other list. Read
+ * from the name, every juice, «Heineken» and «Αγιωργίτικο Ερυθρό» stood under
+ * «Άλλα Ποτά», and cereal with cocoa with the tea (2026-12-25).
+ */
+export function drinkOrBreakfast(deal: Shelved): DrinkGroup | null {
+  if (deal.category !== 'Κάβα' && deal.category !== 'Πρωινό & Ροφήματα') return null;
+  const name = normalize(deal.productName);
+  const { browseCat, browseSub } = deal.product ?? {};
+  if (browseCat === 'drinks') {
+    if (browseSub === 'coffee') return { group: 'coffee', leaf: coffeeLeaf(name) };
+    if (browseSub && DRINK_SHELF[browseSub]) return DRINK_SHELF[browseSub];
+  } else if (browseCat) return { group: 'breakfast' }; // spreads, cereal and bars (lib/shelf-department)
+  return deal.category === 'Κάβα' ? drinkByName(name) : breakfastByName(name);
 }
 
 export function supermarketAisleKey(deal: AisleDeal): string {
   const category = deal.category || 'Άλλο';
-  const name = normalize(deal.productName);
-  if (category === 'Κάβα') return drinkAisle(name);
-  if (category === 'Πρωινό & Ροφήματα') return breakfastAisle(name);
-  return META[category] ? category : 'Άλλο';
+  return drinkOrBreakfast(deal)?.group ?? (META[category] ? category : 'Άλλο');
 }
 
 export function groupSupermarketDealsByAisle<T extends AisleDeal>(deals: T[]): SupermarketAisle<T>[] {

@@ -8,7 +8,7 @@ import { recallCatalogSearch, rankCatalogRows } from '@/lib/catalog-search';
 import { onceAtATime } from '@/lib/in-flight';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
-import { inDepartments } from '@/lib/shelf-department';
+import { departmentOf, inDepartments } from '@/lib/shelf-department';
 import { getDealCounts } from '@/actions/get-deal-counts';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
@@ -41,6 +41,10 @@ const InputSchema = z.object({
     leaf: z.string().regex(/^[a-z]{2,20}$/).optional(),
   }).optional(),
 });
+
+// Products a search ranks: the same for every page. It used to grow with the
+// offset, and the newcomers moved the rows between pages.
+const SEARCH_CANDIDATES = 700;
 
 export type CatalogProduct = {
   id: string;
@@ -122,7 +126,7 @@ function mapRows(rows: any[]): CatalogProduct[] {
     unitInfo: storedSize(p.unitInfo),
     imageUrl: p.imageUrl,
     supermarket: p.supermarket,
-    offer: p.discounts[0] ?? null,
+    offer: p.discounts[0] ? { ...p.discounts[0], category: departmentOf(p.browseCat, p.browseSub, p.discounts[0].category) } : null,
     shelf: null,
     item: null,
   }));
@@ -152,7 +156,7 @@ async function attachItems(products: CatalogProduct[], chains?: string[]): Promi
     const wantCode = p.offer ? p.offer.chainItemcode : p.shelf?.code;
     const pick = (wantCode && list.find((m) => m.supermarket === want && m.chainItemcode === wantCode))
       ?? list.find((m) => m.supermarket === want) ?? list[0];
-    p.item = { chain: pick.supermarket, code: pick.chainItemcode };
+    if (pick.chainItemcode) p.item = { chain: pick.supermarket, code: pick.chainItemcode };
   }
   return products;
 }
@@ -206,7 +210,7 @@ async function attachShelfPrices(products: CatalogProduct[], chains?: string[]):
   const mappedItem = new Set(maps.map((m) => `${m.productId}#${m.supermarket}#${m.chainItemcode}`));
 
   const byProduct = new Map<string, { price: number; recordedAt: Date; supermarket: string; code: string | null }[]>();
-  // Not seen for a month = the store no longer lists it (lib/shelf-comparison).
+  // Not seen lately = the store no longer lists it (lib/shelf-comparison).
   const cutoff = Date.now() - SHELF_LAST_SEEN_MAX_AGE_DAYS * 86400000;
   for (const s of snapshots) {
     if (!s.supermarket || !Number.isFinite(s.price) || s.price <= 0) continue;
@@ -272,7 +276,9 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         imageUrl: true,
         supermarket: true,
         updatedAt: true,
-        // Cheapest CURRENT offer for this product, if any — the only price we
+        browseCat: true,
+        browseSub: true,
+        // Hottest CURRENT offer for this product, if any — the only price we
         // promote in the catalog.
         discounts: {
           where: currentOfferWhere,
@@ -306,8 +312,9 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
       };
 
       if (q) {
-        const candidateLimit = Math.min(Math.max(offset + limit + 500, 700), 1800);
-        const { ids, queries } = await recallCatalogSearch(q, { scope, mode, supermarket, chains, candidateLimit });
+        // One letter matches nothing in the ranking: do not read products to find that out.
+        if (q.length < 2) return { products: [], total: 0 };
+        const { ids, queries } = await recallCatalogSearch(q, { scope, mode, supermarket, chains, candidateLimit: SEARCH_CANDIDATES });
         if (ids.length === 0) return { products: [], total: 0 };
 
         const rows = await prisma.product.findMany({
@@ -388,12 +395,14 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
       const offerTotal = await prisma.product.count({ where: withOfferWhere });
       const rows: any[] = [];
       if (offset < offerTotal) {
-        const take = Math.min(offset + limit, offerTotal);
+        // Hottest first within the page only: sorting all the rows so far and
+        // then cutting showed the first page's products again on the second.
         const offerRows = await prisma.product.findMany({
           where: withOfferWhere,
           select,
-          orderBy: { updatedAt: 'desc' },
-          take,
+          orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+          skip: offset,
+          take: limit,
         });
         offerRows.sort((a: any, b: any) => {
           const ah = a.discounts[0]?.hotScore ?? 0;
@@ -401,7 +410,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           if (bh !== ah) return bh - ah;
           return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
         });
-        rows.push(...offerRows.slice(offset, offset + limit));
+        rows.push(...offerRows);
       }
       // offers-mode rows all carry an offer; attachShelfPrices no-ops cheaply.
       return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), chains), total: offerTotal };

@@ -49,6 +49,13 @@ export function formatFullDate(dateStr) {
   return p ? `${p.day}/${p.month}/${p.year}` : null;
 }
 
+// The price can no longer be paid: the store took the offer down (isActive false)
+// or its period is over. Same rule as `active` in the app's API (api/v1/offers/[id]).
+// A list card carries no isActive; its date decides.
+export function isEnded(offer, nowMs = Date.now()) {
+  return offer.isActive === false || new Date(offer.validUntil ?? NaN).getTime() <= nowMs;
+}
+
 // offer: normalized fields { validFrom, validUntil, updatedAt, datesFromSource }
 // (callers resolve their own camel/snake aliases first).
 // Returns:

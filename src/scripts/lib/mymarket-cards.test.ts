@@ -3,8 +3,8 @@ import { parseMyMarketCards } from './mymarket-cards.mjs';
 import { toOfferItem } from '../adapters/mymarket.mjs';
 
 // The price parts of real cards (mymarket.gr/offers, 2026-12-22).
-type Card = { id: string; name: string; ga: number; big?: string; onOffer?: boolean; struck?: string; labels?: string[]; note?: string; dialog?: string };
-const card = ({ id, name, ga, big, onOffer, struck, labels = [], note, dialog = '' }: Card) => `
+type Card = { id: string; name: string; ga: number; big?: string; onOffer?: boolean; struck?: string; labels?: string[]; note?: string; dialog?: string; webOnly?: boolean };
+const card = ({ id, name, ga, big, onOffer, struck, labels = [], note, dialog = '', webOnly }: Card) => `
 <article data-id="x${id}" data-google-analytics-item-value="${JSON.stringify({ id: `ga${id}`, name, price: String(ga), brand: 'B', category: 'C1', category2: 'C2', category3: 'C3' }).replace(/"/g, '&quot;')}">
   <picture><source srcset="//cdn.mymarket.gr/images/styles/medium/${id}.jpg 1x"><img src="//cdn.mymarket.gr/images/styles/medium/${id}.jpg"></picture>
   ${dialog ? `<dialog>${dialog}</dialog>` : ''}
@@ -15,6 +15,7 @@ const card = ({ id, name, ga, big, onOffer, struck, labels = [], note, dialog = 
     ${labels.map((l) => `<div class="measure-label-wrapper"><span>${l.split(' ')[0]}</span> <span>${l.split(' ').slice(1).join(' ')}</span></div>`).join('')}
     ${note ? `<div class="offer-note">${note}</div>` : '<div class="offer-note offer-note--placeholder">-</div>'}
   </div>
+  ${webOnly ? '<div class="teaser-meta-row"><span class="teaser-meta-item"><div class="teaser-badge teaser-badge--web-only text-center z-10">WEB ONLY</div><span class="teaser-meta-tooltip">Web Only</span></span></div>' : ''}
 </article>`;
 const one = (c: Card) => parseMyMarketCards(card(c))[0];
 
@@ -47,10 +48,29 @@ describe('parseMyMarketCards', () => {
       .toMatchObject({ price: 1.57, basePrice: null, isSet: true, onOffer: true, note: '1+1 Δώρο' });
   });
 
+  it('a price above a thousand is not one euro', () => {
+    expect(one({ id: '11', name: 'Τηλεόραση OLED 65"', ga: 1099, big: '1.099,00', onOffer: true, labels: ['1.299,00€ Βασική τιμή', '1.099,00€ Χαμηλότερη τιμή 30 ημερών'], note: 'SUPER ΤΙΜΗ' }))
+      .toMatchObject({ price: 1099, basePrice: 1299, lowest30: 1099 });
+  });
+
   it('no offer sign = not on offer; no price it can trust = no card', () => {
     expect(one({ id: '8', name: 'Αλάτι 500gr', ga: 0.4, big: '0,40' })).toMatchObject({ price: 0.4, onOffer: false, note: null });
     expect(one({ id: '9', name: 'Αλάτι 500gr', ga: 0.4 })).toMatchObject({ price: 0.4 });
     expect(one({ id: '10', name: 'Τομάτες Ελληνικές Τιμή Κιλού', ga: 0.6417 })).toBeUndefined();
+  });
+});
+
+describe('«WEB ONLY»: sold by the e-shop, on no shelf (2026-12-24)', () => {
+  const BRUSH: Card = { id: '30', name: 'Oral-B Pro 2000 Επαναφορτιζόμενη Ηλεκτρική Οδοντόβουρτσα', ga: 4.99, big: '4,99', onOffer: true, labels: ['74,99€ Βασική τιμή', '4,99€ Τελ. τιμή', '41,24€ Χαμηλότερη τιμή 30 ημερών'], note: 'SUPER ΤΙΜΗ', webOnly: true };
+  it('is said on the card and is not a price of the till', () => {
+    expect(one(BRUSH)).toMatchObject({ price: 4.99, basePrice: 74.99, webOnly: true });
+    expect(toOfferItem(one(BRUSH))).toMatchObject({ price: 4.99, originalPrice: 74.99, description: 'Μόνο online', offerType: 'online' });
+    expect(toOfferItem(one({ ...BRUSH, note: '1+1 Δώρο' })).description).toBe('Μόνο online · 1+1 Δώρο');
+    expect(toOfferItem(one({ ...BRUSH, note: '-20%' })).description).toBe('Μόνο online');
+  });
+  it('every other card stays as it was', () => {
+    expect(one({ ...BRUSH, webOnly: false }).webOnly).toBe(false);
+    expect(toOfferItem(one({ ...BRUSH, webOnly: false }))).toMatchObject({ description: 'SUPER ΤΙΜΗ', offerType: 'strikethrough' });
   });
 });
 

@@ -12,7 +12,7 @@
 //   1. Replays the ProductList GraphQL operation via Apollo persisted-query hash.
 //      No full query string sent — just the SHA-256 the AB frontend uses.
 //   2. Paginates pageNumber 0..N until totalPages is reached. Empty pages in
-//      between are normal since 2026-09-17 — see the loop in run().
+//      between are normal since 2026-09-17 — see collectPromotions().
 //   3. Filters to PRICE-AFFECTING promos by default. AB's PROMOTION_SEARCH
 //      returns ~70% loyalty-points-only items; we skip those because they
 //      aren't really discounts — since 2026-11-23 they are kept and labelled
@@ -39,9 +39,13 @@ import { mirrorImages } from '../lib/mirror-images.mjs';
 // AB writes the brand in its own field and leaves it out of the name
 // («Υγρό Απορρυπαντικό Ρούχων 40 μεζούρες» is PRODERM): the card shows
 // «PRODERM Υγρό …», as AB's own site shows the brand above the name (11-25).
-import { abItemName, abSticker } from '../lib/ab-name.mjs';
+import { abItemName, abSticker, priceDeal } from '../lib/ab-name.mjs';
 import { athensTime } from '../lib/athens-dates.mjs';
+import { NOTE_SEPARATOR, ONLINE_ONLY } from '../../lib/sticker.ts';
+import { abPhoto } from '../../lib/chain-images.ts';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
+import { euros } from '../lib/greek-number.mjs';
+import { whyPartial } from '../lib/whole-list.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
@@ -114,29 +118,6 @@ async function fetchPage(pageNumber) {
   return j.data?.productList;
 }
 
-// "€6,08" → 6.08
-function parseEurFormatted(s) {
-  if (!s) return null;
-  const m = String(s).replace(/\s/g, '').match(/(\d+(?:[.,]\d+)?)/);
-  if (!m) return null;
-  return parseFloat(m[1].replace(',', '.'));
-}
-
-// Pick the LARGEST image, prefixed if relative. 'respListGrid' is 256×256 and
-// looked blurry on phones (owner 2026-12-03); the mirror (lib/mirror-images)
-// shrinks anything bigger to an 800 px WebP, so a large source costs little.
-function pickImage(images) {
-  if (!Array.isArray(images) || !images.length) return null;
-  const pref = ['zoom', 'xlarge', 'respListGrid', 'small'];
-  let url = null;
-  for (const f of pref) {
-    const img = images.find((i) => i.format === f);
-    if (img) { url = img.url; break; }
-  }
-  url = url || images[0].url;
-  return url?.startsWith('http') ? url : `https://www.ab.gr${url}`;
-}
-
 // "31/05/2026 20:59:00" → Date (or null)
 // AB's dates are «DD/MM/YYYY HH:MM:SS». The DAY is what the shopper sees
 // («έως 02/12»); the time part read as +03:00 ended offers 1–3 hours early
@@ -148,33 +129,37 @@ function parseAbDate(s, { endOfDay = false } = {}) {
   const m = String(s).match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}):(\d{2}))?/);
   if (!m) return null;
   const [, dd, mm, yyyy, h = '00', mi = '00', ss = '00'] = m;
-  return endOfDay
+  const at = endOfDay
     ? athensTime(yyyy, mm, dd, '23', '59', '59')
     : athensTime(yyyy, mm, dd, h, mi, ss);
+  // A month 13 is no date: it must not stop the other offers from coming in.
+  return Number.isNaN(at.getTime()) ? null : at;
 }
 
 // AB product → contract OfferItem (or null to skip).
-function toOfferItem(p) {
+export function toOfferItem(p) {
   const promos = p.potentialPromotions || [];
-  if (!promos.length) return null;
-  const isPriceAffecting = promos.some((pr) =>
-    PRICE_AFFECTING_PROMOS.has(pr.promotionType) || pr.percentageDiscount != null
-  );
+  const name = abItemName(p);
+  if (!promos.length || !name) return null;
+  const isPrice = (pr) => PRICE_AFFECTING_PROMOS.has(pr.promotionType) || pr.percentageDiscount != null;
+  const { deal, members } = priceDeal(promos, isPrice);
+  const isPriceAffecting = deal != null;
+  // ΑΒ's own field (empty on every promotion read by hand; the run counts them).
+  const online = deal?.onlineOnly === true;
   const shown = (pr) => pr.toDisplay !== false && (pr.title || pr.description);
   const multibuy = promos.find((pr) => MULTIBUY_MONEY_PROMOS.has(pr.promotionType) && shown(pr));
   const points = promos.find((pr) => POINTS_PROMOS.has(pr.promotionType) && shown(pr));
   if (!isPriceAffecting && !multibuy && !(points && INCLUDE_POINTS)) return null;
 
   const regular = p.price?.value;
-  const discounted = parseEurFormatted(p.price?.discountedPriceFormatted) ?? regular;
+  const discounted = euros(p.price?.discountedPriceFormatted) ?? regular;
   if (!discounted || discounted <= 0) return null;
   const originalPrice = regular && regular > discounted ? regular : null;
 
-  // Earliest endDate across promos
-  const endDates = promos.map((pr) => parseAbDate(pr.endDate, { endOfDay: true })).filter(Boolean);
+  // The earliest end among the promotions the card speaks of: points that stop on
+  // the 26th do not end a price that holds until the 31st.
+  const endDates = (isPriceAffecting ? promos.filter(isPrice) : [multibuy ?? points]).map((pr) => parseAbDate(pr.endDate, { endOfDay: true })).filter(Boolean);
   const validUntil = endDates.length ? new Date(Math.min(...endDates.map((d) => d.getTime()))) : null;
-
-  const primary = promos.find((pr) => PRICE_AFFECTING_PROMOS.has(pr.promotionType)) || promos[0];
 
   // Not a price promotion: the one-item price stays the regular one and AB's
   // own short title is the sticker. «−0,76€ στα 4» is a deal for everyone
@@ -182,7 +167,7 @@ function toOfferItem(p) {
   if (!isPriceAffecting) {
     const promo = multibuy ?? points;
     return {
-      name: abItemName(p),
+      name,
       price: discounted,
       originalPrice: null,
       chainItemcode: String(p.code),
@@ -190,7 +175,7 @@ function toOfferItem(p) {
       brand: p.manufacturerName?.trim() || null,
       unit: p.price?.supplementaryPriceLabel2?.trim() || null,
       category: p.firstLevelCategory?.name?.trim() || 'Άλλο',
-      imageUrl: pickImage(p.images),
+      imageUrl: abPhoto(p.images),
       validUntil: validUntil ? validUntil.toISOString() : undefined,
       description: greekNumbers(promo.title || promo.description),
       offerType: multibuy ? 'mono' : 'points',
@@ -198,7 +183,7 @@ function toOfferItem(p) {
   }
 
   return {
-    name: abItemName(p),
+    name,
     price: discounted,
     originalPrice,
     chainItemcode: String(p.code),
@@ -206,11 +191,53 @@ function toOfferItem(p) {
     brand: p.manufacturerName?.trim() || null,
     unit: p.price?.supplementaryPriceLabel2?.trim() || null,
     category: p.firstLevelCategory?.name?.trim() || 'Άλλο',
-    imageUrl: pickImage(p.images),
+    imageUrl: abPhoto(p.images),
     validUntil: validUntil ? validUntil.toISOString() : undefined,
-    description: originalPrice ? null : abSticker(primary),
-    offerType: originalPrice ? 'strikethrough' : 'mono',
+    description: [members ? 'Με ΑΒ Plus' : online && ONLINE_ONLY, !originalPrice && abSticker(deal)].filter(Boolean).join(NOTE_SEPARATOR) || null,
+    offerType: members ? 'member' : online ? 'online' : originalPrice ? 'strikethrough' : 'mono',
   };
+}
+
+/**
+ * Every page of the promotions: { products, total: what ΑΒ says it lists, warnings,
+ * partial }. ΑΒ hides about half of the list (below), so the products cannot be
+ * counted against its total; the pages can. A page without a list, a walk cut at
+ * maxPages and an answer without a page count are partial: they end no offer.
+ */
+export async function collectPromotions({ getPage, limit = Infinity, maxPages = MAX_PAGES, wait = () => pace(PACE_MS, JITTER_MS), log = (s) => { process.stdout.write(s); } }) {
+  const byCode = new Map();
+  const problems = [];
+  let total = null;
+  let pages = null;
+  let read = 0;
+  let empty = 0;
+  for (let page = 0; page < maxPages; page++) {
+    const pl = await getPage(page);
+    total ??= pl?.pagination?.totalResults ?? null;
+    // The largest it says: a list that grows while we read has one page more.
+    if (pl?.pagination?.totalPages != null) pages = Math.max(pages ?? 0, pl.pagination.totalPages);
+    const products = pl?.products ?? [];
+    if (pl?.products) read++;
+    else problems.push(`Page ${page + 1} came without a list.`);
+    if (!products.length) empty++;
+    for (const p of products) if (p.code != null) byCode.set(String(p.code), p);
+    log(`\r   page ${page + 1}/${pages ?? '?'} — unique: ${byCode.size}/${total ?? '?'}   `);
+    if (pages != null && page + 1 >= pages) break;
+    // An empty page is NOT the end while AB says more pages remain. Since
+    // 2026-09-17 AB removes items from each promotions page after paging —
+    // about half the listing is hidden from a visitor who is not logged in —
+    // so an empty page can sit mid-listing. Stopping at the first one is what
+    // took this adapter from 341 offers to 0 for a week. Without pagination
+    // there is no way to tell, so an empty page still ends the walk.
+    if (products.length === 0 && pages == null) break;
+    if (byCode.size >= limit) break;
+    await wait();
+  }
+  log('\n');
+  const why = whyPartial({ read, stated: pages, of: 'pages', limit, problems });
+  for (const w of why) log(`   ⚠️ ${w} This run is partial.\n`);
+  const warnings = empty ? [...why, `${empty} of ${pages ?? read} pages had no products.`] : why;
+  return { products: [...byCode.values()], total, partial: why.length > 0, warnings };
 }
 
 async function run() {
@@ -226,38 +253,16 @@ async function run() {
     PQ_HASH = await resolvePqHash(prisma, (m) => console.log(`   ${m}`));
   }
 
-  const byCode = new Map();
-  let totalResults = null, totalPages = null;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const pl = await fetchPage(page);
-    if (totalResults == null) {
-      totalResults = pl?.pagination?.totalResults;
-      totalPages = pl?.pagination?.totalPages;
-    }
-    const products = pl?.products || [];
-    for (const p of products) if (p.code != null) byCode.set(String(p.code), p);
-    process.stdout.write(`\r   page ${page + 1}/${totalPages ?? '?'} — unique: ${byCode.size}/${totalResults ?? '?'}   `);
-    if (totalPages != null && page + 1 >= totalPages) break;
-    // An empty page is NOT the end while AB says more pages remain. Since
-    // 2026-09-17 AB removes items from each promotions page after paging —
-    // about half the listing is hidden from a visitor who is not logged in —
-    // so an empty page can sit mid-listing. Stopping at the first one is what
-    // took this adapter from 341 offers to 0 for a week. Without pagination
-    // there is no way to tell, so an empty page still ends the walk.
-    if (products.length === 0 && totalPages == null) break;
-    if (byCode.size >= LIMIT) break;
-    await pace(PACE_MS, JITTER_MS);
-  }
-  console.log('');
+  const { products, total, partial, warnings } = await collectPromotions({ getPage: fetchPage, limit: LIMIT });
   // What AB let us see of what it says it has. ~51% on 2026-09-23; a further
   // fall shows up here before it shows up as a thin AB on the site.
-  if (totalResults) {
-    console.log(`   visible: ${byCode.size} of ${totalResults} listed promotions (${Math.round((100 * byCode.size) / totalResults)}%)`);
+  if (total) {
+    console.log(`   visible: ${products.length} of ${total} listed promotions (${Math.round((100 * products.length) / total)}%)`);
   }
 
-  let items = [...byCode.values()].map(toOfferItem).filter((it) => it && it.name);
+  let items = products.map(toOfferItem).filter((it) => it && it.name);
   if (items.length > LIMIT) items = items.slice(0, LIMIT);
-  console.log(`   ${items.length} price-affecting offers (filtered from ${byCode.size} total promo rows)`);
+  console.log(`   ${items.length} price-affecting offers (filtered from ${products.length} total promo rows), ${items.filter((it) => it.offerType === 'member').length} only with ΑΒ Plus, ${items.filter((it) => it.offerType === 'online').length} only online`);
 
   // www.ab.gr 403s every off-site image fetch (Vercel optimizer included), but
   // THIS context can reach it — mirror images to Supabase Storage and rewrite
@@ -278,12 +283,13 @@ async function run() {
     mirrorWarnings = mirror.warnings;
   }
 
-  const report = await ingestOffers({ chain: 'ab', source: 'web', items, dryRun: DRY_RUN, extraWarnings: mirrorWarnings });
+  const report = await ingestOffers({ chain: 'ab', source: 'web', items, dryRun: DRY_RUN, extraWarnings: [...warnings, ...mirrorWarnings], partial });
   printReport(report);
   process.exit(report.healthOk ? 0 : 1);
 }
 
-run().catch((e) => {
+// Only when started by name, so that the tests can load it.
+if (process.argv[1] && /[\\/]ab\.mjs$/.test(process.argv[1])) run().catch((e) => {
   if (e.persistedQueryRotated) {
     // Distinct exit code so CI can tell "AB rotated their hash — recover and
     // retry" apart from a genuine scrape failure. Exiting 1 here every night

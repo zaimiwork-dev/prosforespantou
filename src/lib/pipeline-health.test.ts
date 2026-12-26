@@ -260,4 +260,9 @@ describe('feedAlarms', () => {
   it('never alarms on unknown volume', () => {
     expect(feedAlarms({ status: 'ok', volumeStatus: 'unknown' })).toBe(false);
   });
+
+  it('never alarms on Wolt, which no shopper sees', () => {
+    expect(feedAlarms({ spec: { source: 'wolt' }, status: 'stale' })).toBe(false);
+    expect(feedAlarms({ spec: { source: 'web' }, status: 'stale' })).toBe(true);
+  });
 });

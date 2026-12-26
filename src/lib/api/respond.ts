@@ -15,6 +15,9 @@ export const CDN_CACHE = 'public, s-maxage=300, stale-while-revalidate=600';
 // public site.
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
+// `cache` null = nobody keeps it. For personal answers, and for one that came out
+// empty: the actions turn a failed read into an empty list, and the edge would
+// show it to everybody for up to 15 minutes.
 export function ok(data: unknown, cache: string | null = CDN_CACHE) {
   return NextResponse.json(data, {
     headers: { ...CORS, 'Cache-Control': cache ?? 'no-store' },

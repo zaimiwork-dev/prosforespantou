@@ -5,7 +5,7 @@
 // `h4.product__title`, `.product_prices` and `main-price--previous` are gone.
 // A card is now `div.product`:
 //   a.product__title           href «/katigories/<dept>/<sub>/…/<slug>-<SKU>/», name as text
-//   .product__img img          «/images/320x320/jpg/files/products/<SKU>/0.jpg»
+//   .product__img img          «/images/320x320/1/jpg/files/products/<SKU>/0.jpg»
 //   .priceProduct [data-price] the price paid («Τελική τιμή»); class offerPrice on an offer
 //                              its .suffix says what the price is for: «/κιλό», «/τεμ.», «/συσκ.»
 //   .priceContainer__detail    on an offer: «Βασική Τιμή: 4,20€» (the regular price)
@@ -19,12 +19,7 @@
 // page were codes we already held). The old layout is still read as a fallback.
 import { load as loadHtml } from 'cheerio';
 import { PER_KILO_NOTE, PER_PIECE_NOTE, statesSize } from '../../lib/offer-unit.ts';
-
-export function parseEur(s) {
-  if (!s) return null;
-  const m = String(s).replace(/\s/g, '').match(/(\d+(?:[.,]\d+)?)/);
-  return m ? parseFloat(m[1].replace(',', '.')) : null;
-}
+import { euros } from './greek-number.mjs';
 
 // A code may end in letters: one product sold in several designs gets
 // «1489920santa», «1489920penguin», «1222608blue» … — each is its own item, and
@@ -46,7 +41,7 @@ export function saleNote({ name, price, per, unit, about, href }) {
   const pack = about?.match(/^1\s*(?:συσκευασία|συσκ\.?|τεμάχιο|τεμ\.?)\s*=\s*περίπου\s*(\d+(?:,\d+)?)\s*(kg|g|κιλά|κιλό)$/i);
   if (pack && /€\/κιλό$/.test(unit ?? '')) {
     const kilos = parseFloat(pack[1].replace(',', '.')) / (pack[2] === 'g' ? 1000 : 1);
-    const perKilo = parseEur(unit);
+    const perKilo = euros(unit);
     if (kilos > 0 && Math.abs(price / kilos - perKilo) <= 0.05 * perKilo) return `Συσκ. ~${pack[1]}${pack[2] === 'g' ? 'g' : 'kg'}`;
   }
   // Said only where it is a real question: a lettuce, not a toothbrush.
@@ -79,18 +74,18 @@ export function parseSklavenitisCards(html, { site = '' } = {}) {
     const rawImg = $img.attr('src') || $img.attr('data-src') || null;
     const sku = href.match(SKU_IN_HREF)?.[1] ?? rawImg?.match(SKU_IN_IMAGE)?.[1] ?? null;
     const $price = $card.find('.priceProduct [data-price]').first();
-    const price = parseEur($price.attr('data-price') || $price.text());
+    const price = euros($price.attr('data-price') || $price.text());
     if (!name || !sku || !price || price <= 0) return;
     let basePrice = null;
     let lowest30 = null;
     $card.find('.priceContainer__detail').each((__, d) => {
       const t = $(d).text().replace(/\s+/g, ' ');
-      if (/Βασική\s+Τιμή/i.test(t)) basePrice = parseEur(t.split(':').pop());
-      else if (/Χαμηλότερη\s+Τιμή/i.test(t)) lowest30 = parseEur(t.split(':').pop());
+      if (/Βασική\s+Τιμή/i.test(t)) basePrice = euros(t.split(':').pop());
+      else if (/Χαμηλότερη\s+Τιμή/i.test(t)) lowest30 = euros(t.split(':').pop());
     });
     if (basePrice == null) {
       const $was = $card.find('.priceProduct .priceContainer__price--init').first();
-      if (/Αρχική\s+τιμή/i.test($was.text())) basePrice = parseEur($was.text().replace(/Αρχική\s+τιμή/i, ''));
+      if (/Αρχική\s+τιμή/i.test($was.text())) basePrice = euros($was.text().replace(/Αρχική\s+τιμή/i, ''));
     }
     const per = $price.find('.suffix').text().replace(/[/\s]+/g, '') || null;
     const about = $card.find('.product__description').first().text().replace(/\s+/g, ' ').trim() || null;
@@ -122,7 +117,7 @@ export function parseSklavenitisCards(html, { site = '' } = {}) {
       const $a = $root.find('h4.product__title a').first();
       const name = $a.text().trim();
       const $price = $root.find('.product_prices .price').first();
-      const price = parseEur($price.attr('data-price') || $price.text());
+      const price = euros($price.attr('data-price') || $price.text());
       if (!name || !price || price <= 0) return;
       const $img = $root.find('.product__figure img').first();
       let imageUrl = absolute($img.attr('src') || $img.attr('data-src') || null);

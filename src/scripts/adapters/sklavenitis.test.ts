@@ -41,13 +41,20 @@ describe('collectOffers', () => {
     expect(r.warnings[0]).toContain('8 of the 12');
   });
 
-  it('a limited read and a list without a total are not repeated', async () => {
+  it('a limited read and a list without a total are not repeated, and end no offer', async () => {
     let asked = 0;
     const limited = await collectOffers({ ...quiet, limit: 2, getPage: async (n: number) => (asked++, page(ALL, n)) });
-    expect([asked, limited.partial]).toEqual([1, false]);
-    // Without a total a short page is the end.
+    expect([asked, limited.partial, limited.warnings]).toEqual([1, true, ['Stopped at LIMIT=2.']]);
+    // Without a total a short page is the end, of the list or of what we can read.
     asked = 0;
     const unknown = await collectOffers({ ...quiet, getPage: async (n: number) => (asked++, page(ALL, n, null)) });
-    expect([asked, unknown.partial]).toEqual([2, false]);
+    expect([asked, unknown.partial]).toEqual([2, true]);
+    expect(unknown.warnings[0]).toContain('did not say how many offers');
+  });
+
+  it('keeps the total of the first walk when a later one does not show it', async () => {
+    let asked = 0;
+    const r = await collectOffers({ ...quiet, getPage: async (n: number) => page(ALL, n, ++asked === 1 ? 12 : null) });
+    expect(r).toMatchObject({ total: 12, partial: true, warnings: ['Read 8 of the 12 offers the store lists.'] });
   });
 });

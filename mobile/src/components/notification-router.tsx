@@ -34,6 +34,8 @@ function NativeNotificationRouter() {
       const q = title.includes(': ') ? title.slice(title.indexOf(': ') + 2) : title;
       if (q) router.push({ pathname: '/search', params: { q, t: String(Date.now()) } });
     }
+    // Answered: kept, the same alert opened its page again whenever this mounted anew.
+    Notifications.clearLastNotificationResponse();
   }, [last]);
   return null;
 }

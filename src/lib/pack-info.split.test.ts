@@ -26,6 +26,13 @@ describe('splitNameAndSize', () => {
     });
   });
 
+  // The first number is the wholesale carton; the shopper buys one box.
+  it('shows the soup one box of stock cubes makes, not the carton', () => {
+    expect(splitNameAndSize('KNORR ΚΥΒΟΙ ΛΑΧΑΝΙΚΩΝ 20 Χ 12ΛΤ')).toEqual({ title: 'KNORR ΚΥΒΟΙ ΛΑΧΑΝΙΚΩΝ', size: '12ΛΤ' });
+    expect(splitNameAndSize('KNORR ΚΥΒΟΙ ΚΟΤΑΣ 12 Χ 6 ΛΤ').size).toBe('6ΛΤ');
+    expect(splitNameAndSize('ΟΛΥΜΠΟΣ Γάλα Φρέσκο 2 x 1lt').size).toBe('2x1lt');
+  });
+
   it('leaves names alone when the size is not the last token', () => {
     const n = 'COCA-COLA Original Taste 8x330ml τα 500ml Δώρο';
     expect(splitNameAndSize(n)).toEqual({ title: n, size: null });

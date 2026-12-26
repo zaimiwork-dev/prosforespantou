@@ -1,27 +1,20 @@
-// Self-host the CATALOG images (Product.imageUrl) on the Supabase mirror.
+// Copies the photos of the products («Όλα τα προϊόντα») into our own storage.
 //
-// The per-adapter image mirroring covers OFFER images (Discount.imageUrl). This
-// companion covers the rest of the catalog — the non-offer Product rows that the
-// browsable full catalog renders — so a product keeps its picture even if a
-// chain CDN blocks us or rotates its URLs. Reuses lib/mirror-images.mjs, then
-// writes the rewritten URL back onto the Product row.
+// The importers copy the photos of OFFERS; this does products.image_url. A store's
+// server may change its addresses, refuse phones or close (Κρητικός did), and what
+// its list links is often a 200 px picture where our copy has 800. Runs after each
+// store's catalogue run, which leaves the store's address on the product
+// (lib/product-photos.mjs): scrape-chains.yml, for Σκλαβενίτης scripts/windows. A
+// photo that an offer brought already is found there and costs nothing.
 //
-// Per-chain because image hosts differ and some IP-block datacenter ranges:
-//   CHAIN=kritikos    → s3.eu-central-1.amazonaws.com/w4ve/kritikos  (any IP)
-//   CHAIN=ab          → www.ab.gr                                    (CI only)
-//   CHAIN=mymarket    → cdn.mymarket.gr
-//   CHAIN=masoutis    → masoutisimagesneu.blob.core.windows.net
-//   CHAIN=lidl        → imgproxy-retcat.assets.schwarz  (any IP)
-//   CHAIN=sklavenitis → s1.sklavenitis.gr        (needs PROXY_URL / residential)
-// Run it wherever the host is reachable (CI for ab/kritikos/mymarket/masoutis;
-// PROXY_URL or this dev PC for sklavenitis). Images the offer adapters already
-// uploaded are free HEAD-reuses here (same source URL → same object path).
+// Products on a shelf come first; the rest follow over the next nights. An address
+// the server itself says is gone (404) is taken off the product, so that the next
+// store that sells it can give its own photo.
 //
-// Usage:
-//   CHAIN=kritikos node src/scripts/mirror-catalog.mjs
-//   CHAIN=sklavenitis PROXY_URL=http://user:pass@host:port node src/scripts/mirror-catalog.mjs
-//   CHAIN=kritikos DRY_RUN=1 node src/scripts/mirror-catalog.mjs   # no DB writes
-//   MIRROR_MAX_NEW=500 MIRROR_CONCURRENCY=8 QUERY_LIMIT=2000 ...   # tune the drain
+//   CHAIN=mymarket node src/scripts/mirror-catalog.mjs
+//   CHAIN=masoutis,kritikos,wolt …           # one after the other, one budget
+//   CHAIN=kritikos DRY_RUN=1 …               # says what it would copy, does nothing
+//   MIRROR_MAX_NEW=2500 MAX_MINUTES=30 QUERY_LIMIT=4000 MIRROR_CONCURRENCY=3 …
 //
 // dotenv first (ESM hoist trap — DB import comes later).
 import 'dotenv/config';
@@ -30,86 +23,79 @@ dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 const DRY_RUN = process.env.DRY_RUN === '1';
-const CHAIN = (process.env.CHAIN || '').trim().toLowerCase();
+const CHAINS = (process.env.CHAIN || '').toLowerCase().split(',').map((c) => c.trim()).filter(Boolean);
 const MIRROR_MAX_NEW = parseInt(process.env.MIRROR_MAX_NEW || '1500', 10);
 const QUERY_LIMIT = parseInt(process.env.QUERY_LIMIT || '3000', 10);
+const MAX_MINUTES = parseFloat(process.env.MAX_MINUTES || '30');
+const STEP = 250; // saved after each step: a run that is cut short loses no more
 
-// chain → substrings that identify its image host in a Product.imageUrl.
-const HOST_MATCH = {
-  kritikos: ['/w4ve/kritikos/', 's3.eu-central-1.amazonaws.com'],
-  ab: ['www.ab.gr'],
-  mymarket: ['mymarket.gr'],
-  masoutis: ['blob.core.windows.net'],
-  sklavenitis: ['sklavenitis.gr'],
-  lidl: ['assets.schwarz', 'lidl-hellas.gr'], // schwarz imgproxy + own /assets/ host
-  bazaar: ['bazaar-online.gr'],
-  wolt: ['wolt.com'], // mostly dead links; low yield, kept for completeness
+// As the offers importer asks for them.
+const HEADERS = {
+  ab: {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+    Accept: 'image/avif,image/webp,image/png,image/*,*/*;q=0.8',
+    'Accept-Language': 'el-GR,el;q=0.9',
+    Referer: 'https://www.ab.gr/',
+  },
 };
 
-// chain → the source worth mirroring (the store's biggest copy; the mirror
-// keeps an 800 px WebP).
-const REWRITE = {
-  sklavenitis: async () => (await import('../lib/chain-images.ts')).sklavenitisOriginal,
-};
+const isGone = (status) => status === 404 || status === 410;
+async function saysGone(url, headers) {
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) }).catch(() => null);
+  await res?.body?.cancel();
+  return Boolean(res) && isGone(res.status);
+}
 
 async function run() {
-  if (!HOST_MATCH[CHAIN]) {
-    console.error(`Set CHAIN to one of: ${Object.keys(HOST_MATCH).join(', ')}`);
+  const { PHOTO_HOSTS, photoSource } = await import('../lib/chain-images.ts');
+  if (CHAINS.length === 0 || CHAINS.some((c) => !PHOTO_HOSTS[c])) {
+    console.error(`Set CHAIN to one or more of: ${Object.keys(PHOTO_HOSTS).join(', ')}`);
     process.exit(1);
   }
-
   const { installProxyFromEnv } = await import('./lib/proxy-fetch.mjs');
   const { mirrorImages } = await import('./lib/mirror-images.mjs');
+  const { savePhotos } = await import('./lib/product-photos.mjs');
+  const { withDbRetry } = await import('./lib/ingest-offers.mjs');
   const { default: prisma } = await import('../lib/prisma.ts');
+  installProxyFromEnv(); // no-op without PROXY_URL
 
-  installProxyFromEnv(); // residential proxy for blocked hosts (no-op without PROXY_URL)
-
-  const hosts = HOST_MATCH[CHAIN];
-  console.log(`🖼️  catalog mirror — chain=${CHAIN} hosts=[${hosts.join(', ')}]${DRY_RUN ? ' (DRY_RUN)' : ''}`);
-
-  // Candidate Products: image still on the chain host, not yet on the mirror.
-  // One OR clause per host substring; exclude anything already mirrored.
-  const candidates = await prisma.product.findMany({
-    where: {
-      AND: [
-        { OR: hosts.map((h) => ({ imageUrl: { contains: h } })) },
-        { imageUrl: { not: { contains: '/storage/v1/object/public/chain-images/' } } },
-      ],
-    },
-    select: { id: true, imageUrl: true },
-    take: QUERY_LIMIT,
-  });
-  console.log(`   ${candidates.length} catalog images to consider (cap ${QUERY_LIMIT})`);
-  if (candidates.length === 0) { await prisma.$disconnect(); return; }
-
-  // mirrorImages mutates item.imageUrl in place; remember the originals so we
-  // only write back rows that actually changed.
-  const items = candidates.map((p) => ({ id: p.id, imageUrl: p.imageUrl, _orig: p.imageUrl }));
-  const result = await mirrorImages({
-    chain: CHAIN,
-    items,
-    match: (u) => hosts.some((h) => u.includes(h)),
-    maxNew: MIRROR_MAX_NEW,
-    rewrite: REWRITE[CHAIN] ? await REWRITE[CHAIN]() : null,
-  });
-
-  let written = 0;
-  if (!DRY_RUN) {
-    for (const it of items) {
-      if (it.imageUrl && it.imageUrl !== it._orig) {
-        await prisma.product.update({ where: { id: it.id }, data: { imageUrl: it.imageUrl } }).catch(() => {});
-        written++;
-        if (written % 500 === 0) process.stdout.write(`\r   wrote ${written} Product.imageUrl…   `);
-      }
+  const until = Date.now() + MAX_MINUTES * 60000;
+  let budget = MIRROR_MAX_NEW;
+  for (const chain of CHAINS) {
+    // Not on a merged record (nobody sees it), nor a thumbnail: its product's page
+    // has the photo (marketin-catalog.mjs).
+    const products = await prisma.$queryRawUnsafe(
+      `SELECT id::text, image_url AS was, browse_cat IS NOT NULL AS shelf FROM products
+        WHERE merged_into IS NULL AND image_url LIKE ANY ($1::text[])
+          AND image_url NOT LIKE '%/storage/v1/object/public/chain-images/%' AND image_url NOT LIKE '%/Images/Products/Thumbs/%'
+        ORDER BY browse_cat IS NULL, id LIMIT $2::int`,
+      PHOTO_HOSTS[chain].map((h) => `%${h}%`), QUERY_LIMIT);
+    console.log(`🖼️  product photos — ${chain}: ${products.length}${products.length === QUERY_LIMIT ? ' or more' : ''} on that server, ${products.filter((p) => p.shelf).length} of them on a shelf${DRY_RUN ? ' (DRY_RUN)' : ''}`);
+    if (DRY_RUN) {
+      for (const p of products.slice(0, 3)) console.log(`   ${photoSource(p.was)}`);
+      continue;
     }
-  }
 
-  console.log(
-    `\n🏁 catalog mirror done — uploaded=${result.mirrored} reused=${result.reused} ` +
-    `failed=${result.failed} deferred=${result.skipped} → Product rows updated=${written}` +
-    `${candidates.length === QUERY_LIMIT ? ' (hit QUERY_LIMIT — re-run to continue draining)' : ''}`
-  );
-  for (const w of result.warnings) console.log(`   ⚠️ ${w}`);
+    const headers = HEADERS[chain] ?? {};
+    const sum = { copied: 0, there: 0, failed: 0, gone: 0, saved: 0 };
+    for (let i = 0; i < products.length && Date.now() < until; i += STEP) {
+      const items = products.slice(i, i + STEP).map((p) => ({ id: p.id, was: p.was, imageUrl: p.was }));
+      // Mostly new photos, a few at a time: the list of stored ones would not help.
+      const r = await mirrorImages({ chain, items, match: () => true, headers, until, rewrite: photoSource, maxNew: budget, listFrom: Infinity });
+      if (!r.enabled) throw new Error(r.warnings.join(' '));
+      budget -= r.mirrored + r.failed;
+      sum.copied += r.mirrored;
+      sum.there += r.reused;
+      sum.failed += r.failed;
+      const plan = items.filter((it) => it.imageUrl !== it.was).map((it) => ({ id: it.id, was: it.was, url: it.imageUrl }));
+      for (const { item, status } of r.refused) {
+        // The big one may be missing while the address itself still answers.
+        if (isGone(status) && await saysGone(item.was, headers)) { plan.push({ id: item.id, was: item.was, url: null }); sum.gone++; }
+      }
+      sum.saved += await savePhotos(prisma, plan, withDbRetry);
+    }
+    console.log(`🏁 product photos — ${chain}: ${sum.copied} copied, ${sum.there} were there, ${sum.failed} failed (${sum.gone} gone from that server) → ${sum.saved} products saved`);
+  }
   await prisma.$disconnect();
 }
 

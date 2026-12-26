@@ -91,3 +91,26 @@ describe('sizeAgrees', () => {
     expect(sizeAgrees('DIXAN Υγρό Ρούχων 32μεζ', 'Dixan Υγρό Απορρυπαντικό 1,92lt 42μεζ')).toBe(false);
   });
 });
+
+describe('one number in two spellings (2026-12-25)', () => {
+  const [US12, US13] = ['070177050610', '0070177050610'];
+  const TEA = 'Twinings Earl Grey 50g';
+  it('is one answer from two partners, not a conflict', () => {
+    const r = inferBarcodes({
+      verdicts: [v({ nameA: TEA, nameB: TEA }), v({ nameA: TEA, nameB: TEA, chainB: 'masoutis', codeB: 'M1' })],
+      gtinsOf: gtins([['ab#A1', [US12]], ['masoutis#M1', [US13]]]),
+    });
+    expect(r.skipped.conflicting).toBe(0);
+    expect(r.inferred).toMatchObject([{ code: 'S1', gtin: US13 }]);
+  });
+  it('and one partner that has both still speaks', () => {
+    expect(inferBarcodes({ verdicts: [v({ nameA: TEA, nameB: TEA })], gtinsOf: gtins([['ab#A1', [US12, US13]]]) }).inferred).toMatchObject([{ gtin: US13 }]);
+  });
+  it('takes one place among the partners to ask about, not two', () => {
+    const r = partnerCandidates({
+      items: [{ chain: 'marketin', code: 'm', name: TEA }],
+      anchors: [{ chain: 'ab', code: '1', name: TEA, gtin: US12 }, { chain: 'masoutis', code: '2', name: TEA, gtin: US13 }],
+    });
+    expect(r).toHaveLength(1);
+  });
+});

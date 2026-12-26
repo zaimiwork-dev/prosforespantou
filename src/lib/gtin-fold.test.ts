@@ -141,3 +141,48 @@ describe('betterName keeps the brand and the size (12-06 first pass)', () => {
       .toBe('Mimikos Σνίτσελ Κοτόπουλο Ελληνικό Νωπό 470gr');
   });
 });
+
+// The same barcode stands with and without its leading zeros (2026-12-25).
+describe('one number in two spellings', () => {
+  const [EAN8, PADDED] = ['54492387', '0000054492387'];
+  const [US12, US13] = ['070177050610', '0070177050610'];
+  const COLA = 'Coca-Cola Zero 330ml';
+  const record = (id: string, barcode: string | null, name = COLA): FoldProduct => ({ id, name, barcode, mergedIntoId: null });
+  const on = (chain: string, code: string, productId: string, itemName = COLA): FoldMapping => ({ chain, code, productId, itemName });
+  const foldOf = (barcodes: string[], mappings: FoldMapping[], products: FoldProduct[]) => planGtinFolds({
+    itemGtins: barcodes.map((barcode) => ({ chain: 'masoutis', code: 'M1', barcode })), mappings, products, differentWith: new Map(),
+  });
+
+  it('finds the record that carries the number in the other spelling', () => {
+    expect(foldOf([PADDED], [on('masoutis', 'M1', 'own')], [record('own', null), record('gtin', EAN8)]).folds).toEqual([expect.objectContaining({ from: 'own', to: 'gtin' })]);
+    expect(foldOf([US12], [on('masoutis', 'M1', 'own')], [record('own', null), record('gtin', US13)]).folds).toEqual([expect.objectContaining({ from: 'own', to: 'gtin' })]);
+  });
+
+  it('takes both spellings on one item for one barcode', () => {
+    const p = foldOf([US12, US13], [on('masoutis', 'M1', 'own')], [record('own', null), record('gtin', US13)]);
+    expect(p.folds).toHaveLength(1);
+    expect(p.skipped.severalGtins).toBe(0);
+  });
+
+  it('leaves an item on either of two such records: at home, no conflict', () => {
+    const twins = [record('a', EAN8), record('b', PADDED)];
+    for (const home of ['a', 'b']) {
+      const p = foldOf([PADDED], [on('masoutis', 'M1', home)], twins);
+      expect(p.folds).toEqual([]);
+      expect(p.skipped.conflict).toBe(0);
+    }
+  });
+
+  it('picks the one with most store items, whatever order the records come in', () => {
+    const products = [record('a', EAN8), record('b', PADDED), record('own', null)];
+    const mappings = [on('masoutis', 'M1', 'own'), on('ab', '1', 'b'), on('mymarket', '2', 'b'), on('galaxias', '3', 'a')];
+    expect(foldOf([PADDED], mappings, products).folds[0].to).toBe('b');
+    expect(foldOf([PADDED], mappings, [...products].reverse()).folds[0].to).toBe('b');
+  });
+
+  it('never moves an item by a private code, padded or not', () => {
+    for (const code of ['21011337', '0000021011337']) {
+      expect(foldOf([code], [on('masoutis', 'M1', 'own')], [record('own', null), record('gtin', '0000021011337')]).folds).toEqual([]);
+    }
+  });
+});

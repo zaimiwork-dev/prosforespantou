@@ -35,15 +35,14 @@ import path from 'node:path';
 import { categorizeForChain } from '../lib/categories.ts';
 import { PER_KILO_NOTE } from '../lib/offer-unit.ts';
 import { sizeConflict } from '../lib/pack-info.ts';
-import { placeByAisles, shelfAisle } from '../lib/shelf-aisles.ts';
-import { departmentOf } from '../lib/shelf-department.ts';
+import { placeByAisles } from '../lib/shelf-aisles.ts';
 import { cropPhoto, drawnPage, readingKey } from './lib/dm-leaflet-backup.mjs';
 import { cardHolds, holdsNow, pagesOf, toItems } from './lib/dm-leaflet-items.mjs';
 import { readPage, troublesOf } from './lib/dm-leaflet-page.mjs';
 import { photoRank, photosOf } from './lib/dm-leaflet-photos.mjs';
 import { pagesOfReading } from './lib/dm-leaflet-reading.mjs';
-import { NO_SHELF, shelfId, shelvesOf } from './lib/dm-shelves.mjs';
-import { SITE, cardsOf, leafletsOf, linksOf, makerOf, makersOf, ownProducts, pdfOf } from './lib/dm-site.mjs';
+import { shelvesOf } from './lib/dm-shelves.mjs';
+import { SITE, cardsOf, leafletsOf, linksOf, listedPages, makerOf, makersOf, ownProducts, pdfOf } from './lib/dm-site.mjs';
 import { saysMaker } from './lib/dm-words.mjs';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { ingestOffers, printReport, withDbRetry } from './lib/ingest-offers.mjs';
@@ -51,7 +50,7 @@ import { mirrorImages } from './lib/mirror-images.mjs';
 import { openPdf } from './lib/pdf-page.mjs';
 import { fetchWithBackoff, pace } from './lib/polite-http.mjs';
 import { makeR2Backend } from './lib/r2-storage.mjs';
-import { similarDepartments } from './lib/similar-department.mjs';
+import { similarShelves, standOn } from './lib/shelves-elsewhere.mjs';
 
 const CHAIN = 'discountmarkt';
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -73,18 +72,27 @@ const html = async (url) => (await download(url)).toString('utf8');
 // ---- the store's website ---------------------------------------------------
 
 const MOST_PAGES = 50;
-// Every offer page and brand page the site itself links to, from its home page
-// on. Old offer pages are still online: a page nobody links to is not read.
+// Every offer page and brand page the site links to, from its home page on, and
+// those in its own lists: while the store prepares the next offers its home page has
+// no links (24 December, the whole evening). Any other old page is not read.
 async function readSite() {
   const found = { offer: new Map(), brand: new Map() };
   const pages = [`${SITE}/`];
+  const add = (links) => { for (const l of links) if (!pages.includes(l) && pages.length < MOST_PAGES) pages.push(l); };
   const failed = [];
+  for (const part of Object.keys(found)) {
+    try {
+      add(listedPages(await html(`${SITE}/${part}-sitemap.xml`), part, now));
+    } catch (e) {
+      failed.push(`The website's list of its ${part} pages was not read: ${e.message}`);
+    }
+  }
   for (const url of pages) {
     try {
       const text = await html(url);
       for (const part of Object.keys(found)) {
         if (url.startsWith(`${SITE}/${part}/`)) for (const card of cardsOf(text)) found[part].set(card.id, card);
-        for (const link of linksOf(text, part)) if (!pages.includes(link) && pages.length < MOST_PAGES) pages.push(link);
+        add(linksOf(text, part));
       }
     } catch (e) {
       failed.push(`A page of the website was not read: ${e.message}`);
@@ -131,25 +139,14 @@ const knownItems = (prisma) => withDbRetry('known items', () => prisma.$queryRaw
     ORDER BY d.updated_at DESC LIMIT 1) o ON true
   WHERE m.supermarket = ${CHAIN}`);
 
-const NOT_FOOD = ['Προσωπική Φροντίδα', 'Βρεφικά Είδη', 'Είδη Καθαρισμού & Σπιτιού', 'Είδη Κατοικιδίων'];
 /** Gives each item its `aisle` (our own words for a shelf) and its `category`. */
 async function placeItems(prisma, items, own) {
-  const shop = await withDbRetry('where the other stores keep things', () => prisma.$queryRaw`
-    SELECT DISTINCT coalesce(m.item_name, p.name) AS name, p.browse_cat AS cat, p.browse_sub AS sub
-    FROM chain_product_mappings m JOIN products p ON p.id = m.product_id
-    WHERE m.aisle IS NOT NULL AND m.supermarket <> ${CHAIN} AND p.merged_into IS NULL`);
-  const similar = similarDepartments(shop.map((s) => ({ name: s.name, department: shelfId(s) })));
+  const similar = await similarShelves(prisma, CHAIN);
   const shelves = shelvesOf(items.map(({ name, description, printed }) => ({
     name, also: printed.site?.name ?? null, page: printed.page, brand: printed.brand ?? makerOf(name),
     loose: printed.per === 'kilo', baked: /φούρνο/.test(description ?? ''),
   })), { own, similar });
-  items.forEach((item, i) => {
-    const label = categorizeForChain(CHAIN, item.name).dept;
-    const [cat, sub] = shelves[i] && shelves[i] !== NO_SHELF ? shelves[i].split('/') : [];
-    item.aisle = shelves[i] && shelfAisle(cat ? { cat, sub } : null);
-    // «Φρυγανιέρα» is a toaster: without a shelf its name alone puts it on no food list.
-    item.category = cat ? departmentOf(cat, sub, label) : item.aisle && !NOT_FOOD.includes(label) ? item.aisle : label;
-  });
+  items.forEach((item, i) => standOn(CHAIN, item, shelves[i]));
 }
 
 // ---- photos ------------------------------------------------------------------
@@ -166,7 +163,7 @@ async function addPhotos(items, { known, own, leaflets }) {
   const ownPhoto = ownProducts(own);
   for (const item of items) item.imageUrl = (item.printed.site ?? ownPhoto(item.name, item.printed.brand))?.photo ?? null;
   const storage = DRY_RUN ? null : makeR2Backend();
-  if (storage) await mirrorImages({ chain: CHAIN, items, match: (url) => url.startsWith(SITE), headers: HEADERS, paceMs: 200 });
+  const copied = storage && await mirrorImages({ chain: CHAIN, items, match: (url) => url.startsWith(SITE), headers: HEADERS, paceMs: 200 });
 
   const open = new Map(); // leaflet/page → its items without a good photo
   for (const item of items) {
@@ -206,6 +203,7 @@ async function addPhotos(items, { known, own, leaflets }) {
     }
   }
   console.log(`   photos: ${count.website} from the website, ${count.kept} we had, ${count.whole} whole ones and ${count.part} with something missing out of the leaflet (${count.uploaded} new), ${count.none} without, ${count.failed} failed`);
+  return copied?.warnings ?? [];
 }
 
 // A page that was read by Claude has a box around each photo, and no more.
@@ -290,7 +288,7 @@ async function run() {
 
   await placeItems(prisma, items, site.own);
   if (!process.env.CAPTURE_DIR) {
-    await addPhotos(items, { known, own: site.own, leaflets });
+    warnings.push(...await addPhotos(items, { known, own: site.own, leaflets }));
     await saveProducts(prisma, items, known);
   }
   for (const l of leaflets) l.pdf.close();

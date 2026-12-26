@@ -13,6 +13,8 @@
 // What cannot be read for certain is left out and reported, never guessed. The
 // leaflet proves itself: price ÷ size has to be the price per kilo it prints.
 
+import { around, gap, pairUp, troublesIn } from './leaflet-core.mjs';
+
 const NAME = /^CeraPro-Regular$/;
 const KIND = /^CeraPro-Light$/; // «• μαύρη σοκολάτα / μέλι»
 const tall = (r) => r.box[3] - r.box[1];
@@ -20,12 +22,6 @@ const wide = (r) => r.box[2] - r.box[0];
 const midX = (r) => (r.box[0] + r.box[2]) / 2;
 const midY = (r) => (r.box[1] + r.box[3]) / 2;
 const isOn = (box, r) => midX(r) >= box[0] && midX(r) <= box[2] && midY(r) >= box[1] && midY(r) <= box[3];
-const around = (boxes) => [
-  Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
-  Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3])),
-];
-// The empty space between two boxes; 0 when they touch.
-const gap = (a, b) => Math.hypot(Math.max(a[0] - b[2], 0, b[0] - a[2]), Math.max(a[1] - b[3], 0, b[1] - a[3]));
 const number = (s) => Number(String(s).replace(',', '.'));
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ').trim();
 
@@ -39,7 +35,10 @@ export function perOf(label) {
   return null;
 }
 
-/** Every price of a page: the euros in tall digits, the comma, the cents small and raised, «ΜΟΝΟ» over them. */
+/**
+ * Every price of a page: the euros in tall digits, the comma, the cents small and raised,
+ * «ΜΟΝΟ» over them. `word` is that «ΜΟΝΟ»; a price without it is not one we know how to read.
+ */
 export function printedPrices(runs) {
   const only = runs.filter((r) => r.text === 'ΜΟΝΟ');
   const out = [];
@@ -53,7 +52,6 @@ export function printedPrices(runs) {
     const cents = joined ?? (comma && runs.find((r) => /^\d{2}$/.test(r.text) && r.font === whole.font && beside(r, comma.box[2]) && tall(r) < h * 0.85));
     if (!cents) continue;
     const word = only.find((r) => r.box[3] <= cents.box[1] + 4 && cents.box[1] - r.box[3] < h * 0.3 && gap(r.box, cents.box) < h * 0.4);
-    if (!word) continue;
     const label = runs
       .filter((r) => /^CeraPro-Medium$/.test(r.font) && r !== word && r.text !== 'ΜΟΝΟ' && r.box[1] >= cents.box[3] - 2 && r.box[1] - cents.box[3] < h * 0.6
         && midX(r) > whole.box[0] && midX(r) < cents.box[2] + h * 0.5)
@@ -63,8 +61,8 @@ export function printedPrices(runs) {
       height: h,
       color: whole.color,
       label: label?.text ?? null,
-      box: around([whole.box, cents.box, word.box, ...(label ? [label.box] : [])]),
-      word,
+      box: around([whole.box, cents.box, ...(word ? [word.box] : []), ...(label ? [label.box] : [])]),
+      word: word ?? null,
     });
   }
   return out;
@@ -224,47 +222,6 @@ const once = (runs) => runs.filter((r, i) => !runs.some((o, k) => o.font === r.f
   && (o.text === r.text ? k < i : o.text.length > r.text.length && o.text.includes(r.text))));
 
 const FAR = 45; // points between a price and its name; most touch
-const NOBODY = 90; // what it costs to leave a price without a name
-/**
- * Which name belongs to which price, so that all of them together stand closest.
- * `cost(price, block)` is Infinity for a pair that cannot be. → Map price → block.
- */
-export function pairUp(prices, blocks, cost) {
-  const pairs = new Map();
-  const open = new Set(prices);
-  while (open.size) {
-    // Prices that want the same names are solved together, apart from the rest.
-    const group = [open.values().next().value];
-    const names = new Set();
-    for (const p of group) {
-      open.delete(p);
-      for (const b of blocks) if (cost(p, b) < Infinity) names.add(b);
-      for (const o of open) if ([...names].some((b) => cost(o, b) < Infinity) && !group.includes(o)) group.push(o);
-    }
-    const wanted = group.map((p) => [p, [...names].filter((b) => cost(p, b) < Infinity).sort((a, b) => cost(p, a) - cost(p, b))]);
-    let best = { sum: Infinity, picks: [] };
-    const taken = new Set();
-    const picks = [];
-    const search = (i, sum) => {
-      if (sum >= best.sum) return;
-      if (i === wanted.length) { best = { sum, picks: [...picks] }; return; }
-      const [p, options] = wanted[i];
-      for (const b of options) {
-        if (taken.has(b)) continue;
-        taken.add(b);
-        picks.push([p, b]);
-        search(i + 1, sum + cost(p, b));
-        picks.pop();
-        taken.delete(b);
-      }
-      search(i + 1, sum + NOBODY);
-    };
-    search(0, 0);
-    for (const [p, b] of best.picks) pairs.set(p, b);
-  }
-  return pairs;
-}
-
 /**
  * One page → { offers, left, days, printed }. An offer: { page, lines: [{ text,
  * kind }], price, per, oldPrice, unit, gift, onlyIn, card, nameBox, priceBox }.
@@ -273,10 +230,13 @@ export function pairUp(prices, blocks, cost) {
  */
 export function readPage(page) {
   const runs = once(page.runs.filter((r) => r.box[0] > -5 && r.box[2] < page.width + 5));
-  const prices = printedPrices(runs);
+  const all = printedPrices(runs);
+  const prices = all.filter((p) => p.word);
   const left = [];
   const miss = (value, why, seen) => left.push({ page: page.no, price: value, why, ...(seen ? { seen } : {}) });
-  // Every price says «ΜΟΝΟ»; one that was not understood must not pass unseen.
+  // Every price says «ΜΟΝΟ»; one that was not understood must not pass unseen, and
+  // neither must a price that does not say it (an old one, or a new design).
+  for (const p of all.filter((x) => !x.word)) miss(null, 'a price without «ΜΟΝΟ» was not understood', String(p.value));
   const alone = runs.filter((r) => r.text === 'ΜΟΝΟ' && !prices.some((p) => p.word === r));
   for (const w of alone) miss(null, 'the price under «ΜΟΝΟ» was not understood', runs.filter((r) => gap(r.box, w.box) < 25).map((r) => r.text).join(' '));
 
@@ -423,16 +383,9 @@ export function readPage(page) {
  */
 export function troublesOf(pages, read) {
   const offers = read.flatMap((r) => r.offers);
-  const proofs = offers.map(priceFitsSize).filter((p) => p !== null);
-  const right = proofs.filter(Boolean).length;
-  const unread = read.flatMap((r) => r.left).filter((l) => l.price != null || /not understood/.test(l.why)).length;
-  const wordless = pages.filter((p) => p.runs.length < 5).length;
+  const left = read.flatMap((r) => r.left).filter((l) => l.price != null || /not understood/.test(l.why));
   return [
-    wordless > pages.length / 4 && `${wordless} of ${pages.length} pages have no words`,
-    offers.length < 20 && `only ${offers.length} offers`,
     !read.some((r) => r.days) && 'no page says on which days it holds',
-    right < offers.length * 0.3 && `only ${right} of ${offers.length} prices could be checked against the price per kilo`,
-    proofs.length - right > proofs.length * 0.1 && `${proofs.length - right} of ${proofs.length} prices do not agree with the price per kilo`,
-    unread > (offers.length + unread) * 0.15 && `${unread} of ${offers.length + unread} prices could not be read`,
+    ...troublesIn({ pages, offers, fits: priceFitsSize, left, fewest: 20, proven: 0.3 }),
   ].filter(Boolean);
 }

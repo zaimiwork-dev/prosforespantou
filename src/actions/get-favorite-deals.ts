@@ -4,6 +4,8 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { headers } from 'next/headers';
+import { LIST_COLUMNS } from '@/lib/api/deal-card';
+import { filed } from '@/lib/display-category';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 
@@ -34,12 +36,12 @@ export async function getFavoriteDeals(input: unknown) {
 
       const deals = await prisma.discount.findMany({
         where: withPublicDealVisibility({ isActive: true, validUntil: { gt: new Date() }, OR: or }),
-        include: { store: true, leaflet: true, product: true },
+        select: LIST_COLUMNS,
         orderBy: [{ hotScore: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }],
         take: 30,
       });
 
-      return { success: true, deals };
+      return { success: true, deals: filed(deals) };
     } catch (error) {
       Sentry.captureException(error);
       return { success: false, deals: [] };

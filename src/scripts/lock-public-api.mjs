@@ -9,8 +9,9 @@
 //   node src/scripts/lock-public-api.mjs            check only; exit 1 if a table is open
 //   APPLY=1 node src/scripts/lock-public-api.mjs    turn row security on + take the rights away
 //
-// Run it again after adding a table: Supabase gives new tables the same open
-// rights. One short transaction per table with a lock timeout, so a running
+// Run it again after adding a table: row security is off on a new one. Since
+// 2026-12-25 APPLY also takes away the rights Supabase hands out with every table
+// we create, so a new one is not open until somebody remembers. One short transaction per table with a lock timeout, so a running
 // import is never blocked for long.
 import dotenv from 'dotenv';
 import pg from 'pg';
@@ -66,6 +67,7 @@ try {
       await lockTable(t.name);
       console.log(`  locked ${t.name}`);
     }
+    await client.query('alter default privileges in schema public revoke all on tables from anon, authenticated');
   }
   const left = (await client.query(STATE)).rows.filter(isOpen);
   if (left.length) {

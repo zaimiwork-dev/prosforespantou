@@ -22,6 +22,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { computeHotScore } from '../lib/hotness.ts';
+import { departmentOf } from '../lib/shelf-department.ts';
 import { updateOffers } from './lib/update-offers.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -52,7 +53,7 @@ async function run() {
 
   const deals = await prisma.discount.findMany({
     where: { isActive: true, validUntil: { gt: now } },
-    select: { id: true, productName: true, description: true, category: true, discountPercent: true, createdAt: true, hotScore: true, priceVerdict: true, isCheapestInCluster: true },
+    select: { id: true, productName: true, description: true, category: true, product: { select: { browseCat: true, browseSub: true } }, discountPercent: true, createdAt: true, hotScore: true, priceVerdict: true, isCheapestInCluster: true },
   });
   console.log(`🔢 active deals to score: ${deals.length}${DRY_RUN ? ' (DRY_RUN)' : ''}`);
 
@@ -61,7 +62,7 @@ async function run() {
     const hotScore = computeHotScore({
       productName: d.productName,
       description: d.description,
-      category: d.category,
+      category: departmentOf(d.product?.browseCat, d.product?.browseSub, d.category),
       discountPercent: d.discountPercent,
       createdAt: d.createdAt,
       clicks: clicksById.get(d.id) || 0,

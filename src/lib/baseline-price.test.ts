@@ -35,6 +35,11 @@ describe('shelfPriceFor', () => {
     expect(shelfPriceFor({ supermarket: 'ab', normalSnapshots: snaps, freshChains: fresh, now })).toBeNull();
   });
 
+  it('keeps the price from before the offer into the offer\'s third week', () => {
+    const snaps = [{ supermarket: 'ab', price: 2.1, recordedAt: daysAgo(100), lastSeenAt: daysAgo(20) }];
+    expect(shelfPriceFor({ supermarket: 'ab', normalSnapshots: snaps, freshChains: fresh, now })).toEqual({ price: 2.1, checkedAt: daysAgo(20) });
+  });
+
   // Owner 2026-11-22: «κανονικά» is the price the product usually has.
   it('ignores a shelf price raised just before a promotion (not the highest)', () => {
     const snaps = [

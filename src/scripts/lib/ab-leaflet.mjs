@@ -15,6 +15,7 @@
 // leaflet proves itself: price ÷ size has to be the price per kilo it prints.
 
 import { DRAINED_RE, foldSizes } from '../../lib/pack-info.ts';
+import { around, troublesIn } from './leaflet-core.mjs';
 
 const PRICE_FONT = /^CFDin/;
 const NAME_FONT = /AstyCF-(?:Medium|Book|Bold)$/;
@@ -29,10 +30,6 @@ const midX = (r) => (r.box[0] + r.box[2]) / 2;
 const midY = (r) => (r.box[1] + r.box[3]) / 2;
 const holds = (box, x, y) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
 const isOn = (box, r) => holds(box, midX(r), midY(r));
-const around = (boxes) => [
-  Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
-  Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3])),
-];
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ').trim();
 
 /** What a price buys, from the words under it: 'one' pack, 'x2' packs, a 'kilo', a 'litre', a square 'metre'. */
@@ -197,6 +194,13 @@ export function readPage(page) {
     if (each.every(Boolean)) offers.push(...each);
     else for (const m of mains) miss(m, top.why, top.seen);
   }
+  // Tall digits on a red box that became no price: its cents are printed in a new way.
+  const reds = page.shapes.filter((s) => s.color === RED).map((s) => s.box);
+  for (const r of runs) {
+    if (/^CFDin.*Bold/.test(r.font) && tall(r) >= 20 && /^\d{1,3}(?:,(?:\d{2} ?€?)?)?$/.test(r.text) && reds.some((b) => isOn(b, r)) && !prices.some((p) => isOn(p.box, r))) {
+      miss({ value: null }, 'a price that was not understood', r.text);
+    }
+  }
   // A small price inside a yellow bubble («ΦΑΡΙΝΑ» on p. 4): the product's name
   // is only in its photo.
   const bubbles = page.shapes.filter((s) => s.color === YELLOW).map((s) => s.box);
@@ -235,7 +239,12 @@ function readCard({ page, runs, lines, prices, dates }, { card, mains }) {
     const first = Math.min(...inside.map((b) => b.box[1]));
     const names = inside.filter((b) => b.box[1] < first + 14).sort((a, b) => a.box[0] - b.box[0]);
     names.forEach((b) => heads.add(b));
-    if (names.length === row.length) row.forEach((m, i) => pairs.push([m, names[i], row]));
+    if (names.length === row.length) {
+      // As many prices as names, but not each other's: one name is a logo and another price
+      // a picture. A price stands under its name or right of it, before the next name.
+      if (row.some((m, i) => m.box[2] < names[i].box[0] || midX(m) > (names[i + 1]?.box[0] ?? Infinity))) return { why: 'a price stands beside another name', seen: plain.map(textOf).join(' / ') };
+      row.forEach((m, i) => pairs.push([m, names[i], row]));
+    }
     // One price for several jars side by side («DULCE», three flavours of 180g).
     else if (row.length === 1 && names.length > 1 && names.length <= 4) names.forEach((n) => pairs.push([row[0], n, row]));
     else return { why: `${row.length} price(s) and ${names.length} name(s) on the card`, seen: plain.map(textOf).join(' / ') };
@@ -355,17 +364,9 @@ export const pdfLink = (html) => String(html ?? '').match(/https:[^"'\\ <>]+?\.p
  * them, 7 of 341 prices could not be read, 1 page of 57 has no words.
  */
 export function troublesOf({ pages, offers, left, dates }) {
-  const real = offers.filter((o) => o.kind === 'offer');
-  const proofs = offers.map(priceFitsSize).filter((p) => p !== null);
-  const right = proofs.filter(Boolean).length;
   const unread = left.length + offers.filter((o) => o.kind === 'unknown').length;
-  const wordless = pages.filter((p) => p.runs.length < 5).length;
   return [
     !dates && 'no dates on the cover',
-    wordless > pages.length / 4 && `${wordless} of ${pages.length} pages have no words`,
-    real.length < 5 && `only ${real.length} offers`,
-    right < real.length * 0.4 && `only ${right} of ${real.length} prices could be checked against the price per kilo`,
-    proofs.length - right > proofs.length * 0.1 && `${proofs.length - right} of ${proofs.length} prices do not agree with the price per kilo`,
-    unread > (offers.length + left.length) * 0.15 && `${unread} of ${offers.length + left.length} prices could not be read`,
+    ...troublesIn({ pages, offers, sold: offers.filter((o) => o.kind === 'offer'), fits: priceFitsSize, left, unread, printed: offers.length + left.length, fewest: 5, proven: 0.4 }),
   ].filter(Boolean);
 }

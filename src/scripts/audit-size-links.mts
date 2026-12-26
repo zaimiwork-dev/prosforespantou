@@ -250,7 +250,9 @@ if (APPLY) {
       await tx.chainProductMapping.deleteMany({ where: { supermarket: g.supermarket, chainItemcode: g.chainItemcode, productId: g.productId } });
       for (const r of g.rows) {
         await tx.matchCache.deleteMany({ where: { rawName: r.offerName, supermarket: g.supermarket, productId: g.productId } });
-        await tx.discount.updateMany({ where: { supermarket: g.supermarket, source: r.source!, chainItemcode: g.chainItemcode, productId: g.productId }, data: { productId: null } });
+        // Raw SQL: Prisma would also move updated_at, «the store still had this offer».
+        await tx.$executeRaw`UPDATE discounts SET product_id = NULL
+          WHERE supermarket = ${g.supermarket} AND source = ${r.source!} AND chain_itemcode = ${g.chainItemcode} AND product_id = ${g.productId}::uuid`;
         await tx.pendingMatch.upsert({
           where: { rawName_supermarket: { rawName: r.offerName, supermarket: g.supermarket } },
           create: { rawName: r.offerName, rawPrice: r.offerPrice, supermarket: g.supermarket, imageUrl: imageOf.get(r.discountId) ?? null },

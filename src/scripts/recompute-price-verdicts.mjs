@@ -29,6 +29,7 @@ import { computeVerdict } from '../lib/price-verdict.ts';
 import { computeBaseline, SHELF_HISTORY_DAYS, MONO_HISTORY_DAYS } from '../lib/baseline-price.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
 import { offerItemSnapshots, possiblyItemSnapshots } from '../lib/shelf-comparison.ts';
+import { isPaidAtTheTill } from '../lib/offer-kinds.ts';
 import { updateOffers } from './lib/update-offers.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -113,7 +114,8 @@ async function run() {
   for (const d of deals) {
     // A product record can hold several items of one chain (Pampers No4 in two
     // packs: «κανονικά ~24,16 €» was the other pack's price, 2026-12-22).
-    const readings = (map) => (d.productId && map.get(key(d.productId, d.supermarket))) || [];
+    // A price with Lidl Plus or «Μόνο online» is no price in the store's history (lib/offer-kinds).
+    const readings = (map) => (d.productId && isPaidAtTheTill(d.offerType) && map.get(key(d.productId, d.supermarket))) || [];
     const { verdict } = computeVerdict(d.discountedPrice, possiblyItemSnapshots(readings(priceMap), d.chainItemcode).map((s) => s.price));
     tally[verdict || 'none'] = (tally[verdict || 'none'] || 0) + 1;
 

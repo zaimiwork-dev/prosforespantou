@@ -1,0 +1,1739 @@
+name: Scrape supermarket chains
+
+# Runs the heavier adapters that exceed Vercel's 300s serverless timeout.
+# Each schedule entry below maps to one job via `if: github.event.schedule`.
+# Manual triggers via workflow_dispatch let us re-run any chain on demand.
+# ON TIME (12-07): GitHub starts schedule events 5–10 h late, so a Vercel cron
+# per hour (src/app/api/cron/dispatch/[slot], table in src/lib/job-dispatch.ts)
+# dispatches chain=scheduled + cron=<the schedule string> at the right hour.
+# Jobs listen for either. With repo variable CRON_SOURCE=vercel, GitHub's own
+# late schedule events are ignored (pipeline-health excepted: it stays the
+# alarm if the dispatcher stops). Back: gh variable set CRON_SOURCE --body github
+#
+# Required repo secrets (Settings → Secrets and variables → Actions):
+#   DATABASE_URL   — Supabase pooler URL (port 6543, pgbouncer)
+#   DIRECT_URL     — Direct Postgres URL (port 5432) for migrations
+#   GROQ_API_KEY   — Groq Cloud key for LLM resolver
+#
+# Optional repo secrets:
+#   SUPABASE_URL               — https://<ref>.supabase.co (project API URL)
+#   SUPABASE_SERVICE_ROLE_KEY  — for mirroring AB product images to Supabase
+#                                Storage (www.ab.gr 403s off-site fetches; see
+#                                src/scripts/lib/mirror-images.mjs). Without
+#                                these the AB run still works — images just
+#                                stay broken and the run report warns.
+#   PROXY_URL                  — residential proxy (http://user:pass@host:port)
+#                                for chains whose host IP-blocks GitHub's
+#                                datacenter ranges. Σκλαβενίτης (Akamai) needs
+#                                it; without it the daily sklavenitis-offers job
+#                                403s. See src/scripts/lib/proxy-fetch.mjs.
+#
+# Design (2026-06-07):
+#   Adapters run as their own short jobs (60-min timeout). They do scrape + DB
+#   ingest, never call Groq. Whatever they don't deterministically match goes to
+#   PendingMatch.
+#
+#   A single combined `resolvers` job runs daily at 04:00 UTC (after all
+#   adapters), processes every chain's PendingMatch queue sequentially, and has
+#   a 350-min budget (max GH Actions allows is 360). Steady-state most rows are
+#   cache hits so the job finishes in minutes; the budget is for first-day /
+#   catch-up backfills.
+#
+#   The old design (adapter + resolver chained in one 90-min job) bit us on
+#   2026-06-06/07 when a 5,134-row mymarket first-run resolver couldn't finish
+#   inside the timeout — the whole job got cancelled and tomorrow's adapter
+#   then re-ingested the same rows. Splitting makes adapters cheap-and-fast and
+#   gives the resolver room to chew through backlog independently.
+#
+# Masoutis offers moved HERE from Vercel cron (2026-07-06): the leaflet run
+# (~3k items, ~10-12 min) exceeds Vercel's 300s maxDuration and died mid-run
+# every Thursday without ever writing an IngestRun row — the web cron survived
+# only because 500-ish items fit the budget. GH has no such cap.
+#
+# pipeline-health also fires from here (08:00 UTC) for the same reason: its
+# Vercel cron was part of the same unreliable set, which is how the leaflet
+# feed sat stale for 10 days without an alarm. curl -f makes a failing
+# watchdog itself turn the workflow red (watchdog for the watchdog).
+
+on:
+  schedule:
+    - cron: '0 0 * * *'   # daily 00:00 UTC — My Market offers
+    - cron: '0 1 * * *'   # daily 01:00 UTC — Sklavenitis offers
+    - cron: '30 0 * * *'  # daily 00:30 UTC — barcode lookups: ask Μασούτης + My Market's own search about barcodes we hold (added 2026-12-06)
+    # (Κρητικός daily offers — retired 2026-11-22: kritikos-sm.gr redirects to masoutis.gr; manual dispatch only)
+    - cron: '30 2 * * *'  # daily 02:30 UTC — Bazaar's whole shop: regular prices, leaflet, offers
+    - cron: '15 2 * * *'  # daily 02:15 UTC — Γαλαξίας catalogue + leaflet + web offers (one walk, added 2026-11-23)
+    - cron: '15 22 * * *' # daily 22:15 UTC = 00:15 Athens — Γαλαξίας again: its offers end at midnight Greek time and GitHub starts scheduled runs hours late (11-25: 2,111 offers ended before the 02:15 run started)
+    - cron: '45 2 * * *'  # daily 02:45 UTC — Market In catalogue + leaflet + web-only offers (added 2026-11-23)
+    - cron: '0 3 * * *'   # daily 03:00 UTC — AB offers
+    - cron: '10 22 * * *' # daily 22:10 UTC = 00:10 Athens — AB again: its weekly offers end on the day and GitHub starts runs hours late (12-01: the 03:00 run started 20:02 UTC; on 12-02 AB fell from 406 to 15 live offers until the next run)
+    - cron: '30 3 * * *'  # daily 03:30 UTC — Masoutis web offers (site API)
+    - cron: '0 4 * * *'   # daily 04:00 UTC — Combined LLM resolver (all chains)
+    - cron: '15 3 * * *'  # daily 03:15 UTC — Masoutis leaflet offers (site API). Was weekly Thu: on 12-17 that one run failed (database overloaded) and the leaflet would have kept last week's prices for 7 days
+    - cron: '0 8 * * *'   # daily 08:00 UTC — pipeline-health watchdog (staleness alarm)
+    - cron: '0 9 * * *'   # daily 09:00 UTC — retry-failed: every import whose latest run failed is started once more (12-17: 14 of 19 night imports failed while the database was overloaded)
+    - cron: '30 8 * * *'  # daily 08:30 UTC — comparison counts + «Φθηνότερο» + hotScore again, after the morning catalogue/Lidl imports (12-17: the 04:00 run came before six imports, and failed that night)
+    - cron: '20 22 * * *' # daily 22:20 UTC = 00:20 Athens — Lidl again: its week starts at midnight Greek time (data check 12-17: at 00:03 Athens the site had 12 new offers we lacked and had dropped 18 we still showed, until the 06:15 run)
+    - cron: '25 22 * * *' # daily 22:25 UTC = 00:25 Athens — Discount Markt website + paper leaflet: its offers begin and end at midnight Greek time
+    - cron: '15 6 * * *'  # daily 06:15 UTC — Lidl offers (e-shop, ~2 min). Was weekly Thu: GitHub skipped the Thu 12-03 run and Lidl showed 0 offers all afternoon; Lidl also starts offers on Mondays
+    - cron: '45 3 * * *'  # daily 03:45 UTC — Lidl catalog (e-shop grid)
+    - cron: '30 4 * * *'  # daily 04:30 UTC — AB full catalog (CATEGORY walk), then AB's paper leaflets
+    - cron: '0 5 * * 0'   # weekly Sun 05:00 UTC — Wolt barcode enrichment, all four chains in sequence (sklavenitis → mymarket → masoutis → ab)
+    # (Κρητικός Sunday catalog — retired 2026-11-22, see above)
+    - cron: '0 6 * * *'   # daily 06:00 UTC — My Market full catalog (own job since 2026-11-23)
+    - cron: '20 6 * * *'  # daily 06:20 UTC — Discount Markt again: its website puts a new week's offers up in the morning
+    - cron: '30 6 * * *'  # daily 06:30 UTC — Masoutis full catalog (site API)
+    - cron: '0 7 * * *'   # daily 07:00 UTC — Sklavenitis full catalog (category walk, needs PROXY_URL; until then the dev PC runs it daily)
+    - cron: '30 7 * * *'  # daily 07:30 UTC — Bazaar again: a new leaflet's prices come up in the course of its first morning (12-15: 73 at 02:30 UTC, 173 more later)
+    # Catalogs (= every product's REGULAR price) run DAILY since 2026-11-23 —
+    # owner: «each and every product ... always up to date». They were weekly
+    # (Sunday), so a shelf price could be 7 days old. Public repo: no minute cost.
+  workflow_dispatch:
+    inputs:
+      chain:
+        description: 'Which chain to run'
+        required: true
+        type: choice
+        options:
+          - kritikos-offers
+          - bazaar
+          - galaxias
+          - marketin
+          - bazaar-resolver-only
+          - ab-offers
+          - ab-catalog
+          - ab-leaflet
+          - ab-catalog-probe
+          - ab-offers-probe
+          - ab-pq-probe
+          - ab-pq-recover
+          - sklavenitis-offers-probe
+          - sklavenitis-photo-probe
+          - sklavenitis-offers
+          - mymarket-offers
+          - lidl-offers
+          - lidl-catalog
+          - resolvers-all
+          - ab-resolver-only
+          - sklavenitis-resolver-only
+          - mymarket-resolver-only
+          - masoutis-resolver-only
+          - masoutis-offers
+          - masoutis-leaflet
+          - pipeline-health
+          - comparison-counts
+          - retry-failed
+          - lidl-resolver-only
+          - mymarket-canonical
+          - sklavenitis-canonical
+          - masoutis-canonical
+          - ab-canonical
+          - kritikos-canonical
+          - masoutis-catalog
+          - mymarket-catalog
+          - sklavenitis-catalog
+          - shrink-images
+          - image-hosts
+          - verify-comparisons
+          - verify-comparisons-eval
+          - item-links
+          - barcode-partners
+          - discountmarkt
+          - claude-auth-check
+          - barcode-lookups
+          - scheduled
+      limit:
+        description: 'Cap items for a *-resolver-only smoke run (blank = no cap)'
+        required: false
+        default: ''
+        type: string
+      apply:
+        description: 'shrink-images only: write the smaller objects back (off = dry run)'
+        required: false
+        default: false
+        type: boolean
+      prefix:
+        description: 'shrink-images only: bucket prefix, e.g. kritikos/ (blank = whole bucket)'
+        required: false
+        default: ''
+        type: string
+      probe:
+        description: 'ab-offers-probe: «points» = show what AB loyalty-points promotions look like; discountmarkt: «backup» = rehearse the reading by Claude, no offer is written'
+        required: false
+        default: ''
+        type: string
+      cron:
+        description: 'chain=scheduled only: the schedule string to run now, e.g. 0 3 * * * (sent by the Vercel dispatcher)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scrape-${{ github.workflow }}-${{ github.event.schedule || github.event.inputs.cron || github.event.inputs.chain || github.run_id }}
+  cancel-in-progress: false
+
+# Opt into Node 24 for the actions themselves (silences the deprecation
+# warning about checkout/setup-node running on Node 20 internally).
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  # Image mirror → Cloudflare R2 (10 GB free + free egress). When these secrets
+  # are set the mirror prefers R2 over Supabase Storage automatically (see
+  # src/scripts/lib/mirror-images.mjs resolveMirrorBackend). Empty → Supabase
+  # fallback / no-op. Applies to every mirror step in this workflow.
+  R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+  R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+  R2_BUCKET: ${{ secrets.R2_BUCKET }}
+  # Every ingest run ends by telling the site its prices changed
+  # (src/scripts/lib/revalidate-site.mjs → POST /api/revalidate), so cached
+  # pages are rebuilt for the next visitor, not served stale once more.
+  CRON_SECRET: ${{ secrets.CRON_SECRET }}
+
+jobs:
+  barcode-lookups:
+    # 2026-12-06 (owner: «we need a way to register all of our items in
+    # barcodes, that is the number one priority»). Μασούτης gives no barcode in
+    # its item data, but its own site search answers a barcode with its item
+    # (src/scripts/lib/store-barcode-search.mjs). Each night asks about up to
+    # 3,000 barcodes that it has not asked before (or that are due again), first
+    # those filed under a product the store sells. Hits → item_barcodes (source
+    # 'store-search'); the resolvers job's barcode_links step (04:00) turns them
+    # into links. Every answer is remembered in barcode_lookups. A manual run with
+    # a `limit` gets a long budget (first fill).
+    # Not My Market and not AB (2026-12-23): their robots.txt asks automated
+    # visitors to leave the search alone. My Market's own photos give more
+    # (mymarket-photo-barcodes.mjs); AB's photos do not show a readable barcode
+    # (44 products tried 2026-12-23, 4 read, one of them wrong).
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 0 * * *' || github.event.inputs.chain == 'barcode-lookups'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/barcode-lookup.mjs
+        env:
+          CHAIN: masoutis
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          LIMIT: ${{ github.event.inputs.limit || '3000' }}
+          PACE_MS: '1000'
+          MAX_MINUTES: ${{ github.event.inputs.limit && '330' || '75' }}
+
+  kritikos-offers:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 2 * * *' || github.event.inputs.chain == 'kritikos-offers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/adapters/kritikos.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '750'
+          JITTER_MS: '350'
+          # Phase 9 pilot: also snapshot the full catalog's shelf prices
+          # (kind='normal') for the price baseline. Kritikos already fetches
+          # every product to find offers, so this is free + barcode-matched.
+          BASELINE: '1'
+          # Self-host offer images on the Supabase mirror (resilience). Kritikos
+          # S3 isn't IP-blocked, so no proxy needed. Without these the run still
+          # works — images just stay on S3 and the report warns.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  ab-offers:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 3 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '10 22 * * *' || github.event.inputs.chain == 'ab-offers'
+    runs-on: ubuntu-24.04 # Playwright (hash recovery) has no Chromium build for ubuntu-latest (26.04) yet
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      # AB rotates its Apollo persisted-query hash on redeploys. When that
+      # happens the adapter exits 78 (distinct from a real scrape failure) and
+      # the two steps below recover the new hash from AB's own frontend and
+      # retry. Before this, a rotation just failed nightly: AB sat at 1 live
+      # offer for five weeks with nobody notified.
+      - name: Run AB adapter
+        id: ab
+        run: |
+          set +e
+          node src/scripts/adapters/ab.mjs
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # 78 is handled by the recovery steps; anything else is a real failure.
+          if [ "$code" -ne 0 ] && [ "$code" -ne 78 ]; then exit "$code"; fi
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PACE_MS: '900'
+          JITTER_MS: '500'
+      - name: Recover AB persisted-query hash (only when AB rotated it)
+        if: steps.ab.outputs.code == '78'
+        # Needs a real browser: the hash is computed at runtime by AB's Apollo
+        # client, so we load the page and read what it actually sends. Chromium
+        # is installed only on this path, so normal nights pay nothing.
+        run: |
+          npx playwright install --with-deps chromium
+          node src/scripts/recover-ab-pq-hash.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Re-run AB adapter with the recovered hash
+        if: steps.ab.outputs.code == '78'
+        run: node src/scripts/adapters/ab.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PACE_MS: '900'
+          JITTER_MS: '500'
+
+  sklavenitis-offers:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 1 * * *' || github.event.inputs.chain == 'sklavenitis-offers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Run Sklavenitis adapter
+        run: node src/scripts/adapters/sklavenitis.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          REQUIRE_PROXY: '1'
+          PACE_MS: '4000'
+          JITTER_MS: '1500'
+          # sklavenitis.gr (Akamai) 403s GitHub's datacenter IPs — route the
+          # scrape + image downloads through a residential proxy. Without the
+          # secret the adapter no-ops the proxy and 403s as before (set it to
+          # make the daily run autonomous). See src/scripts/lib/proxy-fetch.mjs.
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+
+  sklavenitis-offers-probe:
+    if: github.event.inputs.chain == 'sklavenitis-offers-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Probe Sklavenitis adapter safely
+        run: node src/scripts/adapters/sklavenitis.mjs
+        env:
+          DRY_RUN: '1'
+          ALLOW_PARTIAL_DRY_RUN: '1'
+          LIMIT: '24'
+          MAX_PAGES: '1'
+          PACE_MS: '3000'
+          JITTER_MS: '1000'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Intentionally no PROXY_URL: this tests whether GitHub's direct IP is
+          # currently served. One dry-run page only; no writes/deactivation.
+
+  # 2026-12-19 (owner: barcodes are the one big item). Σκλαβενίτης blocks
+  # GitHub on its PAGES; this checks whether its PRODUCT PHOTOS (where the back
+  # of the pack shows the printed barcode) are served to GitHub too. Ten
+  # photos + the offers page for contrast; no DB, no writes, no proxy.
+  sklavenitis-photo-probe:
+    if: github.event.inputs.chain == 'sklavenitis-photo-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch ten product photos and the offers page
+        run: |
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+          for p in 1506512/0 1506512/1 1506512/2 1506512/3 1423252/1 1423252/2 1648174/4 1700730/3 1650836/1 5494901/1; do
+            curl -s -A "$UA" -o /dev/null -w "photo $p: %{http_code} %{size_download} bytes\n" "https://www.sklavenitis.gr/images/2160x2160/1/jpg/files/products/$p.jpg"
+            sleep 2
+          done
+          curl -s -A "$UA" -o /dev/null -w "offers page: %{http_code} %{size_download} bytes\n" "https://www.sklavenitis.gr/sylloges/prosfores-hamiles-times/"
+
+  # Γαλαξίας (owner 2026-11-23: «we need offers from galaksias»). One walk of
+  # the shop's public Magento GraphQL (~10k products, ~5 min) feeds three
+  # steps through a cache file: the catalogue FIRST (products + barcodes +
+  # regular prices, so the offers then map by barcode at once), then the
+  # «ΦΥΛΛΑΔΙΟ» leaflet offers, then the web offers. See
+  # src/scripts/lib/galaxias-api.mjs + galaxias-promos.mjs.
+  galaxias:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 2 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 22 * * *' || github.event.inputs.chain == 'galaxias'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # A plain path: the runner context is not available in job-level env
+      # (it made the whole workflow file invalid on 2026-11-23).
+      GALAXIAS_CACHE: /tmp/galaxias-walk.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Γαλαξίας catalogue (walk + products + regular prices)
+        id: g_catalog
+        continue-on-error: true
+        run: node src/scripts/galaxias-catalog.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Γαλαξίας leaflet offers («ΦΥΛΛΑΔΙΟ»)
+        id: g_leaflet
+        continue-on-error: true
+        run: node src/scripts/adapters/galaxias.mjs
+        env:
+          FEED: leaflet
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Γαλαξίας web offers
+        id: g_web
+        continue-on-error: true
+        run: node src/scripts/adapters/galaxias.mjs
+        env:
+          FEED: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Copy Γαλαξίας' product photos into our storage
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: galaxias
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIRROR_MAX_NEW: '2500'
+          QUERY_LIMIT: '4000'
+      - name: Gate — fail the job if any step failed
+        if: always()
+        run: |
+          for pair in "catalog:${{ steps.g_catalog.outcome }}" "leaflet:${{ steps.g_leaflet.outcome }}" "web:${{ steps.g_web.outcome }}"; do
+            name="${pair%%:*}"; outcome="${pair##*:}"
+            if [ "$outcome" != "success" ]; then echo "::error::Γαλαξίας $name step: $outcome"; failed=1; fi
+          done
+          [ -z "$failed" ]
+
+  # Market In (owner 2026-11-23: «market in literally has an online shop»).
+  # www.market-in.gr is server-rendered (eshopkey): the catalogue walk (every
+  # department, ~4,500 products, ~3 min) runs FIRST so the offers map to
+  # products by item code at once; then the «ΦΥΛΛΑΔΙΟ ΠΡΟΣΦΟΡΩΝ» listing and
+  # the «WEB ONLY» listing. Before the 04:00 resolvers job, whose item_links
+  # step links the new products to the other stores the same night.
+  # See src/scripts/lib/marketin-api.mjs.
+  marketin:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '45 2 * * *' || github.event.inputs.chain == 'marketin'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MARKETIN_CACHE: /tmp/marketin-walk.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Market In catalogue (walk + products + regular prices)
+        id: mi_catalog
+        continue-on-error: true
+        run: node src/scripts/marketin-catalog.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Market In leaflet offers («ΦΥΛΛΑΔΙΟ ΠΡΟΣΦΟΡΩΝ»)
+        id: mi_leaflet
+        continue-on-error: true
+        run: node src/scripts/adapters/marketin.mjs
+        env:
+          FEED: leaflet
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Market In web-only offers
+        id: mi_web
+        continue-on-error: true
+        run: node src/scripts/adapters/marketin.mjs
+        env:
+          FEED: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Copy Market In's product photos into our storage
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: marketin
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIRROR_MAX_NEW: '2500'
+          QUERY_LIMIT: '4000'
+      - name: Gate — fail the job if any step failed
+        if: always()
+        run: |
+          for pair in "catalog:${{ steps.mi_catalog.outcome }}" "leaflet:${{ steps.mi_leaflet.outcome }}" "web:${{ steps.mi_web.outcome }}"; do
+            name="${pair%%:*}"; outcome="${pair##*:}"
+            if [ "$outcome" != "success" ]; then echo "::error::Market In $name step: $outcome"; failed=1; fi
+          done
+          [ -z "$failed" ]
+
+  bazaar:
+    # Daily 02:30 and 07:30 UTC + manual. One reading of bazaar-online.gr gives
+    # everything: products, regular prices, and as offers what its cards mark
+    # (leaflet, crossed-out prices, gifts, labels). ~640 pages, one every 2-3 s
+    # because Bazaar throttles bursts: ~35 minutes, then the photos.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 2 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 7 * * *' || github.event.inputs.chain == 'bazaar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Run Bazaar adapter
+        run: node src/scripts/adapters/bazaar.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PACE_MS: '2000'
+          JITTER_MS: '1000'
+      - name: Copy Bazaar's product photos into our storage
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: bazaar
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MIRROR_MAX_NEW: '2500'
+          MIRROR_CONCURRENCY: '3'
+          QUERY_LIMIT: '4000'
+
+  bazaar-resolver-only:
+    if: github.event.inputs.chain == 'bazaar-resolver-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: bazaar
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: ${{ github.event.inputs.limit }}
+
+  mymarket-offers:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 0 * * *' || github.event.inputs.chain == 'mymarket-offers'
+    runs-on: ubuntu-latest
+    # ~180 paced pages (15 min), then ~6,000 items one by one: 0.4 s each when
+    # GitHub picks a US-west machine (the database is in Ireland). 12-22 was cut
+    # off at 60 min with 5,400 of 5,982 written.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Run My Market adapter
+        run: node src/scripts/adapters/mymarket.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PACE_MS: '1200'
+          JITTER_MS: '600'
+
+  resolvers:
+    # Daily 04:00 UTC + manual `resolvers-all`. Walks every chain's PendingMatch
+    # queue sequentially. continue-on-error so one stuck chain doesn't block
+    # the rest — but a FINAL GATE step then fails the job if any resolver step
+    # failed. Without that gate the 2026-07-17 dead-model outage stayed green
+    # for 7 weeks: every step failed, every step was allowed to, nobody knew.
+    # 350-min budget for first-day backfills; steady-state takes < 5 min.
+    #
+    # Each step is capped at LIMIT=150 (2026-09-02). Groq's free tier forces
+    # ~13s between calls, so one chain with a large queue eats the whole
+    # 350-min budget and the chains after it never run at all: masoutis alone
+    # has ~1,190 rows = 4.3h, which starved masoutis-leaflet and lidl in the
+    # 2026-09-02 backfill. A per-chain cap trades a slower drain for one that
+    # actually reaches every chain each night.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 4 * * *' || github.event.inputs.chain == 'resolvers-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Resolve AB pending
+        id: r_ab
+        continue-on-error: true
+        run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: ab
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '150'
+      - name: Resolve Sklavenitis pending
+        id: r_sklavenitis
+        continue-on-error: true
+        run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: sklavenitis
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '150'
+      - name: Resolve Bazaar pending
+        id: r_bazaar
+        continue-on-error: true
+        run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: bazaar
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '150'
+      - name: Resolve My Market pending
+        id: r_mymarket
+        continue-on-error: true
+        run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: mymarket
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '150'
+      - name: Resolve Masoutis pending (web)
+        id: r_masoutis_web
+        continue-on-error: true
+        run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: masoutis
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '150'
+      - name: Resolve Masoutis pending (leaflet)
+        id: r_masoutis_leaflet
+        continue-on-error: true
+        run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: masoutis
+          SOURCE: leaflet
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '150'
+      - name: Resolve Lidl pending (leaflet)
+        id: r_lidl
+        continue-on-error: true
+        run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: lidl
+          SOURCE: leaflet
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '150'
+      - name: Recompute price verdicts (honest "good deal" card badges)
+        # Each new daily snapshot can flip an offer's verdict (e.g. a product
+        # reaching its 3rd point becomes eligible). Idempotent. Runs BEFORE the
+        # hotScore pass because hotness folds the verdict in (good deals rise,
+        # over-priced ones sink). See src/lib/price-verdict.ts.
+        id: rc_verdicts
+        continue-on-error: true
+        run: node src/scripts/recompute-price-verdicts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Barcodes from Wolt picture links (store item code + GTIN in the file name)
+        # 2026-12-06: older Wolt pictures are named «<uuid>_<item code>_<GTIN>»,
+        # which proves an item code's barcode with no name matching. Idempotent;
+        # BEFORE barcode_links so the new barcodes become links the same night.
+        # See src/scripts/barcodes-from-wolt-images.mjs + src/lib/wolt-image-codes.ts.
+        id: wolt_image_barcodes
+        continue-on-error: true
+        run: node src/scripts/barcodes-from-wolt-images.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Barcode links (stores' items sharing a barcode = proven same product)
+        # 2026-11-23 (owner: «anywhere we get the items from we need the
+        # barcode»): attaches barcodes from item_barcodes (store feeds, Wolt) to
+        # each store's own item codes by exact name, then writes a final 'same'
+        # verdict (model 'barcode') for every cross-store pair sharing one.
+        # BEFORE the AI check, so barcode-proven pairs never spend Groq tokens.
+        # See src/scripts/barcode-links.mjs + src/lib/barcode-links.ts.
+        id: barcode_links
+        continue-on-error: true
+        run: node src/scripts/barcode-links.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Barcode partners → AI judge (pairs that can give a barcode-less item its GTIN)
+        # 2026-12-06: the item-links step below only proposes pairs that put a price
+        # comparison on screen, at a high name score. For every barcode-less
+        # live offer of Σκλαβενίτης / Market In / Discount Markt / Lidl this
+        # proposes its closest look-alikes among items whose own GTIN is proven
+        # (same brand, size, no flavour/count clash); never-judged pairs go to
+        # the same judge (word-identical → 'name-exact', rest Groq). LIMIT 400
+        # so the comparison checks below keep most of the daily budget.
+        # BEFORE inferred_barcodes: tonight's 'same' answers are tonight's barcodes.
+        # See src/scripts/barcode-partners.mjs + lib/barcode-inference partnerCandidates.
+        id: barcode_partners
+        continue-on-error: true
+        run: |
+          OUT=/tmp/barcode-partners.json node src/scripts/barcode-partners.mjs
+          LINKS_META=/tmp/barcode-partners.json node src/scripts/verify-comparisons.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '400'
+      - name: Deduced barcodes for stores that publish none (from confirmed matches)
+        # 2026-12-06 (owner: «we need to find the barcodes somehow»): Market In,
+        # Σκλαβενίτης, Lidl and Discount Markt give no barcode anywhere we can
+        # reach. An item confirmed «same» as another store's item whose own
+        # barcode is proven inherits it (all partners agree, same size, brand
+        # named) → item_barcodes source 'inferred', refreshed in full. Only the
+        # fold below uses them; barcode-links never treats them as proof.
+        # See src/scripts/barcodes-from-verdicts.mjs + src/lib/barcode-inference.ts.
+        id: inferred_barcodes
+        continue-on-error: true
+        run: node src/scripts/barcodes-from-verdicts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: One product, several barcodes (merge records under barcode aliases)
+        # 2026-12-07 (owner: «yes do the barcode aliases»): a store item that
+        # answers to 2–3 universal GTINs, each with its own Product record whose
+        # names agree (brand, size, flavour, wording), makes them one product —
+        # the others fold into the record most stores use and their GTINs go to
+        # product_barcodes, which every barcode lookup reads. BEFORE gtin_fold,
+        # which then moves items carrying an alias GTIN. See
+        # src/scripts/merge-barcode-aliases.mjs + src/lib/barcode-aliases.ts.
+        id: barcode_aliases
+        continue-on-error: true
+        run: node src/scripts/merge-barcode-aliases.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: One Product per universal GTIN (fold duplicates onto the GTIN's Product)
+        # 2026-12-06 (owner: «we need a universal one so we can make a good
+        # comparison … products are not all over the place»): a store item whose
+        # own GTIN is known but which hangs from another Product record moves
+        # onto the GTIN's Product with its offers, price history and watchers;
+        # an emptied record is kept with products.merged_into (hidden). Never on
+        # an in-store code, a size mismatch or a «different» decision.
+        # AFTER barcode_links (new store-search barcodes), BEFORE the comparison
+        # counts. See src/scripts/fold-onto-gtin.mjs + src/lib/gtin-fold.ts.
+        id: gtin_fold
+        continue-on-error: true
+        run: node src/scripts/fold-onto-gtin.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Cross-store item links (propose → word-identical → AI check)
+        # 2026-11-23 (owner: «nescafe classic only in galaxias and bazaar …
+        # an item that is on every supermarket»): links the same product
+        # across stores every night instead of in one-off waves. Export →
+        # name-based proposals (also for products already shared by two
+        # stores, one link per store item) → keep the pairs that put a
+        # comparison on screen and were never judged → word-identical pairs
+        # recorded as 'name-exact', the rest judged by Groq (most visible
+        # first, LIMIT, shares the daily budget with the step below).
+        id: item_links
+        continue-on-error: true
+        run: |
+          node src/scripts/link-export.mjs
+          node src/scripts/link-products-offline.mjs > /tmp/link-proposals.log && tail -3 /tmp/link-proposals.log
+          MODE=export LINKS_CANDIDATES="$LINK_OUT_DIR/candidates.jsonl" OUT="$LINK_OUT_DIR" node src/scripts/link-items.mjs
+          LINKS_META="$LINK_OUT_DIR/links-meta.json" node src/scripts/verify-comparisons.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LINK_DATA_DIR: /tmp/link-data
+          LINK_OUT_DIR: /tmp/link-out
+          LINK_ALL_SOURCES: '1'
+          # Proposals from 0.80, not the train-chosen 0.96 (2026-12-03): at 0.96
+          # the nightly had judged all but 46 pairs, yet «ΔΕΛΤΑ μμμMilk … 1,5lt»
+          # (Σκλαβενίτης) and «Δέλτα Μμμmilk Οικογενειακό Γάλα 1,5% 1,5lt»
+          # (Μασούτης) were never proposed, and AB's brandless names score low.
+          # The Groq judge stays the gate (0 of 6 wrong pairs «same» on the
+          # fixture) plus the per-pair size check; ~4,800 more pairs, 300/night.
+          LINK_THRESHOLD: '0.8'
+          LIMIT: '300'
+      - name: Verify comparison pairs (AI check of each new pair)
+        # Owner decision 2026-11-22: every cross-chain pair the comparison
+        # sheet could show is judged once by Groq; different/unsure pairs are
+        # hidden (src/lib/comparison-verdict.ts). Runs after the resolvers
+        # (they link the offers that form new pairs) and BEFORE the comparison
+        # counts, which read the verdicts. Shares the resolvers' Groq budget,
+        # hence the cap; a daily-budget stop exits 0 and resumes next night.
+        id: verify_pairs
+        continue-on-error: true
+        run: node src/scripts/verify-comparisons.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: '1200'
+      - name: Switch off links the stores' own barcodes contradict
+        # 2026-12-23: links form groups, so one wrong name link compared two
+        # products at every store (Barilla with Misko). AFTER every step that
+        # writes links, BEFORE the counts. Works everything out again each night
+        # (a cut whose reason is gone comes back); stops itself, nothing written,
+        # on an unusually large number. See src/lib/link-truth.ts.
+        id: link_truth
+        continue-on-error: true
+        run: node src/scripts/link-truth.mjs
+        env:
+          APPLY: '1'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Recompute comparison counts (card «Τιμές σε N καταστήματα» chips)
+        # After the resolvers so counts reflect the productIds they just
+        # linked, and BEFORE hotScore, which folds in the «cheapest in
+        # cluster» flag this step writes. Precompute twin of
+        # get-price-comparison — see src/lib/comparison-count.ts.
+        id: rc_compare
+        continue-on-error: true
+        run: node src/scripts/recompute-comparison-counts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Product watches («Ειδοποίησέ με» — app notifications + email)
+        # 2026-11-23 (owner: alerts on ANY product, on offer or not). After the
+        # counts, so tonight's offers, links and barcode matches are in. Rules in
+        # src/lib/watch-alerts.ts; sending in src/scripts/fire-product-watches.mjs.
+        # Email needs RESEND_API_KEY (no key = logged, not sent, alert kept).
+        id: watches
+        continue-on-error: true
+        run: node src/scripts/fire-product-watches.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+      - name: Recompute hotScore (default-sort ranking)
+        # Runs last so scores reflect every Discount the resolvers just wrote,
+        # fresh price verdicts, the day's recent-window clicks/list-adds, and
+        # recency decay. Authoritative over per-write estimates. See
+        # src/lib/hotness.ts.
+        id: rc_hotness
+        continue-on-error: true
+        run: node src/scripts/recompute-hotness.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Place products in the «Όλα τα προϊόντα» tree
+        # 2026-12-11 (owner: browse the whole catalogue like gov.gr «Πόσο
+        # Κάνει»). Places new products and takes out ones no store sells any
+        # more (no price for 30 days, no offer). See src/lib/browse-tree.ts.
+        id: browse_tree
+        continue-on-error: true
+        run: node src/scripts/backfill-browse.mts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          APPLY: '1'
+      - name: Build the search file (names of all products)
+        # Every web server reads it before its first search; without it the
+        # search waits for the database (src/lib/search-index-file.ts).
+        id: search_file
+        continue-on-error: true
+        run: node src/scripts/build-search-index.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Prune expired dateless leaflets
+        # Moved off the supermarket page view on 2026-09-16 (it was a write on
+        # every request and a public server action). See src/lib/leaflet-prune.ts.
+        id: prune_leaflets
+        continue-on-error: true
+        run: node src/scripts/prune-leaflets.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # For the alarm (src/lib/alarm.ts, JOBS). What a shopper needs stands apart
+      # from what the AI adds: the first goes on without the second.
+      - name: Remember that the comparisons were renewed
+        if: ${{ !cancelled() && steps.barcode_links.outcome == 'success' && steps.gtin_fold.outcome == 'success' && steps.link_truth.outcome == 'success' && steps.rc_compare.outcome == 'success' }}
+        run: node src/scripts/mark-done.mjs comparisons
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Remember that the AI helper worked
+        if: ${{ !cancelled() && steps.r_mymarket.outcome == 'success' && steps.r_masoutis_web.outcome == 'success' && steps.barcode_partners.outcome == 'success' && steps.verify_pairs.outcome == 'success' }}
+        run: node src/scripts/mark-done.mjs ai
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Gate — fail the job if any resolver or recompute step failed
+        # THE POINT: every resolver step above is continue-on-error so one
+        # stuck chain can't block the others. That also meant the workflow
+        # reported SUCCESS while all 7 steps failed for 7 weeks straight
+        # (Groq retired the model on 2026-07-17; every call 404'd). This step
+        # re-asserts the failures so the run turns red and GitHub emails the
+        # owner. Note a Groq daily-budget stop is NOT a failure — the script
+        # exits 0 for that on purpose and resumes the next night.
+        # 2026-09-15: the three recompute steps joined the gate. They write the
+        # default sort (hotScore), the "good deal" badge (priceVerdict) and the
+        # «Τιμές σε N καταστήματα» chip — all three could go stale every night
+        # behind a green run.
+        if: always()
+        run: |
+          failed=""
+          for pair in             "ab:${{ steps.r_ab.outcome }}"             "sklavenitis:${{ steps.r_sklavenitis.outcome }}"             "bazaar:${{ steps.r_bazaar.outcome }}"             "mymarket:${{ steps.r_mymarket.outcome }}"             "masoutis-web:${{ steps.r_masoutis_web.outcome }}"             "masoutis-leaflet:${{ steps.r_masoutis_leaflet.outcome }}"             "lidl:${{ steps.r_lidl.outcome }}"             "recompute-verdicts:${{ steps.rc_verdicts.outcome }}"             "recompute-hotness:${{ steps.rc_hotness.outcome }}"             "wolt-image-barcodes:${{ steps.wolt_image_barcodes.outcome }}"             "barcode-links:${{ steps.barcode_links.outcome }}"             "barcode-partners:${{ steps.barcode_partners.outcome }}"             "inferred-barcodes:${{ steps.inferred_barcodes.outcome }}"             "barcode-aliases:${{ steps.barcode_aliases.outcome }}"             "gtin-fold:${{ steps.gtin_fold.outcome }}"             "item-links:${{ steps.item_links.outcome }}"             "verify-comparisons:${{ steps.verify_pairs.outcome }}"             "link-truth:${{ steps.link_truth.outcome }}"             "recompute-comparison:${{ steps.rc_compare.outcome }}"             "watches:${{ steps.watches.outcome }}"             "prune-leaflets:${{ steps.prune_leaflets.outcome }}"             "browse-tree:${{ steps.browse_tree.outcome }}"             "search-file:${{ steps.search_file.outcome }}"; do
+            name="${pair%%:*}"; outcome="${pair#*:}"
+            echo "  $name -> $outcome"
+            if [ "$outcome" = "failure" ]; then failed="$failed $name"; fi
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Nightly step failed:$failed — see the step logs above."
+            exit 1
+          fi
+          echo "All resolver + recompute steps OK."
+
+  verify-comparisons:
+    # Manual runs of the AI comparison check (the nightly run is a step in
+    # `resolvers`). Groq is blocked from the dev PC, so CI is where it runs.
+    #   verify-comparisons       judge new live pairs (limit = cap), then
+    #                            refresh the card chips from the new verdicts
+    #   verify-comparisons-eval  score the model on the hand-labelled pairs in
+    #                            src/scripts/fixtures/comparison-eval-pairs.json
+    #                            (no database writes)
+    #   item-links               the nightly cross-store link step on demand
+    #                            (limit = Groq cap), then refresh the chips
+    #   barcode-partners         the nightly barcode-partner chain on demand
+    #                            (12-07: clear the Σκλαβενίτης backlog faster):
+    #                            look-alikes → judge (limit, default 1200; stops
+    #                            cleanly on the daily budget) → deduced barcodes
+    #                            → aliases → fold → refresh the chips
+    if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'verify-comparisons-eval' || github.event.inputs.chain == 'item-links' || github.event.inputs.chain == 'barcode-partners'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Judge pairs
+        if: github.event.inputs.chain != 'item-links' && github.event.inputs.chain != 'barcode-partners'
+        run: node src/scripts/verify-comparisons.mjs
+        env:
+          EVAL: ${{ github.event.inputs.chain == 'verify-comparisons-eval' && '1' || '' }}
+          LIMIT: ${{ github.event.inputs.limit }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      - name: Cross-store item links (same commands as the nightly item_links step)
+        if: github.event.inputs.chain == 'item-links'
+        run: |
+          node src/scripts/link-export.mjs
+          node src/scripts/link-products-offline.mjs > /tmp/link-proposals.log && tail -3 /tmp/link-proposals.log
+          MODE=export LINKS_CANDIDATES="$LINK_OUT_DIR/candidates.jsonl" OUT="$LINK_OUT_DIR" node src/scripts/link-items.mjs
+          LINKS_META="$LINK_OUT_DIR/links-meta.json" node src/scripts/verify-comparisons.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LINK_DATA_DIR: /tmp/link-data
+          LINK_OUT_DIR: /tmp/link-out
+          LINK_ALL_SOURCES: '1'
+          LIMIT: ${{ github.event.inputs.limit || '300' }}
+      - name: Barcode partners → judge → deduced barcodes → aliases → fold (same scripts as the nightly steps)
+        if: github.event.inputs.chain == 'barcode-partners'
+        run: |
+          OUT=/tmp/barcode-partners.json node src/scripts/barcode-partners.mjs
+          LIMIT="$JUDGE_LIMIT" LINKS_META=/tmp/barcode-partners.json node src/scripts/verify-comparisons.mjs
+          node src/scripts/barcodes-from-verdicts.mjs
+          node src/scripts/merge-barcode-aliases.mjs
+          node src/scripts/fold-onto-gtin.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          JUDGE_LIMIT: ${{ github.event.inputs.limit || '1200' }}
+          CHUNK: '25'
+      - name: Switch off links the stores' own barcodes contradict (link-truth)
+        if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'item-links' || github.event.inputs.chain == 'barcode-partners'
+        continue-on-error: true
+        run: node src/scripts/link-truth.mjs
+        env:
+          APPLY: '1'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Recompute comparison counts from the new verdicts
+        if: github.event.inputs.chain == 'verify-comparisons' || github.event.inputs.chain == 'item-links' || github.event.inputs.chain == 'barcode-partners'
+        run: node src/scripts/recompute-comparison-counts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  # Discount Markt: an ordinary program reads its website and its paper leaflet
+  # twice a day (src/scripts/dm-leaflet.mjs, since 2026-12-24; the owner wants the
+  # app not to depend on AI). Right after midnight Greek time, because its offers
+  # begin and end then, and again in the morning.
+  #
+  # The backup: a leaflet that is nothing but pictures, as every one was until
+  # 2026-12-22, no program can read. Then `read` names its file, Claude Code reads
+  # it once on the owner's plan (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`;
+  # NO ANTHROPIC_API_KEY, it would take precedence and bill the API), the reading is
+  # kept (src/scripts/dm-leaflet-backup.mjs), and the program checks and publishes
+  # it. If that fails too, the offers of the website stand in and the job is red.
+  # `-f chain=discountmarkt -f probe=backup` rehearses it: no offer is written.
+  discountmarkt:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '25 22 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '20 6 * * *' || github.event.inputs.chain == 'discountmarkt'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DRY_RUN: ${{ github.event.inputs.probe == 'backup' && '1' || '' }}
+      FORCE_BACKUP: ${{ github.event.inputs.probe == 'backup' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Read the website and the leaflet
+        id: program
+        run: node src/scripts/dm-leaflet.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Backup — its pages as images
+        id: pages
+        if: steps.program.outputs.read != ''
+        continue-on-error: true
+        run: node src/scripts/dm-leaflet-backup.mjs
+        env:
+          MODE: pages
+          OUT: dm-work
+          PDF: ${{ steps.program.outputs.read }}
+      - name: Backup — Claude reads the pages
+        id: claude
+        if: steps.pages.outcome == 'success'
+        continue-on-error: true
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Not for a program that reads a file from outside: the keys of the whole workflow.
+          R2_SECRET_ACCESS_KEY: ''
+          CRON_SECRET: ''
+          PAGES: ${{ steps.pages.outputs.pages }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set — run \`claude setup-token\` and add it as a repo secret"; exit 1
+          fi
+          npm install -g @anthropic-ai/claude-code@latest
+          k=0
+          for start in $(seq 1 8 "$PAGES"); do
+            k=$((k + 1))
+            end=$((start + 7)); [ "$end" -gt "$PAGES" ] && end=$PAGES
+            files=""
+            for p in $(seq "$start" "$end"); do files="$files dm-work/p$(printf '%02d' "$p").jpg"; done
+            echo "batch $k: pages $start-$end"
+            claude -p "Read the rules in src/scripts/leaflet-reading-rules.md and follow them exactly. Then read these leaflet page images with the Read tool, one at a time:$files (the page number is the number in each file name). Write ONE JSON object {\"headers\": [...], \"offers\": [...]} covering exactly these pages with the Write tool to dm-work/read-$k.json. It must be valid JSON. Do nothing else." \
+              --model sonnet --allowedTools "Read,Write" --permission-mode acceptEdits --max-turns 40
+            node -e "const j=JSON.parse(require('fs').readFileSync('dm-work/read-$k.json','utf8')); console.log('   read-$k:', (j.offers||[]).length, 'offers,', (j.headers||[]).length, 'headers')"
+            # Two batches (16 pages) without one offer = unreadable pages, not an
+            # empty leaflet. Stop: 12-22 read 71 such batches on the owner's plan.
+            if [ "$k" -eq 2 ]; then
+              node -e "const n=[1,2].reduce((s,i)=>s+(JSON.parse(require('fs').readFileSync('dm-work/read-'+i+'.json','utf8')).offers||[]).length,0); if(!n){console.log('::error::no offer on the first 16 pages — the page images are unreadable, stopped');process.exit(1)}"
+            fi
+          done
+      - name: Backup — its photos on numbered sheets
+        id: sheets
+        if: steps.claude.outcome == 'success'
+        continue-on-error: true
+        # Greek labels on the sheets need a font with Greek letters.
+        run: |
+          sudo apt-get install -y -qq fonts-dejavu-core > /dev/null
+          node src/scripts/dm-leaflet-backup.mjs
+        env:
+          MODE: sheets
+          OUT: dm-work
+      - name: Backup — Claude checks that every photo shows its product
+        if: steps.sheets.outcome == 'success'
+        continue-on-error: true
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          R2_SECRET_ACCESS_KEY: ''
+          CRON_SECRET: ''
+          SHEETS: ${{ steps.sheets.outputs.sheets }}
+        run: |
+          files=""
+          for n in $(seq 1 "${SHEETS:-0}"); do files="$files dm-work/photo-sheet-$n.jpg"; done
+          if [ -z "$files" ]; then echo '[]' > dm-work/photo-reject.json; exit 0; fi
+          claude -p "You are checking product photos for a Greek supermarket offers site. Read these contact sheets with the Read tool, one at a time:$files. Each tile has a NUMBER and a product NAME under a photo cut out of a leaflet page. For every tile decide whether the photo shows the product named under it (brand, pack, product type). A little of a neighbour, a price tag or a badge is fine. Reject only when the main thing in the photo is a different product, the photo is mostly empty, or the product is cut off beyond recognition. Write the rejected numbers as one JSON array of integers with the Write tool to dm-work/photo-reject.json (write [] if none). Do nothing else." \
+            --model sonnet --allowedTools "Read,Write" --permission-mode acceptEdits --max-turns 20
+          node -e "const r=JSON.parse(require('fs').readFileSync('dm-work/photo-reject.json','utf8')); console.log('   rejected photos:', JSON.stringify(r))"
+      - name: Backup — keep the reading
+        if: steps.claude.outcome == 'success'
+        continue-on-error: true
+        run: node src/scripts/dm-leaflet-backup.mjs
+        env:
+          MODE: save
+          OUT: dm-work
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: The offers of today, with that reading
+        if: steps.program.outputs.read != ''
+        run: node src/scripts/dm-leaflet.mjs
+        env:
+          BACKUP: done
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  claude-auth-check:
+    # One cheap Claude Code call with CLAUDE_CODE_OAUTH_TOKEN (the owner's
+    # subscription) — proves the secret works before a leaflet needs it.
+    if: github.event.inputs.chain == 'claude-auth-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Ask Claude for one word
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          R2_SECRET_ACCESS_KEY: ''
+          CRON_SECRET: ''
+        run: |
+          npm install -g @anthropic-ai/claude-code@latest
+          out=$(claude -p "Reply with the single word OK and nothing else." --model sonnet --max-turns 1)
+          echo "Claude replied: $out"
+          echo "$out" | grep -q "OK"
+
+  ab-pq-probe:
+    # Read-only discovery for the AB persisted-query hash. www.ab.gr blocks the
+    # dev machine but serves GitHub runners, so this can only run here. No DB
+    # access, no writes — it reports which hash the frontend currently uses and
+    # verifies each candidate against the live API.
+    if: github.event.inputs.chain == 'ab-pq-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: node src/scripts/probe-ab-pq-hash.mjs
+
+  ab-pq-recover:
+    # Manual entry point for the same recovery the ab-offers job runs itself.
+    # Useful to heal the hash ahead of the next nightly run.
+    if: github.event.inputs.chain == 'ab-pq-recover'
+    runs-on: ubuntu-24.04 # Playwright (hash recovery) has no Chromium build for ubuntu-latest (26.04) yet
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: npx playwright install --with-deps chromium
+      - run: node src/scripts/recover-ab-pq-hash.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  ab-catalog:
+    # Daily 04:30 UTC + manual. Walks AB's ~14 root categories via the
+    # ProductList CATEGORY listing → SKU-keyed Products + shelf-price baselines
+    # (+ self-hosted images). Auto-links AB offers as SKU mappings fill in.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 4 * * *' || github.event.inputs.chain == 'ab-catalog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/ab-catalog.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Lets a dispatch smoke-test the catalog cheaply (blank on schedule).
+          LIMIT: ${{ github.event.inputs.limit }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - name: Copy ΑΒ's product photos into our storage
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: ab
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIRROR_MAX_NEW: '2500'
+          QUERY_LIMIT: '4000'
+
+  ab-leaflet:
+    # ΑΒ's paper leaflets (PDFs with real text), read by an ordinary program, no
+    # AI (2026-12-23, scripts/ab-leaflet). After the catalogue, whose prices prove
+    # which item of ab.gr an offer is; it runs even when the catalogue failed.
+    needs: ab-catalog
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 4 * * *' || github.event.inputs.chain == 'ab-leaflet') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/ab-leaflet.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  ab-catalog-probe:
+    # One-shot discovery (manual only): what AB GraphQL listing type returns the
+    # full catalog (vs promos)? Logs only, no DB. See probe-ab-catalog.mjs.
+    if: github.event.inputs.chain == 'ab-catalog-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: node src/scripts/probe-ab-catalog.mjs
+
+  ab-offers-probe:
+    # Manual only, read-only. From 2026-09-18 ab-offers parsed 0 of the 1,169
+    # promotions the API said it had, while ab-catalog (same hash) still
+    # worked. Prints the PROMOTION_SEARCH response shape in a few variants.
+    # See probe-ab-offers-shape.mjs.
+    if: github.event.inputs.chain == 'ab-offers-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/probe-ab-offers-shape.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # PROBE=points prints what AB's loyalty-points promotions look like.
+          PROBE: ${{ github.event.inputs.probe || '' }}
+
+  ab-resolver-only:
+    if: github.event.inputs.chain == 'ab-resolver-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: ab
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: ${{ github.event.inputs.limit }}
+
+  sklavenitis-resolver-only:
+    if: github.event.inputs.chain == 'sklavenitis-resolver-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: sklavenitis
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: ${{ github.event.inputs.limit }}
+
+  mymarket-resolver-only:
+    if: github.event.inputs.chain == 'mymarket-resolver-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: mymarket
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: ${{ github.event.inputs.limit }}
+
+  masoutis-resolver-only:
+    if: github.event.inputs.chain == 'masoutis-resolver-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: masoutis
+          SOURCE: web
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: ${{ github.event.inputs.limit }}
+
+  masoutis-offers:
+    # Daily 03:30 UTC + manual. Moved from the Vercel cron (2026-07-06) so both
+    # masoutis feeds live where every other chain runs. Same site API the weekly
+    # masoutis-catalog job has hit from GH runners for weeks (not IP-blocked).
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 3 * * *' || github.event.inputs.chain == 'masoutis-offers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/adapters/masoutis.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Offer-image mirror (masoutis promo URLs rotate). R2 preferred via
+          # workflow-level env; Supabase fallback. Missing creds → warn, keep chain URLs.
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  masoutis-leaflet:
+    # Daily 03:15 UTC + manual. The leaflet feed (~3k items, ~10-12 min)
+    # NEVER fit Vercel's 300s maxDuration — it died mid-run every Thursday
+    # before writing an IngestRun row, which is why the feed silently went
+    # stale. SOURCE=leaflet is load-bearing: ingest dedupes and deactivates
+    # per (chain, source); mislabeling would wipe the web rows.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 3 * * *' || github.event.inputs.chain == 'masoutis-leaflet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/adapters/masoutis.mjs
+        env:
+          SOURCE: 'leaflet'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  comparison-counts:
+    # Daily 08:30 UTC + manual (2026-12-17). The card's «Τιμές σε N
+    # καταστήματα» chip and «Φθηνότερο» badge are precomputed (recompute-
+    # comparison-counts) and were refreshed only in the 04:00 resolvers job —
+    # BEFORE the My Market / Μασούτης / Bazaar catalogues (normal prices) and
+    # Lidl offers of 06:00-07:30, and not at all when that job failed (12-17).
+    # The data check then found «Φθηνότερο» at 2,89 € with the same pack at
+    # 2,88 € elsewhere. hotScore folds in the flag, so it follows.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 8 * * *' || github.event.inputs.chain == 'comparison-counts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      # Links whose item code now names another variant/size (lib/link-drift,
+      # 12-17). Stops itself (red step, nothing written) on an unusually large
+      # number; the recount below still runs.
+      - name: Switch off links whose item code now names another product
+        run: node src/scripts/link-drift-guard.mjs
+        env:
+          APPLY: '1'
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Recompute comparison counts and «Φθηνότερο»
+        if: ${{ !cancelled() }}
+        run: node src/scripts/recompute-comparison-counts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Recompute hotScore (folds in the cheapest flag)
+        if: ${{ !cancelled() }}
+        run: node src/scripts/recompute-hotness.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Refresh the site's cached lists
+        if: ${{ !cancelled() }}
+        run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('comparison counts'))"
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - name: Build the search file (names of all products)
+        # Every web server reads it before its first search; without it the
+        # search waits for the database (src/lib/search-index-file.ts).
+        if: ${{ !cancelled() }}
+        run: node src/scripts/build-search-index.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Warm the main «Όλα τα προϊόντα» shelves
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/warm-shelves.mjs
+      - name: Remember that the «Φθηνότερο» marks are of today
+        run: node src/scripts/mark-done.mjs counts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  retry-failed:
+    # Daily 09:00 UTC + manual (2026-12-17, lib/retry-failed). On 12-17, 14 of
+    # 19 night imports failed while the database was overloaded; at 22:00 UTC
+    # nine of them had still not run again (a day-old catalogue for AB, Lidl,
+    # Μασούτης, My Market, Bazaar, Market In). This does the re-run: every scheduled job whose
+    # latest run in the last 26 h failed is started once more (2 min apart),
+    # then it waits for them and refreshes the counts and cached lists. Runs
+    # after the h08 counts, so a retried import is reflected the same morning.
+    # A red step = a retried job failed again (look at that job's own log).
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 9 * * *' || github.event.inputs.chain == 'retry-failed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Start failed imports again and wait for them
+        id: retry
+        run: node src/scripts/retry-failed-imports.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CRON_SOURCE: ${{ vars.CRON_SOURCE }}
+      - run: npm ci
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+      - run: npx prisma generate
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+      - name: Recompute comparison counts and «Φθηνότερο»
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+        run: node src/scripts/recompute-comparison-counts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Recompute hotScore (folds in the cheapest flag)
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+        run: node src/scripts/recompute-hotness.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Refresh the site's cached lists
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+        run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('retried imports'))"
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - name: Build the search file (names of all products)
+        # Every web server reads it before its first search; without it the
+        # search waits for the database (src/lib/search-index-file.ts).
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+        run: node src/scripts/build-search-index.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Warm the main «Όλα τα προϊόντα» shelves
+        if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
+        continue-on-error: true
+        run: node src/scripts/warm-shelves.mjs
+
+  pipeline-health:
+    # Daily 08:00 UTC + manual. Pings the staleness-watchdog route. Lives here
+    # (not Vercel cron) so a dead watchdog is a visibly red workflow run.
+    if: github.event.inputs.cron == '0 8 * * *' || github.event.schedule == '0 8 * * *' || github.event.inputs.chain == 'pipeline-health'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping pipeline-health route
+        # The route answers 503 when a feed is down. Capture the body BEFORE
+        # failing: `curl -f` alone reports "error: 503" and swallows the
+        # payload, so the owner would get a failure email naming no feed.
+        # Print the detail and put it in the job's error annotation instead.
+        run: |
+          code=$(curl -sS --max-time 120 -o health.json -w '%{http_code}' \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://prosforespantou.gr/api/cron/pipeline-health) || true
+          echo "HTTP $code"
+          jq . health.json || cat health.json
+          if [ "$code" != "200" ]; then
+            detail=$(jq -r '.detail // .error // "no detail"' health.json 2>/dev/null || echo 'no detail')
+            echo "::error::Pipeline health $code — $detail"
+            exit 1
+          fi
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+
+  image-hosts:
+    # Daily 08:00 UTC (alongside pipeline-health) + manual `image-hosts`.
+    # 77% of live offer images are served from Cloudflare's shared pub-*.r2.dev
+    # address, which Cloudflare rate-limits and documents as not for production
+    # use — with no published limit and no warning. If we cross it the photos
+    # just stop loading for some visitors, and nothing in our own logs says so.
+    # This is the alarm until the bucket gets a custom domain.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 8 * * *' || github.event.inputs.chain == 'image-hosts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/check-image-hosts.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SAMPLE: '40'
+      - run: node src/scripts/mark-done.mjs photos
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  lidl-offers:
+    # Every day at 22:20 (offers begin and end at midnight in Greece) and 06:15 UTC, or
+    # by hand. The offers on lidl-hellas.gr (names, prices, days and photos as Lidl
+    # stores them) and those only its printed leaflet has, read as text out of the PDF
+    # (src/scripts/lib/lidl-paper.mjs). No AI. ~4 min.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '15 6 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '20 22 * * *' || github.event.inputs.chain == 'lidl-offers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - name: Run Lidl adapter
+        run: node src/scripts/adapters/lidl.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '500'
+
+  lidl-catalog:
+    # Every day at 03:45 UTC, or by hand. Every product on Lidl's site, on offer or
+    # not, with its regular price and Lidl's own aisle.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '45 3 * * *' || github.event.inputs.chain == 'lidl-catalog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/lidl-catalog.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '500'
+
+  lidl-resolver-only:
+    if: github.event.inputs.chain == 'lidl-resolver-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/resolve-pending-matches.mjs
+        env:
+          CHAIN: lidl
+          SOURCE: leaflet
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LIMIT: ${{ github.event.inputs.limit }}
+
+  # The four Wolt enrichment jobs run ONE AFTER ANOTHER from a single Sunday
+  # trigger (sklavenitis → mymarket → masoutis → ab). They used to have four
+  # crons, but GitHub starts Sunday schedules hours late and bunches them: on
+  # 2026-10-04 masoutis and ab ran at the same time and all three big chains
+  # came back with Wolt 429s (33/132 categories lost on My Market alone).
+  # `needs` orders them; `!cancelled()` keeps the chain going when an earlier
+  # one fails, and lets a manual dispatch of a single chain run on its own.
+  mymarket-canonical:
+    needs: sklavenitis-canonical
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'mymarket-canonical') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/wolt-canonical-scraper.mjs my-market,my-market-agia-paraskevi,my-market-evosmos,my-market-akti-dimeon mymarket
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '1000'
+          JITTER_MS: '500'
+          WOLT_BASELINE: '0'
+          # Outlast a Wolt 429 inside one fetch: 5s, 10s, 20s, 40s.
+          FETCH_RETRIES: '4'
+          FETCH_BACKOFF_MS: '5000'
+      # The My Market catalog step moved to its own DAILY job (mymarket-catalog)
+      # on 2026-11-23; this Sunday job is the Wolt GTIN enrichment only.
+
+  # My Market full catalog — DAILY (was a step of the Sunday mymarket-canonical
+  # job until 2026-11-23). Walks mymarket.gr's product departments from
+  # /sitemap/categories-tree, not /offers. Normal cards write shelf-price
+  # baselines; current offer cards only create/keep the SKU mapping so promo
+  # prices are not stored as normal shelf prices. See src/scripts/mymarket-catalog.mjs.
+  mymarket-catalog:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 6 * * *' || github.event.inputs.chain == 'mymarket-catalog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/mymarket-catalog.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '1200'
+          JITTER_MS: '600'
+          LINKS_FILE: /tmp/mymarket-links.json
+      - name: Copy My Market's product photos into our storage
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: mymarket
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIRROR_MAX_NEW: '2500'
+          QUERY_LIMIT: '4000'
+      - name: Barcodes from My Market's own photos
+        # 2026-12-23: the back of the pack is on most product pages. About 5,500
+        # items the first time, 75 minutes a night; then only new ones.
+        run: node src/scripts/mymarket-photo-barcodes.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          LINKS_FILE: /tmp/mymarket-links.json
+          MAX_MINUTES: '75'
+
+  sklavenitis-canonical:
+    # First of the Sunday Wolt chain (see the note above mymarket-canonical).
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'sklavenitis-canonical'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      # MIN_GTIN_RATE is deliberately 0 for Sklavenitis ONLY. Wolt stopped
+      # exposing barcode_gtin for this chain some time before 2026-08-23:
+      # measured 2026-09-03, both Sklavenitis venues return ~5% (34 GTINs out of
+      # 3,516 items), against 97-100% for Masoutis and AB. That is a real,
+      # already-happened loss with no action available to us, so failing here
+      # every Sunday would be a permanent red alarm nobody can clear — the
+      # alarm-fatigue trap T3 was created to avoid. The run still PRINTS its
+      # rate, so a recovery is visible; Sklavenitis identity is meanwhile
+      # carried by name-matching (see CONTEXT.md T6 P3). Raise this back to 0.5
+      # the moment the printed rate recovers.
+      - run: node src/scripts/wolt-canonical-scraper.mjs sklavenitis-gerakas,sklavenitis-kato-patisia sklavenitis
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '1000'
+          JITTER_MS: '500'
+          WOLT_BASELINE: '0'
+          MIN_GTIN_RATE: '0'
+          FETCH_RETRIES: '4'
+          FETCH_BACKOFF_MS: '5000'
+
+  # Masoutis and AB expose NO barcode on their own feeds (see each adapter's
+  # header), so Wolt is their only GTIN source — and neither had a scheduled
+  # enrichment job: both were walked once by hand in May 2026 and never again.
+  # That, not any data limitation, is why masoutis offers sat at 0.8% GTIN
+  # coverage and AB at 27% on 2026-09-03.
+  #
+  # Several venues per chain, unioned by GTIN: one Wolt venue is one STORE, not
+  # the chain. Measured 2026-09-03 in DRY_RUN — Masoutis Makedonias returned
+  # 3,636 items (100% barcode-backed, 419 products new to us) and Grand Masoutis
+  # Kavala 3,837 (100%, 1,573 new): only ~60% overlap, so the second venue
+  # roughly quadrupled the yield of the first. Venues are picked for regional
+  # spread and large format for the same reason.
+  masoutis-canonical:
+    needs: mymarket-canonical
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'masoutis-canonical') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      # Three venues, not four, and the count is measured rather than guessed:
+      # marginal yield on 2026-09-03 was makedonias +3,611 unique GTINs, kavala
+      # +2,504, kerkyra +54, xalkida +7. Two venues capture ~99% of the chain;
+      # kerkyra is kept purely as redundancy if one of the first two goes dark.
+      - run: node src/scripts/wolt-canonical-scraper.mjs masoutis-makedonias,grand-masoutis-kavala,masoutis-kerkyra masoutis
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '1000'
+          JITTER_MS: '500'
+          WOLT_BASELINE: '0'
+          FETCH_RETRIES: '4'
+          FETCH_BACKOFF_MS: '5000'
+
+  ab-canonical:
+    needs: masoutis-canonical
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 5 * * 0' || github.event.inputs.chain == 'ab-canonical') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      # ab.gr itself 403s GitHub's IP ranges, but this reads Wolt's consumer API,
+      # not ab.gr — no proxy needed. Verified 2026-09-03: ab-vassilopoulos-mets
+      # returned 4,149 items, 100% barcode-backed, 693 new to the catalog.
+      - run: node src/scripts/wolt-canonical-scraper.mjs ab-vassilopoulos-mets,ab-chania,ab-larisa,ab-patra ab
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '1000'
+          JITTER_MS: '500'
+          WOLT_BASELINE: '0'
+          FETCH_RETRIES: '4'
+          FETCH_BACKOFF_MS: '5000'
+
+  kritikos-canonical:
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 6 * * 0' || github.event.inputs.chain == 'kritikos-canonical'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/kritikos-canonical-scraper.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '750'
+          JITTER_MS: '350'
+      - name: Self-host Kritikos catalog images (non-offer Product pics)
+        if: ${{ !cancelled() }}
+        # Mirrors Product.imageUrl (the full browsable catalog) to Supabase so
+        # pictures survive a CDN block / S3 key rotation. Incremental: caps fresh
+        # downloads per run, HEAD-skips already-mirrored files. Seed the initial
+        # ~8.7k locally for speed; this keeps it topped up weekly. No-op without
+        # the Supabase creds. See src/scripts/mirror-catalog.mjs.
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: kritikos
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MIRROR_MAX_NEW: '2500'
+          MIRROR_CONCURRENCY: '3'
+          QUERY_LIMIT: '4000'
+
+  masoutis-catalog:
+    # Daily 06:30 UTC + manual. Walks Masoutis' own e-shop category API
+    # (GetScanNShopMenuAllLevelsAutoScheduler -> category pages) into
+    # SKU-keyed Products + normal shelf-price baselines. Current official web
+    # and leaflet offer Itemcodes are excluded from normal baselines so MONO
+    # promos don't poison the reference price.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 6 * * *' || github.event.inputs.chain == 'masoutis-catalog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/masoutis-catalog.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PACE_MS: '900'
+          JITTER_MS: '400'
+      - name: Copy Μασούτης' product photos into our storage
+        if: ${{ !cancelled() }}
+        # And what is still on two servers that owe us nothing: Κρητικός' old one
+        # and Wolt's. Nothing left to do there after some nights.
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: masoutis,kritikos,wolt
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MIRROR_MAX_NEW: '2500'
+          MIRROR_CONCURRENCY: '3'
+          QUERY_LIMIT: '4000'
+
+  sklavenitis-catalog:
+    # Daily 07:00 UTC + manual. Walks sklavenitis.gr's real category tree
+    # (/katigories/ → ~144 leaf categories, ?pg=N to completion) into SKU-keyed
+    # Products + kind='normal' shelf-price baselines for the FULL official
+    # assortment — the only chain previously offers-only. On-offer cards
+    # (main-price--previous) keep the Product + SKU mapping but skip the baseline
+    # so a promo price is never stored as a normal price. See
+    # src/scripts/sklavenitis-catalog.mjs.
+    #
+    # REQUIRE_PROXY=1: sklavenitis.gr (Akamai) 403s GitHub's datacenter IPs, so
+    # without PROXY_URL this job no-ops (exit 0) rather than hammering a block.
+    # Set the PROXY_URL secret to make it autonomous; until then run it locally
+    # from a residential IP.
+    if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 7 * * *' || github.event.inputs.chain == 'sklavenitis-catalog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare
+      - run: node src/scripts/sklavenitis-catalog.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          REQUIRE_PROXY: '1'
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+          PACE_MS: '4000'
+          JITTER_MS: '1500'
+      - name: Self-host Sklavenitis catalog images
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/mirror-catalog.mjs
+        env:
+          CHAIN: sklavenitis
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+          MIRROR_MAX_NEW: '2500'
+          MIRROR_CONCURRENCY: '3'
+          QUERY_LIMIT: '4000'
+
+  shrink-images:
+    # Manual only. Re-encodes the images already in the mirror bucket to WebP
+    # at 800px, in place (same key, same URL, nothing to change in the DB).
+    # Runs here rather than on the dev PC because it moves gigabytes: the
+    # bucket was 3.3 GB across 48k objects on 2026-09-16, and a random sample
+    # of the objects over 30 KB came out 72% smaller.
+    #
+    # Default is a DRY RUN — tick `apply` to actually write.
+    if: github.event.inputs.chain == 'shrink-images'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - name: Shrink mirrored images
+        run: node src/scripts/shrink-mirrored-images.mjs
+        env:
+          APPLY: ${{ inputs.apply && '1' || '' }}
+          PREFIX: ${{ inputs.prefix }}
+          LIMIT: ${{ inputs.limit }}
+          CONCURRENCY: '8'

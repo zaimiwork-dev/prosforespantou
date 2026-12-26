@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardsOf, leafletsOf, linksOf, makerOf, makersOf, ownProducts, pairCards, pdfOf } from './dm-site.mjs';
+import { cardsOf, leafletsOf, linksOf, listedPages, makerOf, makersOf, ownProducts, pairCards, pdfOf } from './dm-site.mjs';
 
 // As the site writes them on 2026-12-24.
 const article = (id: number, name: string, days: string, price: string, extra = '') => `<article id="brand-product-${id}" class="[ brand-product ]"><span class="[ bold color-black ]"> ${days} </span>
@@ -24,6 +24,14 @@ describe('the pages of the store', () => {
     const html = '<a href="/offer/kreas/">1</a><a href="https://discountmarkt.gr/offer/kreas/#top">2</a><a href="https://example.com/offer/x/">3</a><a href="/brand/eklekto/">4</a>';
     expect(linksOf(html, 'offer')).toEqual(['https://discountmarkt.gr/offer/kreas/']);
     expect(linksOf(html, 'brand')).toEqual(['https://discountmarkt.gr/brand/eklekto/']);
+  });
+
+  it('are also in the lists the store publishes; an offer page only when it is of these weeks', () => {
+    const list = (part: string, rows: [string, string][]) => `<?xml version="1.0"?><urlset>${rows.map(([page, day]) => `<url><loc>https://discountmarkt.gr/${part}/${page}/</loc><lastmod>${day}T09:20:00+00:00</lastmod></url>`).join('')}</urlset>`;
+    const now = new Date('2026-12-24T19:00:00Z');
+    expect(listedPages(list('offer', [['fresh-day', '2026-12-24'], ['fresh-day-fil12', '2025-12-24']]), 'offer', now)).toEqual(['https://discountmarkt.gr/offer/fresh-day/']);
+    expect(listedPages(list('brand', [['delicien', '2026-09-18']]), 'brand', now)).toEqual(['https://discountmarkt.gr/brand/delicien/']);
+    expect(listedPages('<html><body>404</body></html>', 'brand', now)).toEqual([]);
   });
 
   it('show a card with its name, prices, days and largest photo', () => {

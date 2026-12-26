@@ -11,7 +11,8 @@ export function Footer() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setStatus('sending');
-    const res = await subscribe({ email, source: 'homepage_footer', website });
+    // No signal: the button must not stay on «...».
+    const res = await subscribe({ email, source: 'homepage_footer', website }).catch(() => ({ success: false }));
     if (res.success) {
       setStatus(res.alreadyConfirmed ? 'already' : 'success');
       setEmail('');
@@ -44,6 +45,7 @@ export function Footer() {
           />
           <input
             type="email"
+            aria-label="Το email σου"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Το email σου..."

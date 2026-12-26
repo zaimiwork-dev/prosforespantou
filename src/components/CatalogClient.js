@@ -29,15 +29,21 @@ export default function CatalogClient({ initial, initialStore = 'all' }) {
   const [activeStore, setActiveStore] = useState(initialStore);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [loading, setLoading] = useState(false);
+  // No more pages without a tap: the last request failed, or came back empty
+  // although `total` (counted up to six hours ago) says there is more. Without
+  // this the scroll observer asked again at once, for ever.
+  const [stopped, setStopped] = useState(null); // null | 'failed' | 'end'
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const sentinelRef = useRef(null);
+  // The newest request; an older answer is for filters no longer on the screen.
+  const requestRef = useRef(0);
   const skipNextReloadRef = useRef(true);
   const cartCount = useShoppingListStore((s) => s.items.length);
   const addItem = useShoppingListStore((s) => s.addItem);
 
   const facets = initial.facets || { offerTotal: 0, catalogTotal: total, bySupermarket: {}, offerBySupermarket: {}, byCategory: {} };
-  const hasMore = products.length < total;
+  const hasMore = !stopped && products.length < total;
   const categoryItems = CATEGORIES.filter((c) => c.id !== 'all' && (facets.byCategory?.[c.id] || 0) > 0);
   const storeCounts = mode === 'offers' ? (facets.offerBySupermarket || {}) : (facets.bySupermarket || {});
   const storeItems = SUPERMARKETS
@@ -51,7 +57,9 @@ export default function CatalogClient({ initial, initialStore = 'all' }) {
 
   const load = useCallback(
     async (reset) => {
+      const request = ++requestRef.current;
       setLoading(true);
+      setStopped(null);
       try {
         const currentOffset = reset ? 0 : offset;
         const res = await getCatalogProducts({
@@ -62,11 +70,17 @@ export default function CatalogClient({ initial, initialStore = 'all' }) {
           category: mode === 'offers' ? activeCategory : 'all',
           supermarket: activeStore,
         });
+        if (request !== requestRef.current) return;
+        if (!reset && res.products.length === 0) setStopped('end');
         setTotal(res.total);
         setOffset(currentOffset + res.products.length);
         setProducts(reset ? res.products : (prev) => [...prev, ...res.products]);
       } catch (e) {
         console.error(e);
+        if (request !== requestRef.current) return;
+        // Never the previous search's products under the new one.
+        if (reset) { setProducts([]); setOffset(0); }
+        setStopped('failed');
       }
       setLoading(false);
     },
@@ -199,14 +213,14 @@ export default function CatalogClient({ initial, initialStore = 'all' }) {
 
         <div className="catalog-result-line">
           <span>
-            {total.toLocaleString('el-GR')} {mode === 'offers' ? 'προσφορές' : 'προϊόντα'}{search ? ` για "${search}"` : ''}
+            {stopped === 'failed' && products.length === 0 ? '' : `${total.toLocaleString('el-GR')} ${mode === 'offers' ? 'προσφορές' : 'προϊόντα'}`}{search ? ` για "${search}"` : ''}
           </span>
           {(activeCategory !== 'all' || activeStore !== 'all') && (
             <button type="button" onClick={resetFilters}>Καθαρισμός φίλτρων</button>
           )}
         </div>
 
-        {products.length === 0 && !loading ? (
+        {products.length === 0 && !loading && stopped !== 'failed' ? (
           <div className="empty-state">
             <h4>Δεν βρέθηκαν προϊόντα</h4>
             <p>Δοκίμασε άλλη αναζήτηση ή καθάρισε τα φίλτρα.</p>
@@ -214,6 +228,16 @@ export default function CatalogClient({ initial, initialStore = 'all' }) {
         ) : (
           <div className="products-grid">
             {products.map((p) => <ProductCard key={p.id} p={p} onSelect={setSelectedProduct} />)}
+          </div>
+        )}
+
+        {stopped === 'failed' && !loading && (
+          <div className="empty-state">
+            <h4>Κάτι πήγε στραβά</h4>
+            <p>Τα προϊόντα δεν φορτώθηκαν.</p>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => load(products.length === 0)} style={{ marginTop: 16 }}>
+              Δοκιμή ξανά
+            </button>
           </div>
         )}
 

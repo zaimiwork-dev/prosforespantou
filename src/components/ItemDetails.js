@@ -89,7 +89,7 @@ export function ItemDetails({ view }) {
       </div>
       <div className="od-body">
         {category && <div className="od-category">{categoryFullName(category)}</div>}
-        <h2 className="od-title">{item.name}</h2>
+        <h1 className="od-title">{item.name}</h1>
         {prices.length > 0 && (
           <div className="od-price-row">
             <div>

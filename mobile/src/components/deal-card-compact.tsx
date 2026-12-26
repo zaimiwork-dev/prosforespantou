@@ -117,7 +117,7 @@ export function DealCardCompact({
         onPress={add}
         hitSlop={(HIT - addSize) / 2}
         accessibilityRole="button"
-        accessibilityLabel="Προσθήκη στη λίστα"
+        accessibilityLabel={`Προσθήκη στη λίστα: ${title}`}
         accessibilityState={{ selected: added }}
         style={({ pressed }) => [s.add, added && s.addDone, pressed && s.pressed]}>
         <Svg width={dense ? 18 : 22} height={dense ? 18 : 22} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">

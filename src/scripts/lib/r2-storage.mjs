@@ -52,7 +52,9 @@ export function makeR2Backend(cfg = resolveR2Config()) {
       const res = await client.fetch(`${cfg.endpoint}/${cfg.bucket}/${encodeURI(path)}`, {
         method: 'PUT',
         body: bytes,
-        headers: { 'Content-Type': contentType || 'application/octet-stream' },
+        // The key is made from the photo's address, so what is under it stays the
+        // same. Without this Cloudflare keeps it near the shopper for 4 hours only.
+        headers: { 'Content-Type': contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable' },
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw new Error(`R2 upload HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
@@ -92,16 +94,17 @@ export function makeR2Backend(cfg = resolveR2Config()) {
       } while (token);
       return out;
     },
-    // Every key currently in the bucket (S3 ListObjectsV2, paginated). Uses the
-    // signed S3 API — NOT the rate-limited public r2.dev host — so it is safe to
-    // call for bulk resume/skip logic.
-    async listKeys(onProgress) {
+    // Every key in the bucket, or those that begin with `prefix` (S3 ListObjectsV2,
+    // 1,000 a request). Uses the signed S3 API — NOT the rate-limited public
+    // r2.dev host — so it is safe to call for bulk resume/skip logic.
+    async listKeys({ prefix = '' } = {}) {
       const keys = new Set();
       let token = null;
       do {
         const u = new URL(`${cfg.endpoint}/${cfg.bucket}`);
         u.searchParams.set('list-type', '2');
         u.searchParams.set('max-keys', '1000');
+        if (prefix) u.searchParams.set('prefix', prefix);
         if (token) u.searchParams.set('continuation-token', token);
         const res = await client.fetch(u.toString(), { signal: AbortSignal.timeout(30000) });
         if (!res.ok) throw new Error(`R2 list HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
@@ -109,7 +112,6 @@ export function makeR2Backend(cfg = resolveR2Config()) {
         for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) keys.add(decodeXml(m[1]));
         const t = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/);
         token = t ? decodeXml(t[1]) : null;
-        if (onProgress) onProgress(keys.size);
       } while (token);
       return keys;
     },

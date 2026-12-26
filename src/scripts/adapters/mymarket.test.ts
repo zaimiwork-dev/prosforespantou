@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { collectOffers } from './mymarket.mjs';
+
+const card = (id: number, price = '<span class="teaser-display-price"><span class="teaser-display-price-whole">2</span><span class="teaser-display-price-fraction">10</span></span>') => `
+<article data-id="x${id}" data-product="${id}" data-google-analytics-item-value="${JSON.stringify({ id: `ga${id}`, name: `Σαλάμι ${id} 200gr`, price: '2.1', brand: 'B', category: 'C1' }).replace(/"/g, '&quot;')}">
+  <div data-add-to-cart-variant-value="${id}">
+    <div class="selling-unit-row is-on-offer">${price}</div>
+    <div class="offer-note">SUPER ΤΙΜΗ</div>
+  </div>
+</article>`;
+const SIZE = 35;
+const ALL = Array.from({ length: 120 }, (_, i) => i + 1); // three full pages and one of 15
+const page = (n: number, { list = ALL, total = ALL.length as number | null, but = {} as Record<number, number[]> } = {}) =>
+  `${total == null ? '' : `<span class="current-page">35 από τα ${total} προϊόντα</span>`}${(but[n] ?? list.slice((n - 1) * SIZE, n * SIZE)).map((id) => card(id)).join('')}`;
+const quiet = { wait: async () => {}, log: () => {} };
+/** Reads the shop `shop` answers with, and says which pages were asked for. */
+const read = async (shop: (n: number) => string, more = {}) => {
+  const asked: number[] = [];
+  const r = await collectOffers({ ...quiet, ...more, getPage: async (n: number) => { asked.push(n); return shop(n); } });
+  return { ...r, asked, offers: r.cards.length };
+};
+const gone = (n: number): never => { throw new Error(`page ${n} HTTP 404`); };
+
+describe('collectOffers', () => {
+  it('reads as many pages as the store says it has', async () => {
+    expect(await read((n) => page(n))).toMatchObject({ asked: [1, 2, 3, 4], offers: 120, total: 120, partial: false });
+    // The last page is full: no further one is asked for.
+    expect(await read((n) => page(n, { list: ALL.slice(0, 70), total: 70 }))).toMatchObject({ asked: [1, 2], offers: 70, partial: false });
+  });
+
+  it('a page with a card too few in the middle is not the end', async () => {
+    expect(await read((n) => page(n, { but: { 2: ALL.slice(35, 69) } }))).toMatchObject({ asked: [1, 2, 3, 4], offers: 119, partial: false });
+  });
+
+  it('a list that breaks off is partial: it must end no offer', async () => {
+    const r = await read((n) => page(n, { total: 400, but: { 3: [], 4: [], 5: [], 6: [] } }));
+    expect(r).toMatchObject({ asked: [1, 2, 3, 4, 5], offers: 70, partial: true });
+    expect(r.warnings).toEqual(['Read 70 of the 400 products the store lists.']);
+    expect(await read((n) => (n === 3 ? gone(n) : page(n)))).toMatchObject({ offers: 70, partial: true });
+    expect((await read((n) => { if (n === 2) throw new Error('page 2 HTTP 503'); return page(n); })).warnings[0]).toBe('Page 2 failed (page 2 HTTP 503).');
+  });
+
+  it('a few products that sell out while we read do not make it partial', async () => {
+    expect(await read((n) => (n === 4 ? gone(n) : page(n, { list: ALL.slice(0, 105), total: 106 })))).toMatchObject({ offers: 105, partial: false, warnings: [] });
+  });
+
+  it('without a stated total a short page is the end, but nothing says it was the end of the list', async () => {
+    expect(await read((n) => page(n, { total: null }))).toMatchObject({ asked: [1, 2, 3, 4], offers: 120, partial: true });
+    // One card too few on page 2 looks just the same: 69 of 120 are read, more than the half the pipeline asks for.
+    const r = await read((n) => page(n, { total: null, but: { 2: ALL.slice(35, 69) } }));
+    expect(r).toMatchObject({ asked: [1, 2], offers: 69, partial: true });
+    expect(r.warnings).toEqual(['The store did not say how many products it lists; 69 were read.']);
+    expect(await read(gone)).toMatchObject({ offers: 0, partial: true });
+  });
+
+  it('a limited reading stops when it has enough, and ends no offer', async () => {
+    expect(await read((n) => page(n), { limit: 10 })).toMatchObject({ asked: [1], partial: true, warnings: ['Stopped at LIMIT=10.'] });
+    // Not even when it read most of the list (LIMIT=4000 of 6,187 did, until 2026-12-25).
+    expect(await read((n) => page(n), { limit: 100 })).toMatchObject({ offers: 105, partial: true });
+  });
+
+  it('pages without products between others are not «a few that sold out»', async () => {
+    // Three empty answers of 177 pages: 98.3 % is read.
+    const list = Array.from({ length: 6187 }, (_, i) => i + 1);
+    const r = await read((n) => page(n, { list, total: 6187, but: { 50: [], 51: [], 90: [] } }));
+    expect(r).toMatchObject({ offers: 6082, partial: true, warnings: ['3 page(s) in the middle of the list came without products.'] });
+    // The last page may well be empty: its one product sold out.
+    expect(await read((n) => page(n, { total: 121, but: { 4: [] }, list: ALL.slice(0, 105) }))).toMatchObject({ partial: true });
+    expect(await read((n) => page(n, { total: 106, but: { 4: [] }, list: ALL.slice(0, 105) }))).toMatchObject({ offers: 105, partial: false });
+  });
+
+  it('cards that are there but cannot be read mean a changed page, not ended offers', async () => {
+    // The shop renames the price of half its cards; they are by the kilo, so no other price is trusted.
+    const changed = (n: number) => page(n).replace(/(data-product="\d*[02468]"[^>]*?) 200gr([\s\S]*?)teaser-display-price"/g, '$1$2new-price-box"');
+    const r = await read(changed);
+    expect(r).toMatchObject({ offers: 60, partial: true, warnings: ['Only 60 of 120 cards could be read: did the shop change them?'] });
+  });
+});

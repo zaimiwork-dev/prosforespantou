@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { abItemName, abSticker } from './ab-name.mjs';
+import { abItemName, abSticker, priceDeal } from './ab-name.mjs';
 import { unitPrice } from '../../lib/pack-info';
 
 const kilo = (name: string, label2: string | null, brand: string | null = null) => ({
@@ -26,6 +26,13 @@ describe('abItemName (persona r6: AB meat had no weight, no €/κιλό)', () =
     expect(abItemName(kilo('Μήλα Γκόλντεν', null))).toBe('Μήλα Γκόλντεν');
     expect(abItemName(kilo('Μήλα Γκόλντεν', '1 τεμ'))).toBe('Μήλα Γκόλντεν');
   });
+
+  it('gives nothing while the store has not named the item yet («MISKO .», 12-25)', () => {
+    expect(abItemName({ name: '.', manufacturerName: 'MISKO', price: { value: 1.2 } })).toBeNull();
+    expect(abItemName({ name: '', manufacturerName: 'MISKO' })).toBeNull();
+    expect(abItemName({ name: null, manufacturerName: null })).toBeNull();
+    expect(abItemName({ name: '7UP 330ml', manufacturerName: null })).toBe('7UP 330ml');
+  });
 });
 
 describe('abSticker (persona r6: «GROCERY BUY X GET Y FREE» on 68 cards)', () => {
@@ -42,5 +49,21 @@ describe('abSticker (persona r6: «GROCERY BUY X GET Y FREE» on 68 cards)', () 
       .toBe('1 + 1 δώρο');
     expect(abSticker({ promotionType: 'Price Promotion', title: 'Special price' })).toBeNull();
     expect(abSticker(null)).toBeNull();
+  });
+});
+
+describe('priceDeal: a promotion only for holders of the card says so', () => {
+  const price = (pr: { promotionType: string }) => pr.promotionType !== 'points';
+  const all = { promotionType: 'Buy X Get Percentage Off All Products', simplePromotionMessage: 'Προσφορά για όλους: -20% στα 2' };
+  const members = { promotionType: 'Grocery Buy X get Y free', simplePromotionMessage: 'Προσφορά μόνο για μέλη AB Plus: 1 + 1 δώρο' };
+  const points = { promotionType: 'points', simplePromotionMessage: 'Προσφορά μόνο για μέλη AB Plus: 100 πόντοι' };
+  it('one for everyone comes first', () => {
+    expect(priceDeal([points, members, all], price)).toEqual({ deal: all, members: false });
+    expect(priceDeal([points, members], price)).toEqual({ deal: members, members: true });
+  });
+  it('points are no price; a promotion without the words is for everyone', () => {
+    expect(priceDeal([points], price)).toEqual({ deal: null, members: false });
+    const silent = { promotionType: 'Price Promotion' };
+    expect(priceDeal([silent], price)).toEqual({ deal: silent, members: false });
   });
 });

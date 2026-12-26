@@ -4,7 +4,13 @@
 // refresh fails. All state lives in the cache store (see cache.ts) and is read
 // through useSyncExternalStore, so it is correct under the React Compiler.
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { DEFAULT_TTL_MS, IDLE, fetchKey, getState, hydrate, isFresh, subscribe } from './cache';
+import { AppState } from 'react-native';
+import { DEFAULT_TTL_MS, IDLE, fetchKey, getState, hydrate, isFresh, keepFresh, refreshOld, subscribe } from './cache';
+
+// One listener for the whole app: every card uses this hook (useChains).
+AppState.addEventListener('change', (s) => {
+  if (s === 'active') refreshOld();
+});
 
 export type ApiState<T> = {
   data: T | undefined;
@@ -30,10 +36,12 @@ export function useApi<T>(
   // fallbackKey: every good answer is also kept there, and when this key has
   // nothing yet the last one is shown (Home: the last feed, whatever stores or
   // interests it was for, instead of an empty screen or an error).
-  opts: { ttlMs?: number; fallbackKey?: string } = {},
+  // anyAge: no prices in it, so yesterday's copy is shown at once (store names).
+  opts: { ttlMs?: number; fallbackKey?: string; anyAge?: boolean } = {},
 ): ApiState<T> {
   const ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
   const fallbackKey = opts.fallbackKey ?? null;
+  const anyAge = opts.anyAge === true;
   const subscribeKey = useCallback((l: () => void) => (key === null ? () => {} : subscribe(key, l)), [key]);
   const getSnapshot = useCallback(() => (key === null ? IDLE : getState(key)), [key]);
   const state = useSyncExternalStore(subscribeKey, getSnapshot, getSnapshot);
@@ -53,18 +61,23 @@ export function useApi<T>(
     if (key === null) return undefined;
     let cancelled = false;
     const held = releases.current;
-    if (fallbackKey !== null) void hydrate(fallbackKey);
-    void hydrate(key).then(() => {
+    const load = () => held.add(fetchKey(key, (s) => fetcherRef.current(s), { copyTo: fallbackKey ?? undefined }));
+    let stop = () => {};
+    void (async () => {
+      await hydrate(key, anyAge);
+      // The fallback is a second copy as big as the first: read only when needed.
+      if (fallbackKey !== null && !getState(key).entry) await hydrate(fallbackKey, anyAge);
       if (cancelled) return;
-      if (isFresh(getState(key).entry, ttlMs, Date.now())) return;
-      held.add(fetchKey(key, (s) => fetcherRef.current(s), { copyTo: fallbackKey ?? undefined }));
-    });
+      stop = keepFresh(key, ttlMs, load);
+      if (!isFresh(getState(key).entry, ttlMs, Date.now())) load();
+    })();
     return () => {
       cancelled = true;
+      stop();
       held.forEach((release) => release());
       held.clear();
     };
-  }, [key, ttlMs, fallbackKey]);
+  }, [key, ttlMs, fallbackKey, anyAge]);
 
   const refresh = useCallback(() => {
     if (key === null) return;

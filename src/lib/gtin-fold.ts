@@ -9,8 +9,12 @@
 // onto the GTIN's Product; scripts/fold-onto-gtin.mjs applies it. The store
 // keeps its own item code (the mapping is per store + code); only the Product
 // it hangs from changes.
-import { isUniversalGtin } from './gtin.ts';
-import { sameSize } from './packaging.ts';
+//
+// Barcodes are compared by their number, never by its spelling (lib/gtin). Two
+// records can still carry one number in two spellings; joining them is not done
+// here, and an item on either of them is at home.
+import { agreedGtin, isUniversalGtin } from './gtin.ts';
+import { sameProvenPack, sameSize } from './packaging.ts';
 import { MAX_ITEMS_PER_BARCODE_PER_STORE } from './barcode-links.ts';
 import { foldText, phoneticKey } from './product-linker.ts';
 import { greekSoundKey, latinSoundKeys } from './search-query.ts';
@@ -30,7 +34,7 @@ const itemKey = (chain: string, code: string) => `${chain}#${code}`;
 
 // The store's own wording fits the barcode's Product: same net size, no
 // flavour / quantity / number conflict, and its first word (the brand) there.
-function wordingFits(itemName: string, productName: string): boolean {
+export function wordingFits(itemName: string, productName: string): boolean {
   return sameSize(itemName, productName)
     && !variantConflict(itemName, productName) && !quantityConflict(itemName, productName) && !numberConflict(itemName, productName)
     && mentionsWord(productName, itemName);
@@ -48,15 +52,19 @@ export function planGtinFolds(input: {
   // Items with a GTIN of their own that is not merely deduced (item_barcodes
   // source other than 'inferred') — the only ones that may undo a name guess.
   provenItems?: Set<string>;
+  // Items nothing ties to their Product any more (lib/gtin-unfold) and that have
+  // no older record to go back to: as good as a name guess.
+  untied?: Set<string>;
 }): FoldPlan {
   const gtinsOf = new Map<string, Set<string>>();
   const perGtinStore = new Map<string, number>();
   for (const r of input.itemGtins) {
     if (!isUniversalGtin(r.barcode)) continue;
     const k = itemKey(r.chain, r.code);
+    const gtin = agreedGtin(r.barcode);
     const set = gtinsOf.get(k) ?? new Set<string>();
-    if (!set.has(r.barcode)) perGtinStore.set(`${r.barcode}|${r.chain}`, (perGtinStore.get(`${r.barcode}|${r.chain}`) ?? 0) + 1);
-    set.add(r.barcode);
+    if (!set.has(gtin)) perGtinStore.set(`${gtin}|${r.chain}`, (perGtinStore.get(`${gtin}|${r.chain}`) ?? 0) + 1);
+    set.add(gtin);
     gtinsOf.set(k, set);
   }
   const productsById = new Map(input.products.map((p) => [p.id, p]));
@@ -67,22 +75,32 @@ export function planGtinFolds(input: {
     for (let hop = 0; p?.mergedIntoId && hop < 6; hop++) p = productsById.get(p.mergedIntoId);
     return p && !p.mergedIntoId ? p : null;
   };
-  const productByGtin = new Map<string, FoldProduct>();
-  for (const p of input.products) {
-    if (!p.barcode || !isUniversalGtin(p.barcode)) continue;
-    const l = live(p.id);
-    if (l) productByGtin.set(p.barcode, l);
-  }
-  for (const a of input.aliases ?? []) {
-    const l = live(a.productId);
-    if (l && !productByGtin.has(a.barcode)) productByGtin.set(a.barcode, l);
-  }
   const itemsOn = new Map<string, Set<string>>();
   const mappingsOn = new Map<string, number>();
   for (const m of input.mappings) {
     itemsOn.set(m.productId, (itemsOn.get(m.productId) ?? new Set<string>()).add(itemKey(m.chain, m.code)));
     mappingsOn.set(m.productId, (mappingsOn.get(m.productId) ?? 0) + 1);
   }
+  // Of two records with one number, the one with most store items (ties: by id).
+  const first = (p: FoldProduct, q: FoldProduct | undefined) => {
+    if (!q) return p;
+    const more = (mappingsOn.get(p.id) ?? 0) - (mappingsOn.get(q.id) ?? 0);
+    return more > 0 || (more === 0 && p.id < q.id) ? p : q;
+  };
+  const productByGtin = new Map<string, FoldProduct>();
+  for (const p of input.products) {
+    if (!p.barcode || !isUniversalGtin(p.barcode)) continue;
+    const l = live(p.id);
+    const gtin = agreedGtin(p.barcode);
+    if (l) productByGtin.set(gtin, first(l, productByGtin.get(gtin)));
+  }
+  const byAlias = new Map<string, FoldProduct>();
+  for (const a of input.aliases ?? []) {
+    const l = live(a.productId);
+    const gtin = agreedGtin(a.barcode);
+    if (l && !productByGtin.has(gtin)) byAlias.set(gtin, first(l, byAlias.get(gtin)));
+  }
+  for (const [gtin, p] of byAlias) productByGtin.set(gtin, p);
 
   const plan: FoldPlan = { folds: [], shells: [], skipped: { severalGtins: 0, noTarget: 0, conflict: 0, crowded: 0, size: 0, verdict: 0 } };
   for (const m of input.mappings) {
@@ -100,9 +118,10 @@ export function planGtinFolds(input: {
     if (gtins.size > 1 && (targets.size > 1 || unresolved > 0)) { plan.skipped.severalGtins++; continue; }
     const target = [...targets.values()][0];
     if (!target) { plan.skipped.noTarget++; continue; }
-    const gtin = target.barcode && gtins.has(target.barcode) ? target.barcode : [...gtins][0];
-    if (target.id === m.productId) continue;
+    const gtin = target.barcode && gtins.has(agreedGtin(target.barcode)) ? target.barcode : [...gtins][0];
     const current = productsById.get(m.productId);
+    // At home: on that Product, or on the other record with the same number.
+    if (target.id === m.productId || (current?.barcode && !current.mergedIntoId && gtins.has(agreedGtin(current.barcode)))) continue;
     // Its record already carries ANOTHER universal GTIN: one of the two is
     // wrong (a name match, or a multipack/unit barcode) — left for a person,
     // UNLESS the item only sits there by an old name guess (match cache) and
@@ -112,7 +131,8 @@ export function planGtinFolds(input: {
     // 170g, Alpro vanilla on chocolate). A barcode beats a name guess.
     let corrected = false;
     if (current?.barcode && isUniversalGtin(current.barcode)) {
-      if (!(m.via === 'cache' && m.itemName && input.provenItems?.has(key) && wordingFits(m.itemName, target.name))) {
+      const guess = m.via === 'cache' || input.untied?.has(key);
+      if (!(guess && m.itemName && input.provenItems?.has(key) && wordingFits(m.itemName, target.name))) {
         plan.skipped.conflict++;
         continue;
       }
@@ -121,7 +141,8 @@ export function planGtinFolds(input: {
     // A barcode on several of one store's items is a generic code, not proof.
     if ([...gtins].some((g) => (perGtinStore.get(`${g}|${m.chain}`) ?? 0) > MAX_ITEMS_PER_BARCODE_PER_STORE)) { plan.skipped.crowded++; continue; }
     const name = m.itemName || current?.name || '';
-    if (!sameSize(name, target.name)) { plan.skipped.size++; continue; }
+    // The store's own barcode proves the item: its label may weigh the tin drained.
+    if (!(input.provenItems?.has(key) ? sameProvenPack : sameSize)(name, target.name)) { plan.skipped.size++; continue; }
     const judged = input.differentWith.get(key);
     if (judged && [...(itemsOn.get(target.id) ?? [])].some((k) => judged.has(k))) { plan.skipped.verdict++; continue; }
     plan.folds.push({ chain: m.chain, code: m.code, from: m.productId, to: target.id, gtin, name, targetName: target.name, ...(corrected ? { corrected } : {}) });

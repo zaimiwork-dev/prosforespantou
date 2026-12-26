@@ -11,8 +11,10 @@ import { nameWithBrand } from './item-barcodes.mjs';
 const WEIGHT_RE = /^~?\s*\d+(?:[.,]\d+)?\s*(?:γρ|gr|g|κιλ|kg)\.?$/i;
 const STATES_WEIGHT_RE = /\d+(?:[.,]\d+)?\s*(?:γρ|gr|g|κιλ|kg|kgr)(?![a-zα-ωά-ώ])/i;
 
+/** null: ΑΒ lists the item before it has named it (17 stood in the app as «MISKO .», 2026-12-25). */
 export function abItemName(p) {
-  const name = nameWithBrand(p?.name, p?.manufacturerName);
+  if (!/\p{L}/u.test(p?.name ?? '')) return null;
+  const name = nameWithBrand(p.name, p.manufacturerName);
   if (!name || p?.price?.unitCode !== 'kilogram') return name;
   const w = String(p.price.supplementaryPriceLabel2 ?? '').replace(/\s+/g, ' ').trim();
   if (!WEIGHT_RE.test(w) || STATES_WEIGHT_RE.test(name)) return name;
@@ -28,6 +30,18 @@ const greekText = (s) =>
     .replace(/\s+/g, ' ')
     .trim();
 const hasGreek = (s) => /[α-ωά-ώΑ-Ω]/.test(s);
+
+// «Προσφορά μόνο για μέλη AB Plus: …»: only holders of the store's card get it.
+// ΑΒ writes it on its points; whether a price promotion ever says it was not seen
+// (12-24: ab.gr refuses this PC). The run counts them, and the card would say so.
+export const forMembersOnly = (pr) => /^Προσφορά μόνο για μέλη/i.test(greekText(pr?.simplePromotionMessage));
+
+/** The price promotion the card speaks of: one for everyone when there is one. */
+export function priceDeal(promos, isPrice) {
+  const deals = promos.filter(isPrice);
+  const forAll = deals.find((pr) => !forMembersOnly(pr));
+  return { deal: forAll ?? deals[0] ?? null, members: deals.length > 0 && !forAll };
+}
 
 // The sticker for an AB price promotion with no struck-through price. It was
 // the promotion's TYPE — 68 cards said «GROCERY BUY X GET Y FREE» (persona r6).

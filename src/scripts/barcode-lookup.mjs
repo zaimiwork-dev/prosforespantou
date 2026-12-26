@@ -1,14 +1,12 @@
 // Ask a store's own site search about every barcode we hold (2026-12-06,
 // owner: «we need a way to register all of our items in barcodes, that is the
-// number one priority»). Μασούτης, My Market and AB give no barcode in their
-// item data, but their search answers a barcode with their own item
-// (lib/store-barcode-search). A hit = proof that the store's item code carries
+// number one priority»). Μασούτης gives no barcode in its item data, but its
+// search answers a barcode with its own item (lib/store-barcode-search). A hit = proof that the store's item code carries
 // that barcode → item_barcodes (source 'store-search'), and the barcode-links
 // step turns it into links with every other store's item with that barcode.
 //
 //   CHAIN=masoutis node src/scripts/barcode-lookup.mjs
-//   CHAIN=mymarket LIMIT=200 DRY_RUN=1 node src/scripts/barcode-lookup.mjs
-//   CHAIN=ab …   # GitHub runners only (ab.gr blocks the dev PC); needs Playwright Chromium
+//   CHAIN=masoutis LIMIT=200 DRY_RUN=1 node src/scripts/barcode-lookup.mjs
 //
 // Which barcodes, in order: every distinct barcode in item_barcodes (Γαλαξίας,
 // Bazaar, Wolt, …) that this store does not already have tied to an item code;

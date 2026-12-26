@@ -16,6 +16,16 @@
 // rows follow and it gets products.merged_into (kept, hidden from the catalog —
 // soft and reversible; the log says what moved where).
 //
+// First the other way round (2026-12-24, lib/gtin-unfold): an item that was moved
+// by a deduced barcode, and that nothing ties to its Product any more, goes back
+// to its own old record with its offers, price history and watchers. More than
+// MAX_BACK in one run means the links or the barcodes went wrong, not the
+// items — nothing is written and the step fails, so a person looks.
+//
+// Then a record without a barcode takes the one its own item is proven to have
+// (lib/gtin-own): the app finds a scanned barcode on the record only, and the other
+// stores' items need a record that carries it to come together on.
+//
 // dotenv first (ESM hoist trap).
 import dotenv from 'dotenv';
 import fs from 'node:fs';
@@ -29,6 +39,7 @@ const LOG_FILE = process.env.LOG_FILE || null;
 // Items per transaction; CHUNK=25 when the database is busy (12-07: a 100-item
 // chunk ran past the 120 s transaction limit while the site was re-rendering).
 const CHUNK = Number(process.env.CHUNK) > 0 ? Number(process.env.CHUNK) : 100;
+const MAX_BACK = Number(process.env.MAX_BACK ?? 150);
 // Retired chains (lib/constants RETIRED_SUPERMARKET_IDS): their items are not
 // moved, but their mappings still count when deciding a record is empty.
 const SKIP_CHAINS = ['kritikos'];
@@ -36,19 +47,55 @@ const SKIP_CHAINS = ['kritikos'];
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const { planGtinFolds, betterName } = await import('../lib/gtin-fold.ts');
+  const { joinsToCheck, planUnfolds } = await import('../lib/gtin-unfold.ts');
+  const { planOwnGtins } = await import('../lib/gtin-own.ts');
+  const { loadLinksFor } = await import('../lib/item-links.ts');
 
   const [itemGtins, mappings, products, verdicts, aliases] = await Promise.all([
     prisma.$queryRawUnsafe(`SELECT source, chain, chain_itemcode AS code, barcode FROM item_barcodes
                             WHERE chain_itemcode IS NOT NULL AND chain <> ALL ($1::text[])`, SKIP_CHAINS),
     prisma.$queryRawUnsafe(`SELECT supermarket AS chain, chain_itemcode AS code, product_id::text AS "productId", item_name AS "itemName", matched_via AS via
                             FROM chain_product_mappings`),
-    prisma.$queryRawUnsafe(`SELECT id::text, name, brand, barcode, merged_into::text AS "mergedIntoId" FROM products`),
+    prisma.$queryRawUnsafe(`SELECT id::text, name, brand, barcode, merged_into::text AS "mergedIntoId", supermarket AS home FROM products`),
     prisma.$queryRawUnsafe(`SELECT chain_a, code_a, chain_b, code_b FROM comparison_verdicts
                             WHERE verdict = 'different' AND code_a IS NOT NULL AND code_b IS NOT NULL`),
     // A Product's other GTINs (merge-barcode-aliases): an item carrying one of
     // them moves onto that Product too.
     prisma.$queryRawUnsafe(`SELECT barcode, product_id::text AS "productId" FROM product_barcodes`),
   ]);
+
+  // Items to put back. Only the few no barcode holds in place need their links read.
+  const joins = { itemGtins, mappings, products, aliases };
+  const unsure = joinsToCheck(joins);
+  if (unsure.length > MAX_BACK * 4) throw new Error(`${unsure.length} joined items lost their deduced barcode at once: the links or barcodes went wrong. Nothing written.`);
+  const leaving = planUnfolds(joins, unsure, await loadLinksFor(prisma, unsure));
+  const back = leaving.filter((u) => u.to);
+  const untied = new Set(leaving.filter((u) => !u.to).map((u) => `${u.chain}#${u.code}`));
+  console.log(`↩️  joined items nothing ties to their Product any more: ${leaving.length} of ${unsure.length} checked; back to their own record ${back.length}, without one ${untied.size}`);
+  const nameNow = new Map(products.map((p) => [p.id, p.name]));
+  for (const u of leaving) console.log(`     ${u.chain} «${u.name}» off «${nameNow.get(u.productId)}» (${u.why})${u.to ? '' : ' — has no record of its own'}`);
+  if (leaving.length > MAX_BACK) throw new Error(`${leaving.length} > ${MAX_BACK} items to put back: too many at once. Nothing written.`);
+  // The folds below are planned on what the data will be after that.
+  const backTo = new Map(back.map((u) => [`${u.chain}#${u.code}`, u.to]));
+  const revived = new Set(backTo.values());
+  for (const m of mappings) {
+    const to = backTo.get(`${m.chain}#${m.code}`);
+    if (to) { m.productId = to; m.via = 'catalog'; }
+  }
+  for (const p of products) if (revived.has(p.id)) p.mergedIntoId = null;
+
+  const movable = mappings.filter((m) => !SKIP_CHAINS.includes(m.chain));
+  const { own, skipped: notOwn } = planOwnGtins({ itemGtins: itemGtins.filter((r) => r.source !== 'inferred'), mappings: movable, products, aliases });
+  const ownBy = {};
+  for (const o of own) ownBy[o.chain] = (ownBy[o.chain] || 0) + 1;
+  console.log(`🏷️  records that take their own item's barcode: ${own.length} ${JSON.stringify(ownBy)}; not given: ${JSON.stringify(notOwn)}`);
+  for (const o of [...own].sort(() => Math.random() - 0.5).slice(0, 8)) console.log(`     ${o.chain} «${o.name}» ${o.barcode}`);
+  // ... and they carry it when the moves below are planned.
+  const ownOf = new Map(own.map((o) => [o.productId, o.barcode]));
+  const provenBy = new Set(own.map((o) => `${o.chain}#${o.code}`));
+  for (const p of products) if (ownOf.has(p.id)) p.barcode = ownOf.get(p.id);
+  for (const m of mappings) if (provenBy.has(`${m.chain}#${m.code}`)) m.via = 'barcode';
+
   const differentWith = new Map();
   const judge = (a, b) => differentWith.set(a, (differentWith.get(a) ?? new Set()).add(b));
   for (const v of verdicts) {
@@ -66,9 +113,8 @@ async function run() {
     (r.source === 'inferred' ? deducedItems : provenItems).add(`${r.chain}#${r.code}`);
   }
   const viaOf = (f) => (deducedItems.has(`${f.chain}#${f.code}`) && !provenItems.has(`${f.chain}#${f.code}`) ? 'inferred' : 'barcode');
-  const movable = mappings.filter((m) => !SKIP_CHAINS.includes(m.chain));
   // Shell detection needs every mapping (a retired chain's too), folding only the live ones.
-  const plan = planGtinFolds({ itemGtins, mappings: movable, products, differentWith, aliases, provenItems });
+  const plan = planGtinFolds({ itemGtins, mappings: movable, products, differentWith, aliases, provenItems, untied });
   const allOn = new Map();
   for (const m of mappings) allOn.set(m.productId, (allOn.get(m.productId) ?? 0) + 1);
   const liveOn = new Map();
@@ -97,7 +143,7 @@ async function run() {
     ? fs.readFileSync(process.env.RECOVER_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.chain && l.from && l.to)
     : [];
   const todo = plan.folds.slice(0, LIMIT);
-  if (DRY_RUN || (todo.length === 0 && recovered.length === 0)) {
+  if (DRY_RUN || (todo.length === 0 && recovered.length === 0 && back.length === 0 && own.length === 0)) {
     console.log(`🏁 fold done${DRY_RUN ? ' (DRY_RUN — nothing written)' : ' (nothing to move)'}`);
     await prisma.$disconnect();
     return;
@@ -185,6 +231,48 @@ async function run() {
     if (LOG_FILE && log.length) fs.appendFileSync(LOG_FILE, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
   }
 
+  if (back.length) {
+    const B = 'unnest($1::text[], $2::text[], $3::uuid[], $4::uuid[]) AS v(chain, code, from_id, to_id)';
+    const args = [back.map((u) => u.chain), back.map((u) => u.code), back.map((u) => u.productId), back.map((u) => u.to)];
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('UPDATE products SET merged_into = NULL WHERE id = ANY ($1::uuid[])', args[3]);
+      await tx.$executeRawUnsafe(`UPDATE chain_product_mappings m SET product_id = v.to_id, matched_via = 'catalog', verified_at = CURRENT_TIMESTAMP
+        FROM ${B} WHERE m.supermarket = v.chain AND m.chain_itemcode = v.code AND m.product_id = v.from_id AND m.matched_via = 'inferred'`, ...args);
+      // An offer held without a product because its pack did not fit (ingest-offers) has one now.
+      await tx.$executeRawUnsafe(`UPDATE discounts d SET product_id = v.to_id
+        FROM ${B} WHERE d.supermarket = v.chain AND d.chain_itemcode = v.code AND (d.product_id = v.from_id OR d.product_id IS NULL)`, ...args);
+      await tx.$executeRawUnsafe(`UPDATE price_snapshots s SET product_id = v.to_id
+        FROM ${B} WHERE s.product_id = v.from_id AND s.supermarket = v.chain AND s.chain_itemcode = v.code`, ...args);
+      await tx.$executeRawUnsafe(`UPDATE product_watches w SET product_id = v.to_id
+        FROM ${B} WHERE w.chain = v.chain AND w.chain_itemcode = v.code AND w.product_id = v.from_id`, ...args);
+      // The store's saved names point there only for this item (the review's matcher reads them).
+      await tx.$executeRawUnsafe(`UPDATE match_cache c SET product_id = v.to_id
+        FROM ${B} WHERE c.product_id = v.from_id AND c.supermarket = v.chain
+          AND NOT EXISTS (SELECT 1 FROM chain_product_mappings m WHERE m.supermarket = v.chain AND m.product_id = v.from_id)`, ...args);
+    }, { timeout: 120_000, maxWait: 30_000 });
+    if (LOG_FILE) fs.appendFileSync(LOG_FILE, back.map((u) => JSON.stringify({ back: true, chain: u.chain, code: u.code, from: u.productId, to: u.to, why: u.why, at: new Date().toISOString() })).join('\n') + '\n');
+    console.log(`   put back ${back.length} items`);
+  }
+  if (own.length) {
+    // Only where nothing changed since the plan was made: the record still has none
+    // and no other one carries it.
+    const given = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRawUnsafe(`UPDATE products p SET barcode = v.barcode
+        FROM unnest($1::uuid[], $2::text[]) AS v(id, barcode)
+        WHERE p.id = v.id AND p.barcode IS NULL AND p.merged_into IS NULL
+          AND NOT EXISTS (SELECT 1 FROM products q WHERE q.barcode = v.barcode)
+          AND NOT EXISTS (SELECT 1 FROM product_barcodes b WHERE b.barcode = v.barcode)
+        RETURNING p.id::text`, own.map((o) => o.productId), own.map((o) => o.barcode));
+      const done = new Set(rows.map((r) => r.id));
+      const items = own.filter((o) => done.has(o.productId));
+      await tx.$executeRawUnsafe(`UPDATE chain_product_mappings m SET matched_via = 'barcode', verified_at = CURRENT_TIMESTAMP
+        FROM unnest($1::text[], $2::text[], $3::uuid[]) AS v(chain, code, id)
+        WHERE m.supermarket = v.chain AND m.chain_itemcode = v.code AND m.product_id = v.id`, items.map((o) => o.chain), items.map((o) => o.code), items.map((o) => o.productId));
+      return items;
+    }, { timeout: 120_000, maxWait: 30_000 });
+    if (LOG_FILE && given.length) fs.appendFileSync(LOG_FILE, given.map((o) => JSON.stringify({ ownBarcode: o.barcode, product: o.productId, chain: o.chain, code: o.code, at: new Date().toISOString() })).join('\n') + '\n');
+    console.log(`   gave ${given.length} records their own barcode`);
+  }
   for (let i = 0; i < recovered.length; i += CHUNK) await applyChunk(recovered.slice(i, i + CHUNK), false);
   if (recovered.length) console.log(`   recovered ${recovered.length} earlier moves: ${tally.shells} emptied records folded, ${tally.renamed} names`);
   for (let i = 0; i < todo.length; i += CHUNK) await applyChunk(todo.slice(i, i + CHUNK), true);

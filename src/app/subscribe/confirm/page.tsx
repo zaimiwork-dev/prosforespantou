@@ -1,16 +1,18 @@
 import prisma from '@/lib/prisma';
 import Link from 'next/link';
 import { confirmSubscription } from '@/actions/subscribe';
+import { mailToken } from '@/lib/mail-token';
 
 const page = { padding: '64px 16px', maxWidth: 520, margin: '0 auto', textAlign: 'center' as const, fontFamily: 'sans-serif' };
 
-// list=newsletter: an already-confirmed address (it watches products) asking
-// for the daily offers email — see actions/subscribe.
+// list=newsletter: the click is the yes to the daily offers email; without it,
+// to product alerts only — see actions/subscribe.
 export default async function ConfirmPage({ searchParams }: { searchParams: Promise<{ token?: string; done?: string; list?: string }> }) {
-  const { token, done, list } = await searchParams;
-  if (!token) return <div style={{ padding: 40, textAlign: 'center' }}>Λείπει το διακριτικό</div>;
+  const { token: given, done, list } = await searchParams;
+  if (!given) return <div style={{ padding: 40, textAlign: 'center' }}>Λείπει το διακριτικό</div>;
 
-  const sub = await prisma.subscriber.findUnique({ where: { confirmToken: token } });
+  const token = mailToken(given);
+  const sub = token && await prisma.subscriber.findUnique({ where: { confirmToken: token } });
   if (!sub) return <div style={{ padding: 40, textAlign: 'center' }}>Μη έγκυρο ή ληγμένο διακριτικό</div>;
 
   if (done === '1') {

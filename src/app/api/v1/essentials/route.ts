@@ -25,6 +25,8 @@ export async function GET(req: Request) {
   try {
     const chains = parsed.data.only === '1' ? parsed.data.chains?.split(',') : undefined;
     const rows = await getWeeklyEssentials({ chains, limit: 60 });
+    // Nothing in every store is a failed read; nothing in the chosen ones can be true.
+    if (rows.length === 0) return chains ? ok({ deals: [] }, null) : fail(500, 'essentials unavailable');
     return ok({ deals: rows.map((r) => toDealCard(r as never)) });
   } catch (error) {
     Sentry.captureException(error);

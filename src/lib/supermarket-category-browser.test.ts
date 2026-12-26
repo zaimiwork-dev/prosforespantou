@@ -61,3 +61,19 @@ describe('buildSupermarketCategoryTree', () => {
     expect(supermarketBrowsePathMatches(wine, { topKey: 'drinks', groupKey: 'alcohol', leafKey: 'beer' })).toBe(false);
   });
 });
+
+describe('the store page and the shelf give one answer (12-25)', () => {
+  it('puts a drink under its shelf, also when the name says another kind or none', () => {
+    const on = (productName: string, browseSub: string) =>
+      supermarketBrowsePath({ category: 'Κάβα', productName, product: { browseCat: 'drinks', browseSub } });
+    expect(on('Amita Χυμός Πορτοκάλι 1L', 'juice')).toEqual({ topKey: 'drinks', groupKey: 'juice' });
+    expect(on('Heineken 6x330ml', 'beer')).toEqual({ topKey: 'drinks', groupKey: 'alcohol', leafKey: 'beer' });
+    expect(on('Schweppes Ginger Ale 330ml', 'soft')).toEqual({ topKey: 'drinks', groupKey: 'soft-drinks' });
+  });
+
+  it('finds hairspray by its Greek word, and only by the whole word', () => {
+    const group = (productName: string) => supermarketBrowsePath({ category: 'Προσωπική Φροντίδα', productName }).groupKey;
+    expect(group('Wellaflex Λακ Δυνατό Κράτημα 250ml')).toBe('hair');
+    expect(group('Ανταλλακτικά Ξυριστικής 4τεμ')).toBe('shaving');
+  });
+});

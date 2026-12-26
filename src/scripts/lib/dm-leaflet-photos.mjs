@@ -12,7 +12,7 @@
 // What is not certain gets no photo: the app then shows its icon.
 import { backgroundOf, bottlesOf, piecesOf, tagAround } from './flat-picture.mjs';
 import { cutPhoto, onWhite } from './ab-leaflet-photos.mjs';
-import { pairUp } from './dm-leaflet-page.mjs';
+import { around, gap, pairUp } from './leaflet-core.mjs';
 
 const KINDS = [
   [/\/discountmarkt\/[0-9a-f]{20}\.\w+$/, 4], // lib/mirror-images: a copy of the one on the store's website
@@ -28,12 +28,7 @@ const tall = (b) => b[3] - b[1];
 const area = (b) => wide(b) * tall(b);
 const midX = (b) => (b[0] + b[2]) / 2;
 const midY = (b) => (b[1] + b[3]) / 2;
-const around = (boxes) => [
-  Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
-  Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3])),
-];
 const boxOf = (spots) => spots.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x + 1), Math.max(b[3], y + 1)], [Infinity, Infinity, 0, 0]);
-const gap = (a, b) => Math.hypot(Math.max(a[0] - b[2], 0, b[0] - a[2]), Math.max(a[1] - b[3], 0, b[1] - a[3]));
 
 const WHITE = 246; // a channel under this is ink
 /**

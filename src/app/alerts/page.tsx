@@ -4,6 +4,9 @@ import { SiteHeader } from '@/components/SiteHeader';
 import { Footer } from '@/components/Footer';
 import { Icon } from '@/components/Icons';
 
+// Opened from one person's email link: not for the search engines.
+export const metadata = { robots: { index: false } };
+
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const { token } = await searchParams;
   
@@ -12,7 +15,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
     // explain what alerts are and route the visitor somewhere useful.
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        <SiteHeader cartCount={0} />
+        <SiteHeader />
         <main style={{ flex: 1, padding: '48px 20px', textAlign: 'center', maxWidth: 520, margin: '0 auto' }}>
           <div style={{ color: 'var(--brand)', marginBottom: 12 }}><Icon.Bell size={36} /></div>
           <h1 style={{ fontSize: 24, marginBottom: 12 }}>Ειδοποιήσεις προσφορών</h1>
@@ -35,7 +38,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
   
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <SiteHeader cartCount={0} />
+      <SiteHeader />
       <main style={{ flex: 1, padding: '40px 20px', maxWidth: 800, margin: '0 auto', width: '100%' }}>
         {!res.success ? (
           <div style={{ textAlign: 'center' }}>

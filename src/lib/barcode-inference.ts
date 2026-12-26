@@ -14,8 +14,8 @@
 // confirmed against Αλλατίνη's flour. The result is stored as source
 // 'inferred' (scripts/barcodes-from-verdicts.mjs): the fold uses it to put the
 // item on the GTIN's Product; barcode-links never treats it as proof.
-import { isUniversalGtin } from './gtin.ts';
-import { sameSize, statedPieces } from './packaging.ts';
+import { agreedGtin, isUniversalGtin } from './gtin.ts';
+import { sameSizeByName, statedPieces } from './packaging.ts';
 import { netQuantity } from './pack-info.ts';
 import { mentionsWord } from './gtin-fold.ts';
 import { foldText, phoneticKey } from './product-linker.ts';
@@ -23,7 +23,7 @@ import { COMPARISON_SIMILARITY_FLOOR, nameSimilarity, numberConflict, quantityCo
 
 export const INFER_CHAINS = ['sklavenitis', 'marketin', 'discountmarkt', 'lidl'];
 
-// A barcode is one exact size. sameSize has «no opinion» when one name states
+// A barcode is one exact size. sameSizeByName has «no opinion» when one name states
 // no size (right for showing two offers side by side, too loose here: Galaxias'
 // sizeless «ELVIVE DREAM LONG ΜΑΣΚΑ» would pass for the 700ml shampoo). So a
 // weight/volume stated on one side only is a mismatch — unless both names
@@ -31,7 +31,7 @@ export const INFER_CHAINS = ['sklavenitis', 'marketin', 'discountmarkt', 'lidl']
 // nappies are sized («32μεζ» vs «1,44lt 32μεζ»). Neither side stating any
 // size (a hair dye shade) still passes on the rest.
 export function sizeAgrees(a: string, b: string): boolean {
-  if (!sameSize(a, b)) return false;
+  if (!sameSizeByName(a, b)) return false;
   if ((netQuantity(a) === null) === (netQuantity(b) === null)) return true;
   const pieces = statedPieces(a);
   return pieces !== null && pieces === statedPieces(b);
@@ -51,7 +51,8 @@ export function inferBarcodes(input: {
   chains?: string[];
 }): { inferred: InferredBarcode[]; skipped: { conflicting: number; size: number; brand: number } } {
   const chains = new Set(input.chains ?? INFER_CHAINS);
-  const universal = (k: string) => [...(input.gtinsOf.get(k) ?? [])].filter(isUniversalGtin);
+  // By the number: one barcode in two spellings (lib/gtin) is one answer, not two.
+  const universal = (k: string) => [...new Set([...(input.gtinsOf.get(k) ?? [])].filter(isUniversalGtin).map(agreedGtin))];
   const skipped = { conflicting: 0, size: 0, brand: 0 };
   const found = new Map<string, { chain: string; code: string; name: string; byGtin: Map<string, Set<string>> }>();
   for (const v of input.verdicts) {
@@ -122,8 +123,9 @@ export function partnerCandidates(input: {
         if (variantConflict(item.name, a.name) || quantityConflict(item.name, a.name) || numberConflict(item.name, a.name)) continue;
         const score = nameSimilarity(item.name, a.name);
         if (score < floor) continue;
-        const prev = best.get(a.gtin);
-        if (!prev || score > prev.score) best.set(a.gtin, { item, anchor: a, score });
+        const gtin = agreedGtin(a.gtin);
+        const prev = best.get(gtin);
+        if (!prev || score > prev.score) best.set(gtin, { item, anchor: a, score });
       }
     }
     out.push(...[...best.values()].sort((x, y) => y.score - x.score).slice(0, perItem));

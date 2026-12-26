@@ -22,13 +22,11 @@
 //                                             «2,42€ Αρχ. τιμή», «3,14€ Αρχ. τιμή σετ (1,57€ X 2)»,
 //                                             «2,79€ Χαμηλότερη τιμή 30 ημερών»
 //   .offer-note                               «SUPER ΤΙΜΗ», «-20%», «1+1 Δώρο», «ΠΡΟΣΦΟΡΑ»
+//   .teaser-badge--web-only                   «WEB ONLY»: sold by the e-shop, on no shelf (3 of 782 offers, 2026-12-24)
 import { load as loadHtml } from 'cheerio';
 import { giftOffer, packFromStorePrice, statesSize } from '../../lib/offer-unit.ts';
+import { euros } from './greek-number.mjs';
 
-const eur = (s) => {
-  const m = String(s ?? '').replace(/\s/g, '').match(/\d+(?:[.,]\d+)?/);
-  return m ? parseFloat(m[0].replace(',', '.')) : null;
-};
 const same = (a, b) => a != null && b != null && Math.abs(a - b) < 0.006;
 const PER_KILO_NAME = /τιμ[ήη]\s+κιλο[ύυ]/i;
 const OFFER_NOTE = /super|μ[όο]νο|δ[ώω]ρ|προσφ|χαμηλ|%|\d\s*\+\s*\d/i;
@@ -37,7 +35,7 @@ function readLabels($, $art) {
   const l = {};
   $art.find('.measure-label-wrapper').each((_, w) => {
     const t = $(w).text().replace(/\s+/g, ' ').trim();
-    const v = eur(t);
+    const v = euros(t);
     if (v == null || v <= 0) return;
     if (/Βασική τιμή/i.test(t)) l.base = v;
     else if (/Χαμηλότερη τιμή/i.test(t)) l.lowest30 = v;
@@ -54,7 +52,7 @@ function readLabels($, $art) {
 
 // The regular price the store prints beside the price paid, or null.
 function readBasePrice($, $art, price, l, perKilo) {
-  const struck = eur($art.find('span.line-through').first().text());
+  const struck = euros($art.find('span.line-through').first().text());
   const printed = l.base
     ?? (l.was != null && same(l.now, price) ? l.was : null)
     ?? (perKilo ? l.kiloWas : null)
@@ -64,7 +62,7 @@ function readBasePrice($, $art, price, l, perKilo) {
 }
 
 /**
- * [{ sku, name, brand, category, price, perKilo, pack, basePrice, lowest30, note, isSet, onOffer, imageUrl, url }]
+ * [{ sku, name, brand, category, price, perKilo, pack, basePrice, lowest30, note, isSet, onOffer, webOnly, imageUrl, url }]
  * price is the big price of the card (per kilo when perKilo). basePrice is null
  * on «1+1»: one piece costs what it always did, the offer is the free one.
  * pack: «4x35gr» when the printed kilo price proves what the name leaves open.
@@ -93,11 +91,11 @@ export function parseMyMarketCards(html) {
     const $price = $art.find('.selling-unit-row .teaser-display-price').first();
     const whole = $price.find('.teaser-display-price-whole').first().text().trim();
     const frac = $price.find('.teaser-display-price-fraction').first().text().trim();
-    let price = whole ? parseFloat(`${whole}.${frac || '00'}`) : null;
+    let price = whole ? euros(`${whole},${frac || '00'}`) : null;
     const saysKilo = PER_KILO_NAME.test(name);
     if (saysKilo && l.kiloNow != null) price = l.kiloNow;
     // The analytics price only where it can be nothing but the pack's.
-    if (!(price > 0) && !saysKilo && statesSize(name)) price = eur(analytics.price);
+    if (!(price > 0) && !saysKilo && statesSize(name)) price = euros(analytics.price);
     if (!(price > 0)) return;
 
     const perKilo = same(l.kiloNow, price) && (saysKilo || !statesSize(name));
@@ -124,6 +122,7 @@ export function parseMyMarketCards(html) {
       price, perKilo, pack, basePrice, lowest30: l.lowest30 ?? null, note, isSet,
       onOffer: basePrice != null || isSet || OFFER_NOTE.test(note ?? '')
         || $art.find('.selling-unit-row.is-on-offer').length > 0,
+      webOnly: $art.find('.teaser-badge--web-only').length > 0,
       imageUrl,
       url: $art.find('a[href]').first().attr('href') || null, // the product page
     });

@@ -1,18 +1,12 @@
-// How many OTHER chains an offer's price-comparison sheet would render rows
-// for. This is the precompute twin of actions/get-price-comparison.ts —
-// KEEP THE GUARD CHAIN IN LOCKSTEP with that action (samePack →
-// filterByVerdict → filterComparable → slice(8) for offer rows; barcode-gated pickShelfRows
-// with the same chain exclusions for shelf rows). A count that disagrees
-// with what the sheet actually shows is a lying chip.
-//
-// Used by src/scripts/recompute-comparison-counts.mjs (nightly) to fill
-// Discount.comparisonCount, which DiscountCard renders as
-// «Τιμές σε N καταστήματα».
+// Which prices of OTHER stores stand beside an item, and what follows from them:
+// how many stores («Τιμές σε N καταστήματα») and whether it is the cheapest.
+// The only place with these checks: the offer's page, the lists and the nightly
+// count all get their rows here, gathered by lib/store-comparison.
 
 // Explicit .ts extensions: this module is imported by node-run scripts
 // (recompute-comparison-counts.mjs) where type-stripping needs them.
-import { sameSize } from './packaging.ts';
-import { sameNetSize } from './pack-info.ts';
+import { sameProvenPack, sameSize } from './packaging.ts';
+import { nameBeside, sameNetSize, sameTin } from './pack-info.ts';
 import { filterComparable } from './offer-similarity.ts';
 import { pickShelfRows, type ShelfSnapshotInput } from './shelf-comparison.ts';
 import type { FreshChains } from './feed-freshness.ts';
@@ -43,6 +37,9 @@ export type RivalRow = {
   name?: string | null;
   // Shelf rows: the store's item code, so the app can open that item (r8).
   code?: string | null;
+  // Shelf rows: when the price last moved, and when the store last had it.
+  recordedAt?: string;
+  checkedAt?: string;
 };
 
 type ComparisonArgs = {
@@ -58,8 +55,7 @@ type ComparisonArgs = {
   // known: a regular price whose item states another net size is not a
   // comparison (sameNetSize). Without it, no size check on shelf rows.
   snapshotName?: (snap: ShelfSnapshotInput & { chainItemcode?: string | null }) => string | null | undefined;
-  // Chains whose catalog feed is alive (lib/feed-freshness). Must be the same
-  // map the action loads, or the chip and the sheet disagree.
+  // Chains whose catalog feed is alive (lib/feed-freshness). 
   freshChains?: FreshChains;
   // AI verdicts on cross-chain pairs (lib/comparison-verdict loadVerdictLookup,
   // whole table). Must be passed by the nightly count: without it every pair
@@ -67,7 +63,7 @@ type ComparisonArgs = {
   verdictOf?: VerdictLookup;
   // Cross-chain item links (lib/item-links): live offers of items confirmed
   // to be this same product at other chains, and the regular-price snapshots
-  // of each linked item AT ITS OWN CHAIN. Same inputs as the action.
+  // of each linked item AT ITS OWN CHAIN.
   linkedOffers?: ComparisonCandidate[];
   linkedSnapshots?: ShelfSnapshotInput[];
   now?: Date;
@@ -95,12 +91,11 @@ export function comparisonRivals({
     return true;
   });
 
-  // Offer rows — same pipeline as the action: pack guard, then the AI
-  // verdicts, then the variant/quantity/similarity/per-chain-best filter,
-  // then the 8-row cap.
-  // Other chains only (the sheet never shows the shopper's own chain).
-  const sizedRows = pool.filter((d) =>
-    d.supermarket !== source.supermarket && sameSize(source.productName, d.productName));
+  // Offer rows: pack guard, then the AI verdicts, then the variant/quantity/
+  // similarity/per-chain-best filter, then the 8-row cap.
+  // Other chains only: a second item of the shopper's own chain is unverified.
+  // An ΑΒ «Ψωμί Τοστ Ολικής Άλεσης 720g» at 1,63 € was shown as «ΦΘΗΝΟΤΕΡΑ» on
+  // another ΑΒ «Ψωμί Τοστ Ολικής Άλεσης 720g» at 1,93 € (its names carry no maker).
   const sideOf = (d: ComparisonCandidate) => ({ chain: d.supermarket, code: d.chainItemcode, name: d.productName });
   // Items in the source's same-item GROUP (lib/item-links: barcode, name-exact,
   // AI or owner links) are proven the same product: they skip the name guard
@@ -111,6 +106,8 @@ export function comparisonRivals({
   // links away.
   const linkedKeys = new Set(linkedOffers.filter((d) => d.supermarket && d.chainItemcode).map((d) => `${d.supermarket}#${d.chainItemcode}`));
   const isLinked = (d: ComparisonCandidate) => Boolean(d.supermarket && d.chainItemcode && linkedKeys.has(`${d.supermarket}#${d.chainItemcode}`));
+  const sizedRows = pool.filter((d) =>
+    d.supermarket !== source.supermarket && (isLinked(d) ? sameProvenPack : sameSize)(source.productName, d.productName));
   const trusted = sizedRows.filter((d) => isLinked(d) && verdictOf(pairKeyOf(sideOf(source), sideOf(d))) !== 'different');
   const vetted = filterByVerdict(sideOf(source), sizedRows.filter((d) => !isLinked(d)), sideOf, verdictOf);
   const guarded = filterComparable(
@@ -123,18 +120,17 @@ export function comparisonRivals({
   const comparable = cheapestPerChain([...trusted, ...guarded]).slice(0, 8);
   for (const d of comparable) {
     if (d.supermarket && d.supermarket !== source.supermarket) {
-      rows.push({ supermarket: d.supermarket, price: d.discountedPrice ?? null, rowType: 'offer', ...(d.id ? { offerId: d.id } : {}), name: d.productName ?? null });
+      rows.push({ supermarket: d.supermarket, price: d.discountedPrice ?? null, rowType: 'offer', ...(d.id ? { offerId: d.id } : {}), name: nameBeside(source.productName, d.productName) });
     }
   }
 
-  // Shelf rows from two trusted sources, as in the action: the barcode
+  // Shelf rows from two trusted sources: the barcode
   // cluster's snapshots (GTIN-verified), and each linked item's regular price
   // at its own chain (the link is a checked same-item verdict). Excluded chains
-  // mirror the action: the source chain plus EVERY chain that had an offer
+  // are the source chain plus EVERY chain that had an offer
   // (cluster or linked), even one the guards dropped.
   // An explicit «different» on the pair hides a shelf row too (12-04: Barilla
-  // Τορτελίνια showed My Market's Cannelloni at its regular price). Lockstep
-  // with the action (get-price-comparison).
+  // Τορτελίνια showed My Market's Cannelloni at its regular price).
   // Cluster snapshots pass the same flavour/variant/similarity guard as offer
   // rows (filterComparable) when their item name is known: a mis-filed item on
   // the product record (Barilla Τορτελίνια με Τυρί ← My Market's Προσούτο &
@@ -146,8 +142,8 @@ export function comparisonRivals({
         ...snapshots.filter((sn) => !named(sn)),
       ]
     : [];
-  const shelfSnaps = [...clusterShelf, ...linkedSnapshots]
-    .filter((sn) => !snapshotName || sameNetSize(source.productName, snapshotName(sn)))
+  const sized = (sn: ShelfSnapshotInput) => !snapshotName || sameNetSize(source.productName, snapshotName(sn));
+  const shelfSnaps = [...clusterShelf.filter(sized), ...linkedSnapshots.filter((sn) => sized(sn) || sameTin(source.productName, named(sn)))]
     .filter((sn) => {
       const code = (sn as { chainItemcode?: string | null }).chainItemcode;
       if (!sn.supermarket || !code) return true;
@@ -158,7 +154,7 @@ export function comparisonRivals({
     if (source.supermarket) excludedChains.add(source.supermarket);
     for (const d of pool) if (d.supermarket) excludedChains.add(d.supermarket);
     for (const row of pickShelfRows({ snapshots: shelfSnaps.map((sn) => ({ ...sn, name: snapshotName ? snapshotName(sn) ?? null : null })), excludedChains, freshChains, now })) {
-      rows.push({ supermarket: row.supermarket, price: row.price, rowType: 'shelf', name: row.name ?? null, ...(row.code ? { code: row.code } : {}) });
+      rows.push({ supermarket: row.supermarket, price: row.price, rowType: 'shelf', name: nameBeside(source.productName, row.name), ...(row.code ? { code: row.code } : {}), recordedAt: row.recordedAt, checkedAt: row.checkedAt });
     }
   }
 

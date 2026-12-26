@@ -21,16 +21,17 @@
 //      while 549 items their store had dropped months ago still read
 //      «ελέγχθηκε» today.
 
-import type { FreshChains } from './feed-freshness.ts';
+import { SHELF_FEED_MAX_AGE_DAYS, type FreshChains } from './feed-freshness.ts';
 
-// A price shown with its date («τιμή της 09/08») must have been SEEN lately:
-// every live chain's catalogue run re-stamps lastSeenAt daily (checked 12-04:
-// every item-coded price seen within 30 days at all 8 stores), so a row not
-// seen for a month is an item the store no longer lists (persona test r3:
-// Lidl feta «τιμή της 09/08» in December). Filters lastSeenAt ?? recordedAt.
-export const SHELF_LAST_SEEN_MAX_AGE_DAYS = 30;
+// Every catalogue run re-stamps lastSeenAt on the prices it still finds: on
+// 12-24 the last night's run had seen 91-97 % of them, and what it had not was
+// gone from the store's list (Γαλαξίας dropped 514 items in one day). At 30 days
+// such an item stayed on the offer page for weeks, and twelve offers lost the
+// «φθηνότερα» mark to a price nobody could pay. So one price lives as long as a
+// whole feed without a run does. Filters lastSeenAt ?? recordedAt.
+export const SHELF_LAST_SEEN_MAX_AGE_DAYS = SHELF_FEED_MAX_AGE_DAYS;
 
-const seenSince = (now: Date) => new Date(now.getTime() - SHELF_LAST_SEEN_MAX_AGE_DAYS * 86400000);
+const seenSince = (now: Date, maxAgeDays: number = SHELF_LAST_SEEN_MAX_AGE_DAYS) => new Date(now.getTime() - maxAgeDays * 86400000);
 /** The same gate for a price_snapshots query. Inside AND: [...], it is an OR itself. */
 export const seenLatelyWhere = (now: Date = new Date()) => ({
   OR: [{ lastSeenAt: { gte: seenSince(now) } }, { recordedAt: { gte: seenSince(now) } }],
@@ -68,6 +69,7 @@ export function pickShelfRows({
   excludedChains,
   freshChains,
   now = new Date(),
+  maxAgeDays,
 }: {
   snapshots: ShelfSnapshotInput[];
   excludedChains: Iterable<string>;
@@ -75,9 +77,12 @@ export function pickShelfRows({
   // renders NO shelf row, whatever its snapshots say.
   freshChains: FreshChains;
   now?: Date;
+  // Another limit than the comparison's, for a price that is not claimed to be
+  // payable today (lib/baseline-price).
+  maxAgeDays?: number;
 }): ShelfRow[] {
   const excluded = new Set(excludedChains);
-  const cutoff = seenSince(now).getTime();
+  const cutoff = seenSince(now, maxAgeDays).getTime();
 
   // Latest price per FRESH chain, among those the chain still had lately.
   const latest = new Map<string, { price: number; at: number; seen: number; name: string | null; code: string | null }>();

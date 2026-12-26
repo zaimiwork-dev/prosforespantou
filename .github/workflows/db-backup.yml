@@ -28,7 +28,8 @@ on:
   schedule:
     # A quiet hour. It was 01:30, but GitHub started it 5-6 h late, in the middle
     # of the morning imports: 12-17 to 12-21 got no free connection or hung, and
-    # there was no backup for five days.
+    # there was no backup for five days. Vercel starts it now, 12:00-13:00 UTC
+    # (src/lib/job-dispatch.ts); this timer counts only while CRON_SOURCE is github.
     - cron: '30 12 * * *'
   workflow_dispatch:
 
@@ -41,6 +42,7 @@ concurrency:
 
 jobs:
   backup:
+    if: github.event_name != 'schedule' || vars.CRON_SOURCE != 'vercel'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -130,6 +132,16 @@ jobs:
           [ "$TABLES" -eq "$EXPECTED" ] || { echo "::error::$TABLES tables restored, $EXPECTED in the backup"; exit 1; }
           [ "$OFFERS" -gt 5000 ] && [ "$PRODUCTS" -gt 10000 ] && [ "$PRICES" -gt 100000 ] && [ "$AGE" -le 3 ] \
             || { echo "::error::the restored database looks incomplete or old"; exit 1; }
+
+      # The alarm tells the owner when this is more than three days old (src/lib/alarm.ts).
+      - name: Remember that there is a backup
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          set -euo pipefail
+          DB_URL=$(printf '%s' "$DIRECT_URL" | tr -d '\r\n' | sed -e 's/^"//' -e 's/"$//')
+          /usr/lib/postgresql/17/bin/psql "$DB_URL" -q -v ON_ERROR_STOP=1 -c "insert into scraper_state (key, value, updated_at) values ('done.backup', now()::text, now())
+            on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at"
 
       # Only reached when today's backup is verified and restores, so pruning can
       # never leave the bucket empty.

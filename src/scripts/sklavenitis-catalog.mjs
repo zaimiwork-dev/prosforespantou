@@ -38,10 +38,11 @@ dotenv.config();
 
 import { load as loadHtml } from 'cheerio';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
+import { wholeNumber } from './lib/greek-number.mjs';
 import { parseSklavenitisCards } from './lib/sklavenitis-cards.mjs';
 import { sharpChainImage } from '../lib/chain-images.ts';
 import { installProxyFromEnv } from './lib/proxy-fetch.mjs';
-import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
+import { envInt, fetchWithBackoff, openPage, pace } from './lib/polite-http.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const REQUIRE_PROXY = process.env.REQUIRE_PROXY === '1';
@@ -70,25 +71,10 @@ const HEADERS = {
   Referer: `${SITE}/`,
 };
 
-function parseEur(s) {
-  if (!s) return null;
-  const m = String(s).replace(/\s/g, '').match(/(\d+(?:[.,]\d+)?)/);
-  if (!m) return null;
-  return parseFloat(m[1].replace(',', '.'));
-}
-
-// "12.345 προϊόντα" → 12345
-function parseGreekInt(s) {
-  if (!s) return null;
-  const m = String(s).match(/([0-9][0-9.]*)/);
-  if (!m) return null;
-  return parseInt(m[1].replace(/\./g, ''), 10);
-}
-
 async function fetchHtml(url, label) {
   const res = await fetchWithBackoff(url, { headers: HEADERS }, { label, retries: 1 });
   if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
-  return res.text();
+  return openPage(await res.text());
 }
 
 // Leaf browse categories from /katigories/: depth-2 slug pairs whose first
@@ -122,10 +108,10 @@ async function fetchCategoryRoots() {
 function readTotalCount(html) {
   // Since 2026-12: «<span class="seen">30</span> από <span class="remain">2622</span> προϊόντα».
   const now = html.match(/class="remain">\s*([0-9][0-9.]*)\s*</);
-  if (now) return parseGreekInt(now[1]);
+  if (now) return wholeNumber(now[1]);
   // Before: "24 από τα 2.895 προϊόντα"
   const m = html.match(/από\s*τα\s*([0-9][0-9.]*)\s*προϊ/);
-  return m ? parseGreekInt(m[1]) : null;
+  return m ? wholeNumber(m[1]) : null;
 }
 
 // Cards are read by lib/sklavenitis-cards (shared with the offers adapter;
@@ -141,7 +127,7 @@ function extractItems(html, slug) {
       chainItemcode: c.sku,
       name: c.name,
       price: normal ?? c.price,
-      // 450 px, not the list thumbnail (lib/chain-images, owner 12-03).
+      // 480 px, not the list thumbnail (lib/chain-images, owner 12-03).
       imageUrl: sharpChainImage(c.imageUrl),
       category: slug,
       baseline: normal != null,
@@ -215,7 +201,11 @@ async function run() {
         );
 
         if (byCode.size >= LIMIT) break;
-        if (cards.length === 0) break;            // empty/blocked page = end
+        if (cards.length === 0) {
+          // Long before the end the store told: blocked, not finished.
+          if (total != null && (page - 1) * PAGE_SIZE < total * 0.9) extraWarnings.push(`${category.slug}: page ${page} is empty, of ${total} products; partial catalog.`);
+          break;
+        }
         if (total != null && page * PAGE_SIZE >= total) break;
         // Short page = last page, but only when the site gave no total: a card
         // we fail to read makes a full page look short (2026-12-07).

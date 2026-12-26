@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertText, decideWatchAlert, inScope, lowest, COOLDOWN_HOURS, type WatchState } from './watch-alerts';
+import { alertText, decideWatchAlert, inScope, lowest, COOLDOWN_HOURS, type WatchState, mailsTonight } from './watch-alerts';
 
 const base: WatchState = {
   onOffer: true, onDrop: true, targetPrice: null, startPrice: null,
@@ -91,5 +91,14 @@ describe('inScope («Μόνο στα καταστήματά μου», 2026-12-09
     const w = { onOffer: true, onDrop: false, targetPrice: null, startPrice: 1.9, lastNotifiedAt: null, lastNotifiedPrice: null, notifiedOfferIds: [] };
     expect(decideWatchAlert(w, mine).alert).toMatchObject({ reason: 'offer', chain: 'sklavenitis', price: 1.7 });
     expect(decideWatchAlert(w, inScope(pts, ['ab'])).alert).toBeNull();
+  });
+});
+
+describe('mailsTonight', () => {
+  it('does not let one address take every email of the night', () => {
+    const due = [...Array.from({ length: 200 }, (_, i) => ({ to: 'a@b.gr', i })), { to: 'c@d.gr', i: 0 }, { to: null, i: 0 }];
+    const mails = mailsTonight(due, (d) => d.to);
+    expect(mails.filter((m) => m.to === 'a@b.gr').map((m) => m.i)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+    expect(mails.filter((m) => m.to !== 'a@b.gr')).toEqual([{ to: 'c@d.gr', i: 0 }]);
   });
 });

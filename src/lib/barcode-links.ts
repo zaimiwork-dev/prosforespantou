@@ -13,7 +13,11 @@
 //    lib/comparison-verdict). A barcode claimed by too many items of one store
 //    is ignored as suspect rather than fanned out into wrong links.
 //
-// Explicit .ts-free imports: this module is imported by a node-run script.
+// Both compare the number, not its text: «070177050610» at ΑΒ and
+// «0070177050610» at Μασούτης are one barcode (lib/gtin).
+//
+// Explicit .ts imports: this module is imported by a node-run script.
+import { agreedGtin } from './gtin.ts';
 
 export type BarcodeListing = {
   id: string;
@@ -67,7 +71,7 @@ export function attachByName(listings: BarcodeListing[], items: StoreItem[]): Ma
     if (l.chainItemcode) continue;
     const k = `${l.chain}|${normalizeItemName(l.name)}`;
     if (!barcodesByName.has(k)) barcodesByName.set(k, new Set());
-    barcodesByName.get(k)!.add(l.barcode);
+    barcodesByName.get(k)!.add(agreedGtin(l.barcode));
   }
   const out = new Map<string, string>();
   for (const l of listings) {
@@ -91,8 +95,9 @@ export type BarcodePair = { a: StoreItem; b: StoreItem; barcode: string };
 /** Step 2: cross-store item pairs sharing a barcode (each pair once). */
 export function barcodePairs(tagged: { item: StoreItem; barcode: string }[]): BarcodePair[] {
   const byBarcode = new Map<string, Map<string, StoreItem>>();
-  for (const { item, barcode } of tagged) {
-    if (!barcode) continue;
+  for (const { item, barcode: read } of tagged) {
+    if (!read) continue;
+    const barcode = agreedGtin(read);
     if (!byBarcode.has(barcode)) byBarcode.set(barcode, new Map());
     byBarcode.get(barcode)!.set(`${item.chain}#${item.code}`, item);
   }

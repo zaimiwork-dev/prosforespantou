@@ -60,6 +60,7 @@ model Product {
   @@index([updatedAt])
   @@index([brand])
   @@index([browseCat, browseSub])
+  // Also products_maker_idx, on the folded brand (scripts/ensure-indexes.mjs): Prisma cannot describe it.
   @@map("products")
 }
 
@@ -192,14 +193,14 @@ model Discount {
   @@index([storeId])
   @@index([productId])
   @@index([leafletId])
-  @@index([supermarket])
   @@index([category])
   @@index([validUntil])
   @@index([isActive, validUntil])
   @@index([isActive, supermarket, validUntil])
   @@index([isActive, category, validUntil])
   @@index([source])
-  @@index([isActive, validUntil, hotScore])
+  // No index may hold hotScore: it changes for nearly every live offer every night,
+  // and then every index of the row grows (scripts/ensure-indexes.mjs).
   @@unique([supermarket, source, chainItemcode])
   @@map("discounts")
 }
@@ -429,7 +430,7 @@ model ChainProductMapping {
   product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@unique([supermarket, chainItemcode])
-  @@index([productId])
+  @@index([productId, supermarket])
   @@map("chain_product_mappings")
 }
 
@@ -715,5 +716,6 @@ model AppInstall {
   firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(6)
   lastSeenAt  DateTime @map("last_seen_at") @db.Timestamptz(6)
 
+  @@index([lastSeenAt])
   @@map("app_installs")
 }

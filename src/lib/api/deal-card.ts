@@ -17,9 +17,9 @@
 import { baselineForCard } from '../baseline-price.ts';
 import { isPositiveVerdict } from '../price-verdict.ts';
 import type { PiecePrice, UnitPrice } from '../pack-info.ts';
-import { cardLines, offerPiecePrice, offerUnitPrice, withoutPackDiscount } from '../offer-unit.ts';
-import { displayCategoryForProduct } from '../display-category.js';
-import { stickerText } from '../sticker.ts';
+import { cardLines, offerPiecePrice, offerUnitPrice, recordSize, withoutPackDiscount } from '../offer-unit.ts';
+import { offerCategory } from '../display-category.js';
+import { priceCondition, stickerText } from '../sticker.ts';
 
 export const SITE_ORIGIN = 'https://prosforespantou.gr';
 
@@ -62,7 +62,36 @@ export type DealCard = {
   // REGULAR one and the reward is card points (the sticker says how many).
   // Never show it as an offer price. Additive: older apps ignore it.
   points: boolean;
+  // Not everyone pays this price at the till: «Με Lidl Plus», «Μόνο online»
+  // (2026-12-24). `size` begins with the same words, so an app that does not
+  // know this field shows them too.
+  condition: string | null;
 };
+
+/**
+ * The columns a card is drawn from (Row below), one list for every query: each
+ * had its own, and those without `offerType` sent a points offer as a price cut
+ * (2026-12-24).
+ */
+export const CARD_COLUMNS = {
+  id: true, productId: true, supermarket: true, productName: true, category: true,
+  discountedPrice: true, originalPrice: true, discountPercent: true, description: true, offerType: true,
+  priceVerdict: true, baselinePrice: true, baselineAt: true, impliedPercent: true,
+  comparisonCount: true, isCheapestInCluster: true, imageUrl: true,
+  validFrom: true, validUntil: true, datesFromSource: true, updatedAt: true,
+  source: true, isFeatured: true, featuredLabel: true,
+  product: { select: { name: true, imageUrl: true, unitInfo: true, browseCat: true, browseSub: true } },
+} as const;
+
+/**
+ * What the website's lists read (components/DiscountCard, the offer sheet, the
+ * shopping list, lib/personal-feed). Until 2026-12-25 they took the whole
+ * offer, product, store and leaflet: five statements for a page instead of three.
+ */
+export const LIST_COLUMNS = {
+  ...CARD_COLUMNS, createdAt: true, hotScore: true,
+  product: { select: { ...CARD_COLUMNS.product.select, description: true } },
+} as const;
 
 type Row = {
   id: string;
@@ -91,7 +120,7 @@ type Row = {
   sources?: string[] | null;
   isFeatured?: boolean | null;
   featuredLabel?: string | null;
-  product?: { name?: string | null; imageUrl?: string | null; unitInfo?: string | null } | null;
+  product?: { name?: string | null; imageUrl?: string | null; unitInfo?: string | null; browseCat?: string | null; browseSub?: string | null } | null;
   essential?: { id: string; label: string; chainCount: number } | null;
   description?: string | null;
   offerType?: string | null;
@@ -113,11 +142,12 @@ export function resolveImage(row: Pick<Row, 'imageUrl' | 'product'>): string | n
 // The store's sticker, never a pack size (lib/sticker; same rule as the site cards).
 const stickerOf = stickerText;
 
-// Lidl writes some names with a leading «- » («- Κιμάς βόειος XXL», round 4).
-const cardName = (row: Pick<Row, 'productName' | 'product'>) => (row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '');
+// Lidl writes some names with a leading «- » («- Κιμάς βόειος XXL», round 4), other
+// stores with two spaces, which a phone draws as a gap, or with «Pants Plus | Εσώρουχα».
+const cardName = (row: Pick<Row, 'productName' | 'product'>) => (row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '').replace(/[\s|]+/g, ' ').trimEnd();
 // The store's own words about the size or the unit come first (lib/offer-unit).
 const pricedText = (row: Pick<Row, 'productName' | 'product' | 'description' | 'discountedPrice'>) => ({
-  name: cardName(row), price: row.discountedPrice, description: row.description, unitInfo: row.product?.unitInfo,
+  name: cardName(row), price: row.discountedPrice, description: row.description, unitInfo: recordSize(row.product),
 });
 
 /** The €/κιλό (λίτρο, τεμ. …) the card prints — also the offers tab's «ανά κιλό» sort key. */
@@ -146,7 +176,7 @@ export function toDealCard(row: Row): DealCard {
     name,
     title: withoutPackDiscount(lines.title, percent),
     size: lines.size,
-    category: displayCategoryForProduct(name, row.category ?? '') ?? row.category ?? '',
+    category: offerCategory(row) ?? '',
     price,
     originalPrice: original,
     percent: percent && percent > 0 ? percent : null,
@@ -168,5 +198,6 @@ export function toDealCard(row: Row): DealCard {
     essential: row.essential ?? null,
     sticker: stickerOf(row.description),
     points: row.offerType === 'points',
+    condition: priceCondition(row.description),
   };
 }

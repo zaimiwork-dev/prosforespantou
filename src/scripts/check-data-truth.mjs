@@ -18,9 +18,10 @@
 //   5. Counts     the app's numbers (store totals, category counts) against
 //                 the database and against the lists they open.
 //
-// Serious findings make the script exit 1, so the GitHub job turns red and the
-// owner gets an e-mail. The report goes to OUT (default data-check.md) and to
-// the job summary.
+// The report goes to OUT (default data-check.md) and to the job summary. What a
+// shopper would really suffer from goes to FINDINGS as well: the alarm that runs
+// after this one (scripts/alarm.mjs) writes to the owner when it is still so the
+// next day. A single wrong row is in the report, not in their mailbox.
 //
 //   node src/scripts/check-data-truth.mjs
 //   CAPTURE_DIR=captures node src/scripts/check-data-truth.mjs   # with part 3
@@ -33,7 +34,8 @@ dotenv.config();
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { samePack } from '../lib/packaging.ts';
+import { unreadStores } from '../lib/alarm.ts';
+import { samePack, sameProvenPack } from '../lib/packaging.ts';
 import { netQuantity, sameNetSize } from '../lib/pack-info.ts';
 import { nameSimilarity, variantConflict, quantityConflict } from '../lib/offer-similarity.ts';
 import { withPublicDealVisibility } from '../lib/public-deal-filters.ts';
@@ -57,6 +59,9 @@ const CAPTURE_DIR = process.env.CAPTURE_DIR || '';
 const now = new Date();
 const serious = [];
 const warns = [];
+const findings = []; // for lib/alarm: { kind, store, text }
+/** Serious, and worth a message if it lasts. */
+const alarming = (kind, store, text) => { serious.push(store ? `${store}: ${text}` : text); findings.push({ kind, ...(store && { store: store.split('/')[0] }), text }); };
 const md = [];
 const out = (s = '') => md.push(s);
 const eur = (n) => (n == null ? '—' : `${Number(n).toFixed(2).replace('.', ',')} €`);
@@ -139,7 +144,7 @@ for (const [k, rows] of [...feedsLive].sort()) {
   const missed = rows.filter((d) => d.updatedAt < new Date(run.startedAt.getTime() - 5 * 60e3));
   out(`| ${chain} | ${source} | ${rows.length} | ${missed.length} (${pct(missed.length, rows.length)}) | ${ago(run.finishedAt)} ago${run.healthOk ? '' : ', marked partial'} |`);
   if (missed.length > Math.max(20, rows.length * 0.1)) {
-    serious.push(`${chain}/${source}: ${missed.length} of ${rows.length} offers shown were NOT in the store's latest run (${ago(run.finishedAt)} ago) — they may have ended.`);
+    alarming('gone', `${chain}/${source}`, `${missed.length} of ${rows.length} offers shown were NOT in the store's latest run (${ago(run.finishedAt)} ago) — they may have ended.`);
   }
 }
 const early = live.filter((d) => d.validFrom > new Date(now.getTime() + 24 * 36e5));
@@ -190,9 +195,9 @@ out(`- Shown percent ≠ the two prices (> 2 points): **${bad.wrongPct.length}**
 out(`- Over 300 €: **${bad.huge.length}**${bad.huge.length ? ' — ' + ex(bad.huge, (d) => `${d.supermarket} «${short(d.productName, 40)}» ${eur(d.discountedPrice)}`) : ''}`);
 out(`- One store 3× off the others for the same product: **${bad.outlier.length}**${bad.outlier.length ? ' — ' + ex(bad.outlier, ({ d, med }) => `${d.supermarket} «${short(d.productName, 40)}» ${eur(d.discountedPrice)} vs ${eur(med)} elsewhere`) : ''}`);
 out();
-if (bad.zero.length) serious.push(`${bad.zero.length} offers shown at 0 € or less.`);
-if (bad.notLower.length) serious.push(`${bad.notLower.length} offers show a «was» price that is not above the offer price.`);
-if (bad.steep.length > 5) serious.push(`${bad.steep.length} offers claim −85 % or more — check they are real.`);
+if (bad.zero.length) alarming('impossible', '', `${bad.zero.length} offers shown at 0 € or less.`);
+if (bad.notLower.length) alarming('impossible', '', `${bad.notLower.length} offers show a «was» price that is not above the offer price.`);
+if (bad.steep.length > 5) alarming('impossible', '', `${bad.steep.length} offers claim −85 % or more — check they are real.`);
 else if (bad.steep.length) warns.push(`${bad.steep.length} offers claim −85 % or more.`);
 if (bad.wrongPct.length) warns.push(`${bad.wrongPct.length} offers show a percent that does not match their two prices.`);
 if (bad.outlier.length) warns.push(`${bad.outlier.length} offers are 3× off the other stores for the same product (wrong link or per-kilo vs per-piece?).`);
@@ -200,6 +205,8 @@ if (bad.outlier.length) warns.push(`${bad.outlier.length} offers are 3× off the
 // ────────────────────────────────────────────────────────────── 3. stores ──
 out('## 3. Our prices against the stores\' own sites');
 out();
+const feedNames = [...feedsLive.keys()].map((k) => k.replace('|', '-'));
+const read = new Set(); // the alarm must not call the troubles of the others over
 const captures = CAPTURE_DIR && fs.existsSync(CAPTURE_DIR)
   ? fs.readdirSync(CAPTURE_DIR).filter((f) => f.endsWith('.json')).sort()
   : [];
@@ -221,6 +228,8 @@ if (captures.length === 0) {
       select: { id: true, productName: true, chainItemcode: true, discountedPrice: true, originalPrice: true, updatedAt: true },
     });
     const oursBy = new Map(ours.map((d) => [d.chainItemcode, d]));
+    // An almost empty answer is a site that did not let itself be read.
+    if (items.length >= Math.min(20, ours.length)) read.add(`${chain}-${source}`);
     const diff = [];
     let same = 0;
     for (const [code, it] of storeBy) {
@@ -236,16 +245,15 @@ if (captures.length === 0) {
     if (diff.length) details.push(`- **${chain}/${source} different price:** ${ex(diff, ({ it, d }) => `«${short(it.name, 40)}» store ${eur(it.price)}, we ${eur(d.discountedPrice)} (ours from ${ago(d.updatedAt)} ago)`, 10)}`);
     if (missing.length) details.push(`- **${chain}/${source} on the store, not with us:** ${ex(missing, (it) => `«${short(it.name, 40)}» ${eur(it.price)}`, 10)}`);
     if (gone.length) details.push(`- **${chain}/${source} we show, the store no longer does:** ${ex(gone, (d) => `«${short(d.productName, 40)}» ${eur(d.discountedPrice)}`, 10)}`);
-    if (matched >= 20 && diff.length > matched * 0.05) serious.push(`${chain}/${source}: ${diff.length} of ${matched} prices differ from the store's site right now.`);
+    if (matched >= 20 && diff.length > matched * 0.05) alarming('price', `${chain}/${source}`, `${diff.length} of ${matched} prices differ from the store's site right now.`);
     else if (diff.length) warns.push(`${chain}/${source}: ${diff.length} prices differ from the store's site right now.`);
-    if (items.length >= 20 && missing.length > items.length * 0.15) serious.push(`${chain}/${source}: we miss ${missing.length} of the ${items.length} offers the store shows.`);
-    if (ours.length >= 20 && gone.length > ours.length * 0.1) serious.push(`${chain}/${source}: we show ${gone.length} offers the store no longer has.`);
+    if (items.length >= 20 && missing.length > items.length * 0.15) alarming('missing', `${chain}/${source}`, `we miss ${missing.length} of the ${items.length} offers the store shows.`);
+    if (ours.length >= 20 && gone.length > ours.length * 0.1) alarming('gone', `${chain}/${source}`, `we show ${gone.length} offers the store no longer has.`);
   }
   out();
   for (const l of details) out(l);
   // A store whose capture is missing was not re-read (blocked, down, no proxy).
-  const read = new Set(captures.map((f) => f.replace(/\.json$/, '')));
-  const unread = [...feedsLive.keys()].map((k) => k.replace('|', '-')).filter((k) => !read.has(k));
+  const unread = feedNames.filter((k) => !read.has(k));
   if (unread.length) {
     out();
     out(`Not re-read this time: ${unread.join(', ')}.`);
@@ -305,7 +313,7 @@ for (let i = 0; i < cards.length; i++) {
       // Both sizes stated: compare the totals (12-17: «3x460g» = «1380g» was
       // reported as a different size). Otherwise the pack/quantity guards.
       const qa = netQuantity(o.name), qb = netQuantity(name);
-      const sizeDiffers = qa && qb && qa.per === qb.per ? !sameNetSize(o.name, name) : !samePack(o.name, name) || quantityConflict(o.name, name);
+      const sizeDiffers = (qa && qb && qa.per === qb.per ? !sameNetSize(o.name, name) : !samePack(o.name, name) || quantityConflict(o.name, name)) && !sameProvenPack(o.name, name);
       if (sizeDiffers) problems.size.push(tag);
       else if (variantConflict(o.name, name)) problems.variant.push(tag);
       else if (nameSimilarity(o.name, name) < 0.3) problems.name.push(tag);
@@ -341,12 +349,17 @@ for (const [k, l] of Object.entries(label)) {
   out(`- ${l}: **${problems[k].length}**${problems[k].length ? ' — ' + problems[k].slice(0, 6).join('; ') : ''}`);
 }
 out();
-if (failed > cards.length * 0.1) serious.push(`${failed} of ${cards.length} offer pages failed to load.`);
+if (failed > cards.length * 0.1) alarming('pages', '', `${failed} of ${cards.length} offer pages failed to load.`);
 // Store names differ a lot for the same item («Υψηλής Παστερίωσης» vs «3,6%
 // Λιπαρά» on one barcode), so a variant or name doubt is something to look at;
 // a different SIZE, a false «Φθηνότερο» or a wrong price is serious.
 const seriousKinds = ['freeFrom', 'size', 'falseCheapest', 'rowEnded', 'cardPage', 'dbPrice', 'rowPrice'];
 for (const k of seriousKinds) if (problems[k].length) serious.push(`${label[k]}: ${problems[k].length} (e.g. ${problems[k][0]}).`);
+// One or two such rows are for the report; a share of them means a step has gone wrong.
+const wrongRows = ['freeFrom', 'size', 'falseCheapest', 'rowEnded', 'rowPrice'].reduce((n, k) => n + problems[k].length, 0);
+if (wrongRows >= Math.max(10, rows * 0.03)) findings.push({ kind: 'compare', text: `${wrongRows} of ${rows} comparison rows looked at are wrong.` });
+const oldCards = problems.cardPage.length + problems.dbPrice.length;
+if (oldCards >= Math.max(6, cards.length * 0.03)) findings.push({ kind: 'cache', text: `${oldCards} of ${cards.length} offers show another price than our own data.` });
 for (const k of ['variant', 'name', 'count', 'shelfOld', 'order', 'spread']) if (problems[k].length) warns.push(`${label[k]}: ${problems[k].length} (e.g. ${problems[k][0]}).`);
 
 // ────────────────────────────────────────────────────────────── 5. counts ──
@@ -386,6 +399,6 @@ md.splice(2, 0, ...head);
 const text = md.join('\n');
 fs.writeFileSync(OUT, text);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
+if (process.env.FINDINGS) fs.writeFileSync(process.env.FINDINGS, JSON.stringify({ unread: unreadStores(feedNames, read), findings }, null, 1));
 console.log(text);
 await prisma.$disconnect();
-process.exitCode = serious.length ? 1 : 0;

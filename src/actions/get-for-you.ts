@@ -6,6 +6,8 @@
 // and the reasoning: lib/for-you.
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
+import { CARD_COLUMNS } from '@/lib/api/deal-card';
+import { offerCategory } from '@/lib/display-category';
 import { browseType } from '@/lib/browse-tree';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { forYouPool } from '@/lib/for-you-index';
@@ -17,16 +19,6 @@ import {
   type ForYouRequestT,
   type Known,
 } from '@/lib/for-you';
-
-const CARD_SELECT = {
-  id: true, productId: true, supermarket: true, productName: true, category: true,
-  discountedPrice: true, originalPrice: true, discountPercent: true, description: true,
-  priceVerdict: true, baselinePrice: true, baselineAt: true, impliedPercent: true,
-  comparisonCount: true, isCheapestInCluster: true, imageUrl: true,
-  validFrom: true, validUntil: true, datesFromSource: true, updatedAt: true,
-  source: true, isFeatured: true, featuredLabel: true,
-  product: { select: { name: true, imageUrl: true, unitInfo: true } },
-} as const;
 
 export async function getForYou(input: ForYouRequestT) {
   return await Sentry.withServerActionInstrumentation('getForYou', { recordResponse: false }, async () => {
@@ -48,13 +40,13 @@ export async function getForYou(input: ForYouRequestT) {
     const uuid = /^[0-9a-f-]{36}$/i;
     const [prods, offers] = await Promise.all([
       needProducts.length ? prisma.product.findMany({ where: { id: { in: needProducts.filter((p) => uuid.test(p)) } }, select: { id: true, brand: true, browseCat: true, browseSub: true, browseLeaf: true } }) : [],
-      needOffers.length ? prisma.discount.findMany({ where: { id: { in: needOffers.filter((o) => uuid.test(o)) } }, select: { id: true, productId: true, category: true, product: { select: { brand: true } } } }) : [],
+      needOffers.length ? prisma.discount.findMany({ where: { id: { in: needOffers.filter((o) => uuid.test(o)) } }, select: { id: true, productId: true, productName: true, category: true, product: { select: { brand: true, browseCat: true, browseSub: true } } } }) : [],
     ]);
     for (const p of prods) {
       const t = p.browseCat && p.browseSub ? browseType({ cat: p.browseCat, sub: p.browseSub, leaf: p.browseLeaf }) : null;
       extraProduct.set(p.id, { productId: p.id, brand: p.brand, type: t?.key ?? null, category: null });
     }
-    for (const o of offers) extraOffer.set(o.id, { productId: o.productId, brand: o.product?.brand ?? null, type: null, category: o.category });
+    for (const o of offers) extraOffer.set(o.id, { productId: o.productId, brand: o.product?.brand ?? null, type: null, category: offerCategory(o) });
 
     const items = resolveItems(input.items, {
       product: (p) => (byProduct.has(p) ? known(byProduct.get(p)!) : extraProduct.get(p)),
@@ -75,7 +67,7 @@ export async function getForYou(input: ForYouRequestT) {
 
     const rows = await prisma.discount.findMany({
       where: activePublicDealWhere(new Date(), { id: { in: result.picks.map((c) => c.id) } }),
-      select: CARD_SELECT,
+      select: CARD_COLUMNS,
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     const names = { products: new Map<string, string>(), brands: new Map<string, string>() };

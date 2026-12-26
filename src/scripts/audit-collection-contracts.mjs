@@ -1,7 +1,7 @@
 // Read-only audit for the autonomous collection contract.
 //
 // Checks the DB shape after scrapers run:
-// - active offers carry normalized offerType values (`mono` / `strikethrough`);
+// - active offers carry normalized offerType values (`mono`, `strikethrough`, `points`, `member`, `online`);
 // - PriceSnapshot.kind uses the known vocabulary (`normal` / `mono` / `strikethrough`);
 // - every chain's active offers have stable chainItemcode coverage and image coverage;
 // - catalog/baseline coverage is visible per chain.
@@ -45,7 +45,7 @@ const offerShape = await prisma.$queryRaw`
     count(*) FILTER (WHERE offer_type = 'mono')::int AS mono,
     count(*) FILTER (WHERE offer_type = 'strikethrough')::int AS strikethrough,
     count(*) FILTER (
-      WHERE offer_type IS NOT NULL AND offer_type NOT IN ('mono', 'strikethrough')
+      WHERE offer_type IS NOT NULL AND offer_type NOT IN ('mono', 'strikethrough', 'points', 'member', 'online')
     )::int AS invalid_offer_type,
     count(*) FILTER (WHERE offer_type IS NULL)::int AS missing_offer_type
   FROM discounts
@@ -59,7 +59,7 @@ section('Unexpected Discount.offerType values');
 const invalidOfferTypes = await prisma.$queryRaw`
   SELECT supermarket AS chain, offer_type, count(*)::int AS rows
   FROM discounts
-  WHERE offer_type IS NOT NULL AND offer_type NOT IN ('mono', 'strikethrough')
+  WHERE offer_type IS NOT NULL AND offer_type NOT IN ('mono', 'strikethrough', 'points', 'member', 'online')
   GROUP BY supermarket, offer_type
   ORDER BY rows DESC, supermarket, offer_type;
 `;

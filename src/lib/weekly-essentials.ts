@@ -25,7 +25,9 @@
 // Pure + strip-safe (no enums) so scripts and tests import it directly.
 
 import { netQuantity, type UnitPrice } from './pack-info.ts';
-import { isPerKilo, offerUnitPrice } from './offer-unit.ts';
+import { isPerKilo, offerUnitPrice, pricePerWeight, sizedName } from './offer-unit.ts';
+import { oneAlphabet } from './one-alphabet.ts';
+import { priceCondition } from './sticker.ts';
 
 export type EssentialDef = {
   id: string;
@@ -34,6 +36,8 @@ export type EssentialDef = {
   include: RegExp[];
   exclude?: RegExp;
   per: UnitPrice['per'];
+  // Compared by the weight in the name, not by what the pack is counted in.
+  byWeight?: true;
   // Typical weekly pack, in grams/ml (kilo/litre kinds) or washes (μεζούρα):
   // sizes outside it are dropped before the per-unit comparison. A kind with a
   // window needs a readable size.
@@ -42,6 +46,9 @@ export type EssentialDef = {
   // (isBrandRecognised); 'none' = fresh food sold unbranded (meat, chicken,
   // eggs, bread); default = isRecognised.
   need?: 'brand' | 'none';
+  // The shelves of the product tree («cat/sub/leaf», lib/browse-tree) it may stand
+  // on: «Λουκάνικα Χωριάτικα Φέτα» was ΑΒ's feta until 2026-12-24.
+  shelves?: string[];
 };
 
 // Shared exclusion for fresh-food kinds: pet food that borrows the name.
@@ -76,7 +83,7 @@ export const ESSENTIALS: EssentialDef[] = [
     label: 'Γάλα',
     departments: [DAIRY],
     include: [start('γαλα(?!κτ)')],
-    exclude: /σοκολατ|κακαο|καφε|εβαπορε|συμπ|βρεφ|σκονη|ροφημα|βανιλ|μπαναν|φραουλ|γιαουρτ|κρεμα|ρυζογαλ|protein|πρωτειν|βρωμη|αμυγδαλ|σογια|καρυδ|milko|μεγαλωνω|junior|kid/,
+    exclude: /σοκολατ|κακαο|καφε|εβαπορε|συμπ|ζαχαρουχ|αραμελωμεν|βρεφ|σκονη|ροφημα|βανιλ|μπαναν|φραουλ|γιαουρτ|κρεμα|ρυζογαλ|protein|πρωτειν|βρωμη|αμυγδαλ|σογια|καρυδ|milko|μεγαλωνω|junior|kid/,
     per: 'λίτρο',
   },
   {
@@ -92,7 +99,7 @@ export const ESSENTIALS: EssentialDef[] = [
     label: 'Αυγά',
     departments: [DAIRY, PANTRY, 'Άλλο'],
     include: [start('αυγα')],
-    exclude: /σοκολατ|πασχαλ|ζυμαρ|μακαρον|σαλατ|μαγιονεζ|ψιλο|ανθος|κουλουρ|τσουρεκ|βαφη|βαφ|ζελε|γλυκ|νουντλ|σνακ/,
+    exclude: /ασπραδ|σοκολατ|πασχαλ|ζυμαρ|μακαρον|σαλατ|μαγιονεζ|ψιλο|ανθος|κουλουρ|τσουρεκ|βαφη|βαφ|ζελε|γλυκ|νουντλ|σνακ/,
     per: 'τεμ.',
   },
   {
@@ -141,7 +148,7 @@ export const ESSENTIALS: EssentialDef[] = [
     departments: [MEAT],
     include: [/κοτοπουλ/],
     // Nobody after a chicken offer means the liver or the carcass for stock.
-    exclude: new RegExp(`συκωτ|εντοσθ|στομαχ|καρδουλ|καρδιε|σκελετ|ζωμο|σουπα|σαλατ|κονσ|πατε|αλλαντ|γαλοπουλ|nugget|νογκετ|κροκετ|παναρ|(?:^|[^α-ω])πανε(?:[^α-ω]|$)|ετοιμ|μπεργκερ|burger|σνιτσελ|schnitzel|γυρο|κεμπαπ|cordon|bleu|μπλε|γεμιστ|ρολο|${NO_PETS}`),
+    exclude: new RegExp(`συκωτ|εντοσθ|στομαχ|καρδουλ|καρδιε|σκελετ|ζωμο|σουπα|σαλατ|κονσ|πατε|αλλαντ|γαλοπουλ|nugget|νογκετ|κροκετ|παναρ|(?:^|[^α-ω])πανε(?:[^α-ω]|$)|ετοιμ|μπεργκερ|burger|μπιφτεκ|σνιτσελ|schnitzel|γυρο|κεμπαπ|cordon|bleu|μπλε|γεμιστ|ρολο|${NO_PETS}`),
     per: 'κιλό',
   },
   {
@@ -166,7 +173,7 @@ export const ESSENTIALS: EssentialDef[] = [
     departments: [CLEANING],
     include: [/ρουχων/],
     // Softeners share «μεζ» and «ρούχων»; some chains type the Μ as a Latin M.
-    exclude: /[mμ]αλακτ|πιατ|λεκε|χλωρ|λευκαντ|χεριου|ταμπλετ|αρωμα\s+ρουχ|κρεμαστρ|απλωστρ|καλαθ/,
+    exclude: /[mμ]αλακτ|απολυμαντ|πιατ|λεκε|χλωρ|λευκαντ|χεριου|ταμπλετ|αρωμα\s+ρουχ|κρεμαστρ|απλωστρ|καλαθ/,
     per: 'μεζούρα',
   },
   {
@@ -174,7 +181,7 @@ export const ESSENTIALS: EssentialDef[] = [
     label: 'Ζάχαρη',
     departments: [PANTRY],
     include: [start('ζαχαρη')],
-    exclude: /χωρις|ανευ|καραμελ|αχνη|στεβι|γλυκαντικ|σοκολατ|μπισκοτ|δημητριακ|ζαχαρωτ|βανιλ|ζελε|ζαχαροπλαστ|μεσκαλ|ροφημα|καστανη/,
+    exclude: /χωρις|ανευ|υποκαταστ|καρυδα|χουρμα|καραμελ|αχνη|στεβι|γλυκαντικ|σοκολατ|μπισκοτ|δημητριακ|ζαχαρωτ|βανιλ|ζελε|ζαχαροπλαστ|μεσκαλ|ροφημα|καστανη/,
     per: 'κιλό',
   },
   {
@@ -255,7 +262,9 @@ export const ESSENTIALS: EssentialDef[] = [
     departments: [CLEANING],
     include: [/χαρτ(?:ι|ια)\s+κουζιν|ρολο\s+κουζιν/],
     exclude: /υγρ|θηκη|βρεγμ|πετσετ(?:ες|α)\s+υγρ/,
-    per: 'ρολό',
+    // One roll weighs 94 g, another 1 kg: per roll, four of 110 g (10,57 €/κιλό) were the best.
+    per: 'κιλό',
+    byWeight: true,
   },
   {
     id: 'dishwashing',
@@ -270,7 +279,7 @@ export const ESSENTIALS: EssentialDef[] = [
     label: 'Κασέρι, γραβιέρα, γκούντα',
     departments: [CHEESE],
     include: [/κασερι|γραβιερ|γκουντα|ημισκληρ|edam|εμμεναλ/],
-    exclude: /τριμμεν|αλειφ|πατατ|σνακ|τορτελ|πιτα|σαλτσ|κρεμα|τοστ\s+ψωμι|ποπ\s*κορν|chips/,
+    exclude: /γαλοπουλ|παριζ|ζαμπον|τριμμεν|αλειφ|πατατ|σνακ|τορτελ|πιτα|σαλτσ|κρεμα|τοστ\s+ψωμι|ποπ\s*κορν|chips/,
     per: 'κιλό',
   },
   {
@@ -278,7 +287,7 @@ export const ESSENTIALS: EssentialDef[] = [
     label: 'Στιγμιαίος καφές',
     departments: [BREAKFAST],
     include: [/nescafe|στιγμιαι|frappe|φραπε|φιλτρου\s+καφε|καφε\s+φιλτρου/],
-    exclude: /καψουλ|capsul|ροφημα|μιγμα|3\s*in\s*1|2\s*in\s*1|σοκολατ|γλυκ/,
+    exclude: /καψουλ|capsul|mocha|μοκα|φακελακ|ροφημα|μιγμα|3\s*in\s*1|2\s*in\s*1|σοκολατ|γλυκ/,
     per: 'κιλό',
   },
   {
@@ -311,11 +320,21 @@ const WINDOWS: Record<string, { min?: number; max?: number }> = {
   dishwashing: { min: 400, max: 2000 }, cheese: { min: 150, max: 1000 }, 'coffee-instant': { min: 50, max: 300 },
   'soft-drink': { min: 1000, max: 6000 },
 };
+const SHELVES: Record<string, string[]> = {
+  milk: ['dairy/milk'], bread: ['bakery/bread'], eggs: ['dairy/eggs'], feta: ['cheese/white/feta'], coffee: ['drinks/coffee/greek'],
+  'olive-oil': ['cooking/oil'], yoghurt: ['dairy/yogurt'], pasta: ['pasta/pasta'], chicken: ['meat/poultry'], mince: ['meat/meat'],
+  'toilet-paper': ['home/paper'], laundry: ['home/laundry/liquid', 'home/laundry/powder', 'home/laundry/capsules'],
+  sugar: ['cooking/sugar'], rice: ['pasta/rice'], butter: ['dairy/butter'], water: ['drinks/water'], cola: ['drinks/soft'],
+  beer: ['drinks/beer'], 'sunflower-oil': ['cooking/oil'], flour: ['cooking/flour'], tomato: ['cooking/sauces'], pulses: ['pasta/legumes'],
+  'kitchen-roll': ['home/paper'], dishwashing: ['home/kitchen/dishes'], cheese: ['cheese/yellow'],
+  'coffee-instant': ['drinks/coffee/instant', 'drinks/coffee/filter'], 'soft-drink': ['drinks/soft'], diapers: ['baby/nappies'],
+};
 const BRAND_KINDS = new Set(['olive-oil', 'sunflower-oil', 'coffee', 'coffee-instant', 'pasta', 'rice', 'sugar', 'flour',
   'pulses', 'tomato', 'laundry', 'dishwashing', 'toilet-paper', 'kitchen-roll']);
 const FRESH_KINDS = new Set(['chicken', 'mince', 'eggs', 'bread']);
 for (const d of ESSENTIALS) {
   d.window = WINDOWS[d.id];
+  d.shelves = SHELVES[d.id];
   if (BRAND_KINDS.has(d.id)) d.need = 'brand';
   else if (FRESH_KINDS.has(d.id)) d.need = 'none';
 }
@@ -334,8 +353,10 @@ export const headOf = (n: string): string => n.split(HEAD_SPLIT)[0];
 // Size gate for diapers: «Νο4», «No 4», «N.4», «Maxi» — but not «4-9kg».
 const DIAPER_SIZE_4 = /(?:^|[^a-zα-ω])(?:no|νο|n|ν)\s*\.?\s*4(?![0-9\-–.,])|(?:^|[^a-z])maxi(?![a-z])/;
 
-export function matchesEssential(def: EssentialDef, name: string | null | undefined, category: string | null | undefined): boolean {
+/** shelf: where its product stands («cheese/white/feta»); without one the name decides alone. */
+export function matchesEssential(def: EssentialDef, name: string | null | undefined, category: string | null | undefined, shelf?: string | null): boolean {
   if (!category || !def.departments.includes(category)) return false;
+  if (shelf && def.shelves && !def.shelves.some((s) => `${shelf}/`.startsWith(`${s}/`))) return false;
   const full = normalizeName(name);
   if (NOT_A_BASIC.test(full)) return false;
   const n = headOf(full);
@@ -372,6 +393,27 @@ export function isBrandRecognised(r: Recognition | null | undefined): boolean {
   return !!r && r.brandChains >= MIN_BRAND_CHAINS;
 }
 
+/** A maker as one key: «COCA-COLA» = «Coca Cola», «ΚΡΙ ΚΡΙ» = «Κρι-Κρι». */
+export const makerKey = (s: string): string =>
+  oneAlphabet(s).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-ZΑ-Ω0-9]/g, '');
+
+// No product of Lidl's and a third of Σκλαβενίτης' has a brand on record, but the store writes
+// it in the name: first («LURPAK Βούτυρο ανάλατο»), or in capitals inside it («Γκούντα ΝΟΥΝΟΥ
+// σε φέτες»). Without this Lidl had two basics in all (2026-12-24).
+const IN_CAPITALS = /^[^a-zα-ωά-ώ]*[A-ZΑ-ΩΆ-Ώ][^a-zα-ωά-ώ]*$/;
+
+/** The makers a name may be giving, as keys, longest first: «ΚΡΙ ΚΡΙ Στραγγιστό», «ΚΡΙ ΚΡΙ», «ΚΡΙ». */
+export function makersInName(name: string): string[] {
+  const words = name.trim().split(/\s+/);
+  const starts = (list: string[], most: number) =>
+    [3, 2, 1].filter((n) => n <= most).map((n) => makerKey(list.slice(0, n).join(' ')));
+  const at = words.findIndex((w) => w.length > 2 && IN_CAPITALS.test(w));
+  const inside = at > 0 && /[a-zα-ωά-ώ]{3}/.test(name) ? words.slice(at) : [];
+  const end = inside.findIndex((w) => !IN_CAPITALS.test(w));
+  const run = end < 0 ? inside.length : end;
+  return [...new Set([...starts(words, words.length - 1), ...starts(inside, run)])].filter((k) => k.length > 1);
+}
+
 export type EssentialRow = {
   id: string;
   productName: string;
@@ -380,8 +422,10 @@ export type EssentialRow = {
   supermarket: string | null;
   hotScore?: number | null;
   recognition?: Recognition | null;
-  /** The offer's description, for the store's own «Το κιλό» (lib/offer-unit). */
+  /** The offer's description, for the store's own «Το κιλό» or size (lib/offer-unit). */
   description?: string | null;
+  /** Its product's shelf, «cat/sub/leaf». */
+  shelf?: string | null;
 };
 
 export type EssentialPick<T> = {
@@ -401,14 +445,14 @@ export type PickOptions = {
   requireRecognised?: boolean;
 };
 
-function inWindow(def: EssentialDef, name: string, price: number, unit: UnitPrice | null): boolean {
+function inWindow(def: EssentialDef, { productName, description, discountedPrice: price }: EssentialRow, unit: UnitPrice | null): boolean {
   const w = def.window!;
   let size: number | null = null;
   if (def.per === 'μεζούρα') {
     // Washes: the pack price over the price per wash.
     size = unit && unit.per === 'μεζούρα' && unit.value > 0 ? Math.round(price / unit.value) : null;
   } else {
-    const q = netQuantity(name);
+    const q = netQuantity(sizedName(productName, description));
     size = q && q.per === def.per ? q.qty : null;
   }
   if (size == null) return false;
@@ -419,7 +463,8 @@ const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id 
 
 // One best offer per kind, in ESSENTIALS order. Best value = lowest price per
 // kilo/litre/piece among recognised offers; when none of them has a readable
-// unit the lowest shelf price; ties go to the hotter offer, then the id.
+// unit the lowest shelf price; ties go to the hotter offer, then the id. A price
+// only a store's members pay (Lidl Plus) is never the best of the week.
 export function pickEssentials<T extends EssentialRow>(
   rows: T[],
   defs: EssentialDef[] = ESSENTIALS,
@@ -431,11 +476,11 @@ export function pickEssentials<T extends EssentialRow>(
   for (const def of defs) {
     const cands: { row: T; unit: UnitPrice | null }[] = [];
     for (const row of scoped) {
-      if (!row.supermarket || !matchesEssential(def, row.productName, row.category)) continue;
+      if (!row.supermarket || priceCondition(row.description) || !matchesEssential(def, row.productName, row.category, row.shelf)) continue;
       if (requireRecognised && def.need !== 'none' && !(def.need === 'brand' ? isBrandRecognised(row.recognition) : isRecognised(row.recognition))) continue;
-      const unit = offerUnitPrice({ name: row.productName, price: row.discountedPrice, description: row.description });
+      const unit = (def.byWeight ? pricePerWeight : offerUnitPrice)({ name: row.productName, price: row.discountedPrice, description: row.description });
       // Sold by the kilo: the shopper takes as much as they want, no pack to measure.
-      if (def.window && !isPerKilo(row.description) && !inWindow(def, row.productName, row.discountedPrice, unit)) continue;
+      if (def.window && !isPerKilo(row.description) && !inWindow(def, row, unit)) continue;
       cands.push({ row, unit: unit && unit.per === def.per ? unit : null });
     }
     if (cands.length === 0) continue;

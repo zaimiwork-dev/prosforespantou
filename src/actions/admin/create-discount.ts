@@ -4,6 +4,7 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { revalidateTag } from 'next/cache';
+import { after } from 'next/server';
 import { discountInputSchema } from '@/lib/validations/discount-input';
 import * as Sentry from "@sentry/nextjs";
 import { sendAlertEmail } from '@/lib/email';
@@ -54,8 +55,8 @@ async function fireAlertsFor(discount: any) {
       data: { lastTriggeredAt: new Date() },
     });
 
-    // Send the alert email — non-blocking errors only log.
-    sendAlertEmail({
+    // Never throws: a failed email is reported by lib/email.
+    await sendAlertEmail({
       email: a.subscriber.email,
       unsubToken: a.subscriber.unsubToken,
       keyword: a.keyword,
@@ -65,7 +66,7 @@ async function fireAlertsFor(discount: any) {
       originalPrice: discount.originalPrice != null ? Number(discount.originalPrice) : null,
       discountPercent: discount.discountPercent != null ? Number(discount.discountPercent) : null,
       offerUrl: `${baseUrl}/offer/${discount.id}`,
-    }).catch(() => {});
+    });
   }
 }
 
@@ -118,6 +119,9 @@ export async function createDiscount(input: unknown) {
         data: {
           storeId: store.id,
           supermarket: data.supermarket,
+          // Its own source: as 'web' (the default) the store's next import
+          // ended it the same night, not having seen it on the store's site.
+          source: 'manual',
           productName: data.productName,
           category: data.category,
           originalPrice: data.originalPrice,
@@ -145,7 +149,8 @@ export async function createDiscount(input: unknown) {
         },
       });
 
-      fireAlertsFor(created).catch(() => {});
+      // after(): a promise nobody waits for is cut off when the answer is sent.
+      after(() => fireAlertsFor(created).catch((error) => { Sentry.captureException(error); }));
 
       revalidateTag('deals:default', 'max');
       return { success: true, id: created.id };

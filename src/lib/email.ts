@@ -11,6 +11,7 @@
 //                  but only delivers to the Resend account holder's email — use a
 //                  verified domain like 'alerts@prosforespantou.gr' for real users.
 //   EMAIL_REPLY_TO — defaults unset.
+//   OWNER_EMAIL  — who hears when something is really broken (sendOwnerMail).
 //
 // All templates render simple HTML + plain text fallback. No marketing tracking
 // pixels, no third-party loaders — keep the email lightweight and private.
@@ -37,9 +38,11 @@ interface SendArgs {
   subject: string;
   html: string;
   text: string;
+  /** Resend sends one email per key in 24 hours, whichever server asks. */
+  idempotencyKey?: string;
 }
 
-async function send({ to, subject, html, text }: SendArgs): Promise<{ ok: boolean; id?: string; error?: string }> {
+async function send({ to, subject, html, text, idempotencyKey }: SendArgs): Promise<{ ok: boolean; id?: string; error?: string }> {
   const c = client();
   if (!c) {
     // Dev fallback — keep the flow working without the SDK.
@@ -54,7 +57,7 @@ async function send({ to, subject, html, text }: SendArgs): Promise<{ ok: boolea
       html,
       text,
       ...(REPLY_TO ? { replyTo: REPLY_TO } : {}),
-    });
+    }, idempotencyKey ? { idempotencyKey } : undefined);
     if (r.error) {
       Sentry.captureMessage(`Resend error: ${r.error.message}`, 'warning');
       return { ok: false, error: r.error.message };
@@ -94,8 +97,8 @@ function wrap(bodyHtml: string, footerHtml: string, preheader?: string): string 
 
 // ── Templates ────────────────────────────────────────────────────────────────
 
-// `newsletter`: the address is already confirmed (it watches products) and now
-// asks for the daily offers email — the link adds it to that list.
+// `newsletter`: asked for in the daily offers form — the click on the link adds
+// the address to that list (actions/subscribe).
 export async function sendConfirmationEmail(to: string, confirmToken: string, unsubToken: string, opts: { newsletter?: boolean } = {}) {
   const confirmUrl = `${BASE_URL}/subscribe/confirm?token=${encodeURIComponent(confirmToken)}${opts.newsletter ? '&list=newsletter' : ''}`;
   const unsubUrl = `${BASE_URL}/subscribe/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
@@ -128,6 +131,9 @@ ${confirmUrl}
     subject: 'Επιβεβαίωσε την εγγραφή σου στο Προσφορές Παντού',
     html: wrap(body, footer),
     text,
+    // Anybody can type a stranger's address into our forms again and again: that
+    // stranger gets this once a day, not once per try.
+    idempotencyKey: `confirm${opts.newsletter ? '-newsletter' : ''}-${confirmToken}`,
   });
 }
 
@@ -285,6 +291,19 @@ export async function sendNewsletter(
     }
   }
   return { sent, failed, errors };
+}
+
+// ── To the owner, when something is really broken (lib/alarm) ────────────────
+
+/** OWNER_EMAIL is a setting of Vercel and GitHub, never written in this public repository. */
+export async function sendOwnerMail(m: { subject: string; text: string }): Promise<{ ok: boolean; error?: string }> {
+  const to = process.env.OWNER_EMAIL;
+  if (!to) return { ok: false, error: 'OWNER_EMAIL is not set' };
+  const html = m.text.split('\n\n').map((part) => {
+    const [first, ...rest] = escapeHtml(part).split('\n');
+    return `<p style="margin:0 0 18px">${rest.length ? `<strong>${first}</strong><br>${rest.join('<br>')}` : first}</p>`;
+  }).join('');
+  return await send({ to, subject: m.subject, html: wrap(html, 'Sent by the app itself.'), text: m.text });
 }
 
 function escapeHtml(s: string): string {

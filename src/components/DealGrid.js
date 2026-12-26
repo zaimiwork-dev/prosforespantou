@@ -31,6 +31,7 @@ export function DealGrid({
   emptyTitle,
   emptyText,
   onClearFilters,
+  onRetry,
   showCompletionMessage = true,
   list,
 }) {
@@ -73,6 +74,11 @@ export function DealGrid({
         {onClearFilters && (
           <button type="button" className="btn btn-primary btn-sm" onClick={onClearFilters} style={{ marginTop: 16 }}>
             Καθαρισμός φίλτρων
+          </button>
+        )}
+        {onRetry && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={onRetry} style={{ marginTop: 16 }}>
+            Δοκιμή ξανά
           </button>
         )}
       </div>

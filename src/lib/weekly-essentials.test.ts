@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { ESSENTIALS, essentialContenders, matchesEssential, pickEssentials, isRecognised, type Recognition } from './weekly-essentials';
+import { isBrowsePath } from './browse-tree';
+import { ESSENTIALS, essentialContenders, makerKey, makersInName, matchesEssential, pickEssentials, isRecognised, type Recognition } from './weekly-essentials';
 
 const def = (id: string) => {
   const d = ESSENTIALS.find((e) => e.id === id);
@@ -65,6 +66,33 @@ describe('matchesEssential — the false positives measured on the live set stay
   });
 });
 
+describe('matchesEssential — the shelf (names of 2026-12-24)', () => {
+  const CHEESE = 'Τυριά & Αλλαντικά';
+  it('a basic stands on its own shelf: sausages with feta are no feta', () => {
+    expect(matchesEssential(def('feta'), 'ΜΟΥΤΕΒΕΛΗΣ Λουκάνικα Χωριάτικα Φέτα & Λιαστή Τομάτα 360gr', CHEESE, 'cheese/deli')).toBe(false);
+    expect(matchesEssential(def('feta'), 'Φέτα Π.Ο.Π. Αμφιλοχίας Γη δοχείο', CHEESE, 'cheese/white/feta')).toBe(true);
+    expect(matchesEssential(def('cheese'), 'CRETA FARMS ΛΟΥΚ.ΧΩΡΙΑΤ.ΓΡΑΒΙΕΡΑ 400ΓΡ.', CHEESE, 'cheese/deli')).toBe(false);
+    expect(matchesEssential(def('milk'), 'ΓΑΛΑΞΙΑΣ ΒΟΥΤΥΡΟ SOFT 40% 250ΓΡ.', 'Γαλακτοκομικά & Είδη Ψυγείου', 'dairy/butter')).toBe(false);
+    expect(matchesEssential(def('soft-drink'), 'Monster Ultra Ruby Fantasy 500ml', 'Κάβα', 'drinks/energy')).toBe(false);
+  });
+  it('any kind of its shelf is good, and without a shelf the name decides alone', () => {
+    for (const shelf of ['cheese/yellow', 'cheese/yellow/graviera', null, undefined]) expect(matchesEssential(def('cheese'), 'Γραβιέρα Κρήτης ΠΟΠ', CHEESE, shelf)).toBe(true);
+    expect(matchesEssential(def('rice'), 'Ρύζι Γλασέ 500γρ', 'Είδη Παντοπωλείου', 'pasta/rice-cakes')).toBe(false);
+  });
+  it('every basic has a shelf of the tree', () => {
+    for (const d of ESSENTIALS) {
+      expect(d.shelves?.length, d.id).toBeGreaterThan(0);
+      for (const s of d.shelves ?? []) expect(isBrowsePath(...(s.split('/') as [string, string, string?])), s).toBe(true);
+    }
+  });
+  it('a set with cheese, a burger, liquid egg and a sweet coffee drink are no basics', () => {
+    expect(matchesEssential(def('cheese'), 'COMBI Σετ Γαλοπούλα Καπνιστή και Τυρί Edam 280g', CHEESE, 'cheese/yellow/edam')).toBe(false);
+    expect(matchesEssential(def('chicken'), 'ΠΙΝΔΟΣ Μπιφτέκι Κοτόπουλο Grill 400gr', 'Κρέας & Ψάρι', 'meat/poultry')).toBe(false);
+    expect(matchesEssential(def('eggs'), 'ΧΡΥΣΑ ΑΥΓΑ ΑΣΠΡΑΔΙ ΝΩΠΟ ΠΑΣΤΕΡΙΩΜΕΝΟ 500ml', 'Γαλακτοκομικά & Είδη Ψυγείου', 'dairy/eggs')).toBe(false);
+    expect(matchesEssential(def('coffee-instant'), 'Nescafe Στιγμιαίος Καφές Mocha KitKat σε φακελάκια 7x21gr', 'Πρωινό & Ροφήματα', 'drinks/coffee/instant')).toBe(false);
+  });
+});
+
 describe('isRecognised — the «a product people know» rule', () => {
   const r = (productChains: number, brandChains: number, comparisonCount = 0): Recognition => ({ productChains, brandChains, comparisonCount });
   it('passes a product sold at two chains, or a brand with products at three', () => {
@@ -78,6 +106,42 @@ describe('isRecognised — the «a product people know» rule', () => {
     expect(isRecognised(r(0, 0))).toBe(false);
     expect(isRecognised(null)).toBe(false);
     expect(isRecognised(undefined)).toBe(false);
+  });
+});
+
+describe('pickEssentials — kitchen paper is compared by weight', () => {
+  const roll = (id: string, productName: string, discountedPrice: number, description?: string) => ({
+    id, productName, discountedPrice, description, category: 'Είδη Καθαρισμού & Σπιτιού', supermarket: 'x', shelf: 'home/paper',
+    recognition: { productChains: 3, brandChains: 5, comparisonCount: 1 },
+  });
+  it('one big roll beats four thin ones that cost less each', () => {
+    const [pick] = pickEssentials([
+      roll('thin', 'ZEWA Wisch & Weg Χαρτί Κουζίνας Half Sheet 4x110g', 4.65),
+      roll('small', 'SOFTEX ProEco Χαρτί Κουζίνας 433g', 1.89),
+      roll('big', 'SOFTEX Ρολό κουζίνας Pro+ 3φυλλο', 2.15, '600 g'),
+      roll('none', 'Ρολό Κουζίνας', 0.99),
+    ], [def('kitchen-roll')]);
+    expect(pick.deal.id).toBe('big');
+    expect(pick.unit).toEqual({ per: 'κιλό', value: 3.58 });
+  });
+});
+
+describe('makersInName — the maker of a product that has no brand on record', () => {
+  it('is what the name begins with, longest first', () => {
+    expect(makersInName('ΚΡΙ ΚΡΙ Στραγγιστό γιαούρτι 5%')).toEqual(['ΚΡΙΚΡΙΣΤΡΑΓΓΙΣΤΟ', 'ΚΡΙΚΡΙ', 'ΚΡΙ']);
+    expect(makersInName('LURPAK Βούτυρο ανάλατο')).toEqual(['LURPAKΒΟΥΤΥΡΟ', 'LURPAK']);
+    expect(makersInName('ΑΒΕΖ ΠΕΝΝΕΣ ΡΙΓΕ 500ΓΡ.')).toEqual(['ΑΒΕΖΠΕΝΝΕΣΡΙΓΕ', 'ΑΒΕΖΠΕΝΝΕΣ', 'ΑΒΕΖ']);
+    expect(makersInName('SOFTEX')).toEqual([]);
+  });
+  it('or stands in capitals inside it', () => {
+    expect(makersInName('Γκούντα ΝΟΥΝΟΥ σε φέτες 350g')).toContain('ΝΟΥΝΟΥ');
+    expect(makersInName('Κοτόπουλο Στήθος MIMIKOS φιλέτο 650g')).toContain('MIMIKOS');
+    expect(makersInName('Γραβιέρα ΚΡΗΤΩΝ ΠΑΡΑΔΟΣΗ με Pesto 200g')).toContain('ΚΡΗΤΩΝΠΑΡΑΔΟΣΗ');
+  });
+  it('is one key however the store types it', () => {
+    expect(makerKey('COCA-COLA')).toBe(makerKey('Coca Cola'));
+    expect(makerKey("L'Oréal")).toBe('LOREAL');
+    expect(makersInName('OΛΥΜΠΟΣ Φυσικός χυμός')).toContain(makerKey('Όλυμπος')); // a Latin O
   });
 });
 
@@ -128,6 +192,14 @@ describe('pickEssentials', () => {
     expect(picks[0].chainCount).toBe(3);
   });
 
+  it('reads the size the store wrote beside the name (Lidl never writes one in the name)', () => {
+    const yoghurt = { ...row('kri', 'lidl', 'ΚΡΙ ΚΡΙ Στραγγιστό γιαούρτι 5%', 3.56), description: 'Κάθε συσκ. 1 kg' };
+    expect(pickEssentials([yoghurt])).toMatchObject([{ id: 'yoghurt', unit: { per: 'κιλό', value: 3.56 } }]);
+    // A cup of 100 g is no weekly pack, and a name without any size says nothing.
+    expect(pickEssentials([{ ...yoghurt, description: '100 g' }])).toEqual([]);
+    expect(pickEssentials([{ ...yoghurt, description: null }])).toEqual([]);
+  });
+
   it('an own label that is cheaper per kilo does not win: the recognised product does', () => {
     const CH = 'Τυριά & Αλλαντικά';
     const picks = pickEssentials([
@@ -145,6 +217,12 @@ describe('pickEssentials', () => {
     expect(picks[0].deal.id).toBe('loose');
     expect(picks[0].unit).toEqual({ per: 'κιλό', value: 9.35 });
     expect(pickEssentials([{ ...loose, description: 'SUPER ΤΙΜΗ' }])).toEqual([]);
+  });
+
+  it('a price only a store’s members pay is never the best of the week', () => {
+    const plus = { ...row('plus', 'lidl', 'Γάλα Πλήρες 1lt', 0.79), description: 'Με Lidl Plus, έως 3 συσκευασίες · 1lt' };
+    expect(pickEssentials([plus, row('a', 'ab', 'Γάλα Ελαφρύ 1lt', 1.09)])[0].deal.id).toBe('a');
+    expect(pickEssentials([plus])).toEqual([]);
   });
 
   it('a kind with only unrecognised offers is left out, not filled with them', () => {

@@ -13,7 +13,7 @@
 //
 // Strip-safe (no enums) and explicit .ts extensions: scripts may import it.
 import { dedupeDeals } from './dedupe-deals.ts';
-import { capPerFamily } from './deal-family.ts';
+import { capPerFamily, familyKey } from './deal-family.ts';
 import { DEPT_PRIOR } from './hotness.ts';
 import { baselineForCard } from './baseline-price.ts';
 import { DEPARTMENTS } from './categories.ts';
@@ -121,17 +121,26 @@ export function displayedSaving(row: {
   return baseline ? { percent: baseline.percent, euros: baseline.price - price } : null;
 }
 
-// At most `perChain` rows per chain, order kept. Pools arrive ranked by
-// hotScore, and hotScore favours whichever chain has the most comparison
-// coverage (measured 2026-11-11: a 40-row «Καθαριστικά» pool left room for only
-// two chains, so the rail came out 8 My Market + 2 Μασούτης). Balancing the
-// POOL first gives pickRail every chain's best rows to choose from.
-export function balanceByChain<T extends { supermarket: string | null }>(rows: T[], perChain: number): T[] {
+// At most `perChain` rows per chain (of them `perFamily` of one brand), order
+// kept. Pools arrive ranked by hotScore, and hotScore favours whichever chain has
+// the most comparison coverage (measured 2026-11-11: a 40-row «Καθαριστικά» pool
+// left room for only two chains, so the rail came out 8 My Market + 2 Μασούτης).
+// Give it ALL the ranked rows: cut to «the hottest 150» first, a chain that is not
+// among them stays out, and a shopper who follows only that chain sees no rail.
+export function balanceByChain<T extends { supermarket: string | null; productName?: string | null }>(rows: T[], perChain: number, perFamily = Infinity): T[] {
   const used = new Map<string, number>();
+  const brands = new Map<string, number>();
   return rows.filter((d) => {
     const chain = d.supermarket ?? '';
     const n = used.get(chain) ?? 0;
     if (n >= perChain) return false;
+    const family = perFamily < Infinity ? familyKey(d.productName) : null;
+    if (family) {
+      const key = `${chain}|${family}`;
+      const same = brands.get(key) ?? 0;
+      if (same >= perFamily) return false;
+      brands.set(key, same + 1);
+    }
     used.set(chain, n + 1);
     return true;
   });

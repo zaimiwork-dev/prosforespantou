@@ -10,6 +10,7 @@ import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { PRICE_FOR_ALL } from '@/lib/offer-kinds';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
 import { rankCatalogRows, recallCatalogSearch } from '@/lib/catalog-search';
@@ -34,7 +35,6 @@ export type ProductListInput = z.input<typeof Input>;
 // today are dropped, without pricing 1,800 candidates.
 const EXAMINE = 1200;
 const RETIRED = [...RETIRED_SUPERMARKET_IDS] as string[];
-const NOT_POINTS = { OR: [{ offerType: null }, { offerType: { not: 'points' } }] };
 
 type Row = {
   id: string;
@@ -78,7 +78,21 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
     const where: Record<string, unknown> = { mergedIntoId: null, browseCat: cat };
     if (sub) where.browseSub = sub;
     if (leaf) where.browseLeaf = leaf;
-    const rows = await prisma.product.findMany({ where, select: base, take: 3000 });
+    // What is on offer first: «Γενικό καθάρισμα» holds 2,050 products, and the
+    // cut below kept any 1,200 of them.
+    const live = await prisma.discount.findMany({
+      where: activePublicDealWhere(now, { product: where }),
+      orderBy: [{ hotScore: 'desc' }, { id: 'asc' }],
+      select: { productId: true },
+    });
+    const onOffer = [...new Set(live.flatMap((d) => d.productId ?? []))].slice(0, EXAMINE);
+    const [offered, others] = await Promise.all([
+      onOffer.length > 0 ? prisma.product.findMany({ where: { id: { in: onOffer } }, select: base }) : [],
+      onOffer.length < EXAMINE
+        ? prisma.product.findMany({ where: { ...where, id: { notIn: onOffer } }, select: base, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: EXAMINE - onOffer.length })
+        : [],
+    ]);
+    const rows = [...offered, ...others];
     ranked = rows.map((p) => ({ p: { ...p, discounts: [] }, score: 0 }));
   }
   ranked = ranked.slice(0, EXAMINE);
@@ -87,11 +101,11 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
 
   const [offers, shelf, maps] = await Promise.all([
     prisma.discount.findMany({
-      where: activePublicDealWhere(now, { AND: [NOT_POINTS], productId: { in: ids }, supermarket: { notIn: RETIRED } }),
+      where: activePublicDealWhere(now, { AND: [PRICE_FOR_ALL], productId: { in: ids }, supermarket: { notIn: RETIRED } }),
       select: { id: true, productId: true, supermarket: true, discountedPrice: true, originalPrice: true, discountPercent: true, validUntil: true, chainItemcode: true },
     }),
     // Each store's latest regular price, only while the store still lists it
-    // (lib/shelf-comparison: not seen for a month = no longer sold).
+    // (lib/shelf-comparison).
     prisma.$queryRaw<{ pid: string; chain: string; code: string | null; price: number }[]>`
       SELECT DISTINCT ON (product_id, supermarket) product_id::text AS pid, supermarket AS chain, chain_itemcode AS code, price::float AS price
       FROM price_snapshots

@@ -290,11 +290,9 @@ async function run() {
   let cacheDeleted = 0;
   for (const r of different) {
     await prisma.chainProductMapping.delete({ where: { id: r.mappingId } });
-    const res = await prisma.discount.updateMany({
-      where: { supermarket: r.chain, chainItemcode: r.itemcode, productId: r.productId },
-      data: { productId: null },
-    });
-    unlinked += res.count;
+    // Raw SQL: Prisma would also move updated_at, «the store still had this offer».
+    unlinked += await prisma.$executeRaw`UPDATE discounts SET product_id = NULL
+      WHERE supermarket = ${r.chain} AND chain_itemcode = ${r.itemcode} AND product_id = ${r.productId}::uuid`;
     // The name cache would bind the same names to the same product on the next
     // offer run (ingest-offers step 3) — drop those rows too.
     const names = [...new Set([r.offerName, ...(offerNamesOf.get(`${r.chain}::${r.itemcode}`) ?? [])])];

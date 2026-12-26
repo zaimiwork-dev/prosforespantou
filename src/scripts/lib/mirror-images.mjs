@@ -13,8 +13,9 @@
 // the original URLs untouched and raises a report warning — image mirroring is
 // progressive enhancement, never a reason to fail an ingest.
 //
-// Object paths are deterministic (sha1 of the source URL), so re-runs cheaply
-// HEAD the public URL and skip images that are already mirrored. Offers that
+// Object paths are deterministic (sha1 of the source URL), so a re-run skips the
+// images that are already mirrored: it reads the list of what is stored (R2), and
+// asks for each photo that is not on it with a HEAD of its public URL. Offers that
 // repeat across weeks reuse the same object — the bucket grows only with
 // genuinely new artwork.
 
@@ -99,6 +100,18 @@ export function publicUrlFor(storageUrl, path) {
   return `${storageUrl}/storage/v1/object/public/${BUCKET}/${path}`;
 }
 
+// What kind of picture a file is, by its first bytes. Null = not one we know.
+/** @param {Buffer} bytes */
+export function pictureType(bytes) {
+  const at = (from, to) => bytes.toString('latin1', from, to);
+  if (at(0, 3) === '\xff\xd8\xff') return 'image/jpeg';
+  if (at(0, 4) === '\x89PNG') return 'image/png';
+  if (at(0, 4) === 'RIFF' && at(8, 12) === 'WEBP') return 'image/webp';
+  if (at(0, 4) === 'GIF8') return 'image/gif';
+  if (at(4, 12) === 'ftypavif') return 'image/avif';
+  return null;
+}
+
 // Mirror every item whose imageUrl matches `match` and rewrite it in place.
 // Never throws for per-image failures — those keep their original URL and are
 // counted. Returns { enabled, attempted, mirrored, reused, failed, warnings }.
@@ -106,11 +119,13 @@ export function publicUrlFor(storageUrl, path) {
 // `maxNew` caps fresh downloads per run (HEAD-reuses are free and uncapped) —
 // for callers on a serverless clock (the masoutis Vercel cron, 300s): the
 // first run mirrors a slice, every run after that picks up where it left off,
-// and within a few days the whole catalog is HEAD-reuse.
+// and within a few days the whole catalog is HEAD-reuse. `until` (a time in ms)
+// ends fresh downloads the same way.
 // `rewrite` maps a source URL to the variant worth keeping forever (e.g.
 // mymarket medium → original) before download/hashing.
 // `concurrency` / MIRROR_CONCURRENCY controls parallel HEAD/download/upload
 // workers; maxNew is still shared across the whole run.
+// `listFrom`: with fewer photos than this the list is not worth reading.
 export async function mirrorImages({
   chain,
   items,
@@ -118,10 +133,13 @@ export async function mirrorImages({
   headers = {},
   paceMs = 150,
   maxNew = Infinity,
+  until = Infinity,
   rewrite = null,
   concurrency = parseInt(process.env.MIRROR_CONCURRENCY || '3', 10),
+  listFrom = 100,
 }) {
-  const result = { enabled: false, attempted: 0, mirrored: 0, reused: 0, failed: 0, skipped: 0, shrunk: 0, warnings: [] };
+  // refused: [{ item, status }], the photos the store's server answered with an error.
+  const result = { enabled: false, attempted: 0, mirrored: 0, reused: 0, failed: 0, skipped: 0, shrunk: 0, refused: [], warnings: [] };
 
   const backend = resolveMirrorBackend();
   if (!backend) {
@@ -148,6 +166,18 @@ export async function mirrorImages({
     candidates.push({ item, src, publicUrl: backend.publicUrlFor(path), path });
   }
 
+  // Asked for one by one, My Market's 5,609 photos took 394 s to say «all there»
+  // (2026-12-25); the list of its 15,706 is 16 requests. The list only saves
+  // questions: a photo not on it, or a list that cannot be read, is asked for.
+  let stored = new Set();
+  if (backend.listKeys && candidates.length >= listFrom) {
+    try {
+      stored = await backend.listKeys({ prefix: `${chain}/` });
+    } catch (e) {
+      console.log(`   ⚠️ list of stored photos not read (${e.message}): asking for each one`);
+    }
+  }
+
   let lastError = null;
   let nextIndex = 0;
   let freshDownloadsReserved = 0;
@@ -161,22 +191,28 @@ export async function mirrorImages({
     try {
       // Already mirrored on a previous run? Public-bucket HEAD needs no auth.
       // Per-request timeouts so one hung fetch can't stall the whole run.
-      const head = await fetch(publicUrl, { method: 'HEAD', signal: AbortSignal.timeout(10000) });
-      if (head.ok) {
+      if (stored.has(path) || (await fetch(publicUrl, { method: 'HEAD', signal: AbortSignal.timeout(10000) })).ok) {
         item.imageUrl = publicUrl;
         result.reused++;
         return;
       }
 
-      if (freshDownloadsReserved >= maxNew) { result.skipped++; return; }
+      if (freshDownloadsReserved >= maxNew || Date.now() >= until) { result.skipped++; return; }
       freshDownloadsReserved++;
 
       const dl = await fetch(src, { headers, redirect: 'follow', signal: AbortSignal.timeout(15000) });
-      const contentType = dl.headers.get('content-type') || '';
-      if (!dl.ok) throw new Error(`download HTTP ${dl.status}`);
+      if (!dl.ok) {
+        result.refused.push({ item, status: dl.status });
+        throw new Error(`download HTTP ${dl.status}`);
+      }
       // Akamai block pages come back 200 text/html — never publish those.
-      if (!contentType.startsWith('image/')) throw new Error(`not an image (${contentType.split(';')[0]})`);
+      const label = dl.headers.get('content-type')?.split(';')[0];
+      if (label && !label.startsWith('image/')) throw new Error(`not an image (${label})`);
       const bytes = Buffer.from(await dl.arrayBuffer());
+      // Discount Markt's server names no type for its .webp files: 92 of its 153
+      // photos were refused on 2026-12-24. The file itself says what it is.
+      const contentType = label || pictureType(bytes);
+      if (!contentType) throw new Error('not an image (no type, and the file is not one)');
       if (bytes.byteLength < 100) throw new Error(`suspiciously small body (${bytes.byteLength} bytes)`);
 
       // Downscale before storing: the image optimizer is off, so whatever
@@ -213,7 +249,7 @@ export async function mirrorImages({
     );
   }
   console.log(
-    `   🖼️ image mirror: ${result.mirrored} uploaded, ${result.reused} already mirrored, ${result.failed} failed, ${result.skipped} deferred (of ${result.attempted})`
+    `   🖼️ image mirror: ${result.mirrored} uploaded, ${result.reused} already mirrored, ${result.failed} failed${lastError ? ` (last: ${lastError})` : ''}, ${result.skipped} deferred (of ${result.attempted})`
   );
   return result;
 }

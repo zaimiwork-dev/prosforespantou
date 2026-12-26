@@ -8,15 +8,24 @@
 // See src/scripts/adapters/CONTRACT.md for the OfferItem shape.
 
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { computeHotScore } from '../../lib/hotness.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
+import { isPriceForAll } from '../../lib/offer-kinds.ts';
 import { isUniversalGtin } from '../../lib/gtin.ts';
+import { oneAlphabet } from '../../lib/one-alphabet.ts';
 import { sizeConflict, sizeLinkAction } from '../../lib/pack-info.ts';
-import { productIdByBarcode, productIdsByBarcode } from '../../lib/barcode-products.ts';
-import { snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, offerReappeared } from './snapshot-seen.mjs';
+import { productIdsByBarcode } from '../../lib/barcode-products.ts';
+import { chunked, snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, isOffersOwnReading, isPlainOffer, offerReappeared } from './snapshot-seen.mjs';
+import { PART, readAhead } from './read-ahead.mjs';
 import { pickUnchanged, saveUnchanged } from './unchanged-offers.mjs';
 import { revalidateSite } from './revalidate-site.mjs';
+
+// CAPTURE_DIR = only look (the daily data check). Every store reader loads this file
+// before it reads its own switches, so a forgotten DRY_RUN writes nothing either
+// (2026-12-25: such a look copied 17 photos into our storage).
+if (process.env.CAPTURE_DIR) process.env.DRY_RUN = '1';
 
 // Chain slug → Store.name (must match what's already in the DB).
 export const SM_MAPPING = {
@@ -70,7 +79,7 @@ export async function withDbRetry(label, fn) {
       // 2026-09-09: five nightly jobs died on one Supabase pooler blip whose
       // errors (EAUTHQUERY, "auth_query secret check timed out", "canceling
       // statement due to statement timeout") matched none of the old patterns.
-      const transient = /EAUTHTIMEOUT|EAUTHQUERY|ECONNREFUSED|ECONNRESET|ETIMEDOUT|Connection terminated|auth_query|statement timeout|08006|57014/i.test(e.message || '');
+      const transient = /EAUTHTIMEOUT|EAUTHQUERY|ECONNREFUSED|ECONNRESET|ETIMEDOUT|Connection terminated|closed the connection|socket|auth_query|statement timeout|08006|57014/i.test(e.message || '');
       if (!transient || attempt >= RETRY_DELAYS.length) throw e;
       const delay = RETRY_DELAYS[attempt];
       console.log(`   ⏳ DB hiccup on ${label} — retry ${attempt + 1} in ${delay / 1000}s`);
@@ -89,9 +98,17 @@ export async function withDbRetry(label, fn) {
 const productInfo = new Map();
 async function productInfoOf(prisma, productId) {
   if (!productInfo.has(productId)) {
-    productInfo.set(productId, await prisma.product.findUnique({ where: { id: productId }, select: { name: true, unitInfo: true } }));
+    productInfo.set(productId, await withDbRetry('size of a product', () => prisma.product.findUnique({ where: { id: productId }, select: { name: true, unitInfo: true } })));
   }
   return productInfo.get(productId);
+}
+async function loadProductInfo(prisma, ids) {
+  const need = [...ids].filter((id) => !productInfo.has(id));
+  for (let i = 0; i < need.length; i += 500) {
+    const rows = await withDbRetry('size preload products', () => prisma.product.findMany({
+      where: { id: { in: need.slice(i, i + 500) } }, select: { id: true, name: true, unitInfo: true } }));
+    for (const r of rows) productInfo.set(r.id, { name: r.name, unitInfo: r.unitInfo });
+  }
 }
 async function preloadProductInfo(prisma, chain, items) {
   const codes = items.map((i) => (i.chainItemcode != null ? String(i.chainItemcode) : null)).filter(Boolean);
@@ -108,12 +125,7 @@ async function preloadProductInfo(prisma, chain, items) {
       where: { supermarket: chain, rawName: { in: names.slice(i, i + 500) } }, select: { productId: true } }));
     for (const r of rows) ids.add(r.productId);
   }
-  const need = [...ids].filter((id) => !productInfo.has(id));
-  for (let i = 0; i < need.length; i += 500) {
-    const rows = await withDbRetry('size preload products', () => prisma.product.findMany({
-      where: { id: { in: need.slice(i, i + 500) } }, select: { id: true, name: true, unitInfo: true } }));
-    for (const r of rows) productInfo.set(r.id, { name: r.name, unitInfo: r.unitInfo });
-  }
+  await loadProductInfo(prisma, ids);
   return mappings;
 }
 // 'allow' | 'log' | 'refuse' — see sizeLinkAction in lib/pack-info.
@@ -130,26 +142,25 @@ async function sizeAction(prisma, item, productId, provenByBarcode) {
 // ── Per-item match: barcode-first waterfall, never invents a Product ─────────
 // Returns { productId } or { productId: null } (→ caller routes to Review Queue).
 // When dryRun is true, performs only reads — never writes mappings/cache.
-async function matchItem(prisma, item, chain, dryRun) {
+// known: the answers for this item's part of the list (lib/read-ahead).
+async function matchItem(prisma, item, chain, dryRun, known) {
   let sizeRefused = false; // a name-based link was refused for its pack size
   // Bind a chain SKU → Product mapping so future runs hit step 1 directly.
   async function bind(productId, via) {
     if (dryRun || !item.chainItemcode) return;
     const stamp = { matchedVia: via, verifiedAt: new Date() };
-    await prisma.chainProductMapping.upsert({
+    known.savedMapping(await withDbRetry(`map ${item.name}`, () => prisma.chainProductMapping.upsert({
       where: { supermarket_chainItemcode: { supermarket: chain, chainItemcode: String(item.chainItemcode) } },
       create: { supermarket: chain, chainItemcode: String(item.chainItemcode), productId, ...stamp },
       // A barcode match is proof and may overwrite anything. A name match must
       // never downgrade a mapping that was previously proven by GTIN.
       update: via === 'barcode' ? { productId, ...stamp } : { productId },
-    });
+    })));
   }
 
   // 1. Known chain SKU → instant hit, no work.
   if (item.chainItemcode) {
-    const mapping = await prisma.chainProductMapping.findUnique({
-      where: { supermarket_chainItemcode: { supermarket: chain, chainItemcode: String(item.chainItemcode) } },
-    });
+    const mapping = known.mappingOf(item);
     if (mapping) {
       // A step-1 hit used to return immediately and never re-verify, so
       // `matchedVia` was stamped ONLY on the run that first created the
@@ -162,15 +173,15 @@ async function matchItem(prisma, item, chain, dryRun) {
       const itemBarcode = matchableBarcode(item.barcode);
       if (itemBarcode && mapping.matchedVia !== 'barcode') {
         // Main GTIN, alias, or a merged record's — always the live Product (lib/barcode-products).
-        const byBarcodeId = await productIdByBarcode(prisma, itemBarcode);
-        const byBarcode = byBarcodeId ? { id: byBarcodeId } : null;
-        if (byBarcode && byBarcode.id === mapping.productId) {
+        const byBarcode = known.productOf(itemBarcode);
+        if (byBarcode && byBarcode === mapping.productId) {
           // Same product, now proven. Stamp it.
           if (!dryRun) {
-            await prisma.chainProductMapping.update({
+            await withDbRetry(`stamp ${item.name}`, () => prisma.chainProductMapping.update({
               where: { id: mapping.id },
               data: { matchedVia: 'barcode', verifiedAt: new Date() },
-            });
+            }));
+            known.savedMapping({ ...mapping, matchedVia: 'barcode' });
           }
           return { productId: mapping.productId, via: 'mapping', restamped: true };
         }
@@ -179,8 +190,8 @@ async function matchItem(prisma, item, chain, dryRun) {
           // mapping. A barcode is proof and may overwrite anything (the
           // never-downgrade rule only forbids the reverse), so rebind — this is
           // exactly the stale name-match the provenance work exists to correct.
-          await bind(byBarcode.id, 'barcode');
-          return { productId: byBarcode.id, via: 'mapping', rebound: true };
+          await bind(byBarcode, 'barcode');
+          return { productId: byBarcode, via: 'mapping', rebound: true };
         }
         // Barcode unknown to the catalog → nothing proven, leave the mapping.
       }
@@ -195,7 +206,7 @@ async function matchItem(prisma, item, chain, dryRun) {
   // 2. Barcode → canonical Product. Record a mapping so step 1 hits next time.
   const barcode = matchableBarcode(item.barcode);
   if (barcode) {
-    const productId = await productIdByBarcode(prisma, barcode);
+    const productId = known.productOf(barcode);
     if (productId) {
       // GTIN-proven: never refused, only reported.
       const act = await sizeAction(prisma, item, productId, true);
@@ -205,15 +216,13 @@ async function matchItem(prisma, item, chain, dryRun) {
   }
 
   // 3. MatchCache — a name match a previous LLM run already resolved.
-  const cached = await prisma.matchCache.findUnique({
-    where: { rawName_supermarket: { rawName: item.name, supermarket: chain } },
-  });
+  const cached = known.cached(item);
   if (cached) {
     if ((await sizeAction(prisma, item, cached.productId, false)) === 'refuse') {
       sizeRefused = true; // no bind, no lastUsedAt bump: the cache row is stale
     } else {
       if (!dryRun) {
-        await prisma.matchCache.update({ where: { id: cached.id }, data: { lastUsedAt: new Date() } });
+        await withDbRetry(`cache ${item.name}`, () => prisma.matchCache.update({ where: { id: cached.id }, data: { lastUsedAt: new Date() } }));
       }
       await bind(cached.productId, 'cache');
       return { productId: cached.productId, via: 'cache' };
@@ -230,6 +239,11 @@ function normalizeOfferType(raw, originalPrice) {
   // the price is the regular one, the reward is card points. Its own kind so
   // cards can say so and no promo-price snapshot is written for it.
   if (value === 'points') return 'points';
+  // A price for members of the store's programme only (Lidl Plus), said beside
+  // it in the description and kept out of comparisons (lib/offer-kinds).
+  if (value === 'member') return 'member';
+  // A price of the e-shop alone («Μόνο online»), the same way.
+  if (value === 'online') return 'online';
   if (value === 'strikethrough') return 'strikethrough';
   if (value === 'mono' || value === 'multibuy') return 'mono';
 
@@ -281,7 +295,7 @@ function offerData(item, productId, storeId, chain, source, now, unmappedLabels)
   const { dept, mapped } = categorizeForChain(chain, item.name, nativeCat);
   if (!mapped && nativeCat && hasChainMap(chain) && unmappedLabels) unmappedLabels.add(nativeCat);
   return {
-    productName: item.name,
+    productName: oneAlphabet(item.name),
     category: dept,
     subcategory: nativeCat,
     discountedPrice: item.price,
@@ -359,7 +373,9 @@ async function writeUnchanged(prisma, items, mappings, storeId, chain, source, u
 // chain's own data, and the resolver/admin claims the row with a productId
 // later. The chain's SKU is the dedup key for these rows — without it a
 // productless offer can't be written (no stable identity across runs).
-async function writeOffer(prisma, item, productId, storeId, chain, source, runStart, unmappedLabels) {
+// Every statement is retried by itself: when the whole item was, a hiccup between the
+// offer and its snapshot found the new price already saved and wrote no snapshot.
+async function writeOffer(prisma, item, productId, storeId, chain, source, runStart, unmappedLabels, known) {
   const now = new Date();
   const matchedProductId = productId;
   const chainItemcode = item.chainItemcode != null ? String(item.chainItemcode) : null;
@@ -370,16 +386,8 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
   // Dedup: the chain's SKU is the strongest identity (works with or without a
   // product match); fall back to (productId, chain, source) for legacy rows
   // written before chainItemcode existed.
-  let existing = chainItemcode
-    ? await prisma.discount.findFirst({
-        where: { supermarket: chain, source, chainItemcode },
-      })
-    : null;
-  if (!existing && productId) {
-    existing = await prisma.discount.findFirst({
-      where: { productId, supermarket: chain, source },
-    });
-  }
+  let existing = chainItemcode ? known.offerOf(chainItemcode) : null;
+  if (!existing && productId) existing = known.offerOfProduct(productId);
 
   // Two chain SKUs mapped to one productId (usually a stale mis-mapping, e.g.
   // pack-size variants) used to take turns overwriting the same row — the
@@ -397,31 +405,25 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
     data.productId = null;
     mappingCollision = true;
   } else if (existing?.chainItemcode === chainItemcode && existing.productId === null && matchedProductId) {
-    const claimedByAnotherSku = await prisma.discount.findFirst({
-      where: {
-        productId: matchedProductId,
-        supermarket: chain,
-        source,
-        isActive: true,
-        chainItemcode: { not: chainItemcode },
-      },
-      select: { id: true },
-    });
-    if (claimedByAnotherSku) {
+    if (known.onSaleAsAnotherSku(matchedProductId, chainItemcode)) {
       productId = null;
       data.productId = null;
       mappingCollision = true;
     }
   }
   const hotScore = hotScoreOf(data, existing, now);
-  let discountId;
-  if (existing) {
-    await prisma.discount.update({ where: { id: existing.id }, data: { ...data, hotScore } });
-    discountId = existing.id;
-  } else {
-    const created = await prisma.discount.create({ data: { ...data, hotScore } });
-    discountId = created.id;
-  }
+  // A new one is «create, or take the row that is there now»: another run of the same
+  // store may have made it in the meantime, and a retry after a lost answer finds its own.
+  const id = randomUUID();
+  const row = await withDbRetry(`write ${item.name}`, () => (existing
+    ? prisma.discount.update({ where: { id: existing.id }, data: { ...data, hotScore } })
+    : prisma.discount.upsert({
+      where: chainItemcode ? { supermarket_source_chainItemcode: { supermarket: chain, source, chainItemcode } } : { id },
+      create: { id, ...data, hotScore },
+      update: { ...data, hotScore },
+    })));
+  known.savedOffer(row);
+  const discountId = row.id;
 
   // Alertable = the offer just became visible to a watcher: a brand-new row,
   // or a price DROP vs what we last showed. A standing offer (already active,
@@ -443,28 +445,27 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
   const reappeared = offerReappeared(existing);
   // A points offer is at the REGULAR price: recording it as a promo price would
   // put a fake offer dot in the price history (the catalogue records the
-  // regular price as kind 'normal').
-  if (productId && (priceMoved || reappeared) && data.offerType !== 'points') {
+  // regular price as kind 'normal'). Nor is a members' or an e-shop price everyone's.
+  if (productId && (priceMoved || reappeared) && isPriceForAll(data.offerType)) {
     // Per-SKU (SRV-02): with an itemcode the comparison is against THIS SKU's
     // own latest snapshot; without one, today's product-wide rule.
-    let last = await prisma.priceSnapshot.findFirst({
-      where: snapshotLookupWhere(productId, chain, chainItemcode),
+    const last = known.lastSnapshot(productId, chainItemcode);
+    const early = last?.kind === 'normal' && last.price === item.price && isPlainOffer(data) && isOffersOwnReading(last, await withDbRetry('regular price before', () => prisma.priceSnapshot.findFirst({
+      where: { ...snapshotLookupWhere(productId, chain, last.chainItemcode), kind: 'normal', recordedAt: { lt: last.recordedAt } },
       orderBy: { recordedAt: 'desc' },
-    });
-    if (!last && chainItemcode) {
-      // History written before the column existed has no itemcode: compare with
-      // the product's newest such row so the first run does not duplicate it.
-      last = await prisma.priceSnapshot.findFirst({
-        where: { productId, supermarket: chain, chainItemcode: null },
-        orderBy: { recordedAt: 'desc' },
-      });
-    }
-    if (!last || last.price !== item.price || reappeared) {
+    })), item.price, now);
+    if (early) {
+      known.savedSnapshot(await withDbRetry(`price of ${item.name}`, () => prisma.priceSnapshot.update({ where: { id: last.id }, data: { kind: data.offerType, isDiscounted: !!originalPrice, lastSeenAt: now } })));
+      snapshotWritten = true;
+    } else if (!last || last.price !== item.price || reappeared) {
       // This path only runs for OFFER rows, so the snapshot is a promo price:
       // strikethrough when a reference price was published, else mono. The
       // 'normal' kind comes from the separate full-catalog pass (Phase 9 §2).
-      await prisma.priceSnapshot.create({
-        data: {
+      const snapshotId = randomUUID();
+      known.savedSnapshot(await withDbRetry(`price of ${item.name}`, () => prisma.priceSnapshot.upsert({
+        where: { id: snapshotId },
+        create: {
+          id: snapshotId,
           productId,
           supermarket: chain,
           price: item.price,
@@ -473,9 +474,10 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
           chainItemcode,
           lastSeenAt: now,
         },
-      });
+        update: { lastSeenAt: now },
+      })));
       snapshotWritten = true;
-    } else {
+    } else if (last.kind !== 'normal') {
       seen = { productId, chainItemcode, price: item.price, snapshotId: last.id };
     }
   } else if (productId) {
@@ -485,6 +487,19 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
     seen = { productId, chainItemcode, price: item.price };
   }
   return { snapshotWritten, alert, mappingCollision, seen };
+}
+
+// The review list: an item without a product, or one whose product another SKU holds.
+// It stands there every night until somebody decides, so mostly there is nothing to write.
+async function queueForReview(prisma, item, chain, known) {
+  const now = { rawPrice: item.price, brand: item.brand || null, imageUrl: item.imageUrl || null };
+  const had = known.queued(item);
+  if (had && Object.entries(now).every(([k, v]) => had[k] === v)) return;
+  known.savedQueued(await withDbRetry(`queue ${item.name}`, () => prisma.pendingMatch.upsert({
+    where: { rawName_supermarket: { rawName: item.name, supermarket: chain } },
+    create: { rawName: item.name, supermarket: chain, ...now },
+    update: now,
+  })));
 }
 
 // ── Full-catalog price baseline (Phase 9) ────────────────────────────────────
@@ -678,6 +693,19 @@ async function fireWatchAlerts(prisma, alertable) {
 // below half of what is live is the chain shrinking its list, not a broken
 // scrape, so SAFETY 2 lets deactivation run. Masoutis web went 790 → 290 on
 // 2026-10-29 and the guard kept ~670 vanished offers live for a week.
+
+// So many that the database was in trouble, not the items: the run is not healthy, ends
+// nothing, and is started again in the morning (retry-failed-imports).
+const tooManyFailed = (failed, all) => failed > Math.min(all / 2, Math.max(5, all * 0.02));
+
+/** WHERE for the offers that are none of these items'. A row without a code may be that of an item without one. */
+function notOfItems(items) {
+  if (items.length === 0) return {};
+  const codes = items.filter((it) => it?.chainItemcode != null).map((it) => String(it.chainItemcode));
+  const others = { chainItemcode: { notIn: codes } }; // in SQL this leaves out the rows without a code
+  return codes.length < items.length ? others : { OR: [{ chainItemcode: null }, others] };
+}
+
 // For the comparison of the two paths against real rows, in a transaction that
 // is rolled back (never for an importer).
 export const forTests = { preloadProductInfo, writeUnchanged, matchItem, writeOffer };
@@ -699,6 +727,9 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     reviewQueued: 0, unmatchedShown: 0, priceChanges: 0, errors: 0, deactivated: 0,
     healthOk: true, warnings: [...extraWarnings],
   };
+  // LIMIT = a try by hand with the first N items: it never saw the whole list, and with
+  // N above half of what is live SAFETY 2 would not stop it from ending the rest.
+  if (process.env.LIMIT) partial = true;
   if (partial) {
     report.healthOk = false;
     report.warnings.push('Adapter marked this run partial — stale offers will NOT be deactivated.');
@@ -758,16 +789,16 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
       return report;
     }
     const storeName = SM_MAPPING[chain];
-    const store = await withDbRetry('ensureStore', () =>
+    const store = dryRun ? null : await withDbRetry('ensureStore', () =>
       prisma.store.upsert({ where: { name: storeName }, create: { name: storeName }, update: {} })
     );
 
     // SAFETY 2: compare this run's size to what's currently live for this chain+source.
-    // Only what is still on: on 25-12 Lidl's 156 offers stood against 344 rows, 149 of
-    // them past their last day, and offers it had really ended stayed in the app.
-    const existingActive = await prisma.discount.count({
+    // Not to what is over: on 25-12 Lidl's 156 offers stood against 344 rows, 149 of
+    // them past their last day, and 39 it had really ended stayed in the app.
+    const existingActive = await withDbRetry('live count', () => prisma.discount.count({
       where: { supermarket: chain, source, isActive: true, validUntil: { gt: runStart } },
-    });
+    }));
     const suspiciouslyLow = existingActive > 20 && items.length < existingActive * 0.5;
     // Floor of 50: a glitching API that reports a tiny list must not be
     // able to switch off a whole feed.
@@ -786,20 +817,28 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     }
 
     const mappings = await preloadProductInfo(prisma, chain, items);
+    const askTogether = async (part) => {
+      const known = await readAhead(prisma, part, { chain, source, barcodeOf: (it) => matchableBarcode(it.barcode) }, withDbRetry);
+      await loadProductInfo(prisma, known.productIds);
+      return known;
+    };
 
     if (dryRun) {
       report.warnings.push('DRY_RUN — no DB writes.');
       // still run matching so the report is meaningful
-      for (const item of items) {
-        try {
-          const { via, restamped, rebound, sizeRefused, sizeLogged } = await matchItem(prisma, item, chain, true);
-          if (sizeRefused) report.sizeConflicts++;
-          if (sizeLogged) report.sizeConflictsBarcode++;
-          if (restamped) report.restamped++;
-          if (rebound) report.rebound++;
-          if (via === 'none') report.reviewQueued++;
-          else { report.matched++; report[`via${via[0].toUpperCase()}${via.slice(1)}`]++; }
-        } catch { report.errors++; }
+      for (const part of chunked(items, PART)) {
+        const known = await askTogether(part);
+        for (const item of part) {
+          try {
+            const { via, restamped, rebound, sizeRefused, sizeLogged } = await matchItem(prisma, item, chain, true, known);
+            if (sizeRefused) report.sizeConflicts++;
+            if (sizeLogged) report.sizeConflictsBarcode++;
+            if (restamped) report.restamped++;
+            if (rebound) report.rebound++;
+            if (via === 'none') report.reviewQueued++;
+            else { report.matched++; report[`via${via[0].toUpperCase()}${via.slice(1)}`]++; }
+          } catch (e) { report.errors++; console.log(`   ❌ "${item.name}" — ${e.message}`); }
+        }
       }
       return report;
     }
@@ -809,6 +848,7 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     const unmappedLabels = new Set();
     const alertable = []; // offers that newly appeared / dropped this run
     const seenUnchanged = []; // matched items whose price did not move: lastSeenAt is bumped at the end
+    const failed = []; // listed by the store, not saved by us: { item, why }
 
     // The unchanged ones first and together. A failure here costs time, not
     // offers: whatever was not saved goes one by one below.
@@ -825,39 +865,25 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
       report.warnings.push(`Saving the unchanged offers together failed, all were saved one by one: ${e.message}`);
     }
 
-    for (const item of items) {
-      idx++;
-      if (saved.has(item)) continue;
+    const rest = items.filter((item) => !saved.has(item));
+    let known; // the answers for the 100 items from here on
+    for (const item of rest) {
       try {
-        const { productId, via, restamped, rebound, sizeRefused, sizeLogged } = await withDbRetry(`match ${item.name}`, () =>
-          matchItem(prisma, item, chain, false)
-        );
+        if (idx % PART === 0) known = null;
+        known ??= await askTogether(rest.slice(idx, idx + PART - (idx % PART)));
+        const { productId, via, restamped, rebound, sizeRefused, sizeLogged } = await matchItem(prisma, item, chain, false, known);
         if (sizeRefused) report.sizeConflicts++;
         if (sizeLogged) report.sizeConflictsBarcode++;
         if (restamped) report.restamped++;
         if (rebound) report.rebound++;
         if (!productId) {
-          await prisma.pendingMatch.upsert({
-            where: { rawName_supermarket: { rawName: item.name, supermarket: chain } },
-            create: {
-              rawName: item.name, rawPrice: item.price, supermarket: chain,
-              brand: item.brand || null,
-              imageUrl: item.imageUrl || null,
-            },
-            update: {
-              rawPrice: item.price,
-              brand: item.brand || null,
-              imageUrl: item.imageUrl || null,
-            },
-          });
+          await queueForReview(prisma, item, chain, known);
           report.reviewQueued++;
           // Display-first: the offer is real even before it's matched — write
           // it as a productless Discount so users see it. The resolver/admin
           // claims the row (sets productId) without touching what's shown.
           if (showUnmatched) {
-            const { skipped } = await withDbRetry(`write unmatched ${item.name}`, () =>
-              writeOffer(prisma, item, null, store.id, chain, source, runStart, unmappedLabels)
-            );
+            const { skipped } = await writeOffer(prisma, item, null, store.id, chain, source, runStart, unmappedLabels, known);
             if (!skipped) report.unmatchedShown++;
           } else if (sizeRefused && item.chainItemcode != null) {
             // Not publishing unmatched rows for this feed, but an EXISTING row
@@ -868,24 +894,13 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
             }));
           }
         } else {
-          const { snapshotWritten, mappingCollision, alert, seen } = await withDbRetry(`write ${item.name}`, () =>
-            writeOffer(prisma, item, productId, store.id, chain, source, runStart, unmappedLabels)
-          );
+          const { snapshotWritten, mappingCollision, alert, seen } = await writeOffer(prisma, item, productId, store.id, chain, source, runStart, unmappedLabels, known);
           if (snapshotWritten) report.priceChanges++;
           if (seen && !mappingCollision) seenUnchanged.push(seen);
           if (mappingCollision) {
             mappingCollisions++;
             report.reviewQueued++;
-            await prisma.pendingMatch.upsert({
-              where: { rawName_supermarket: { rawName: item.name, supermarket: chain } },
-              create: {
-                rawName: item.name, rawPrice: item.price, supermarket: chain,
-                brand: item.brand || null, imageUrl: item.imageUrl || null,
-              },
-              update: {
-                rawPrice: item.price, brand: item.brand || null, imageUrl: item.imageUrl || null,
-              },
-            });
+            await queueForReview(prisma, item, chain, known);
           }
           if (alert) alertable.push(alert);
           report.matched++;
@@ -895,13 +910,15 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
         }
       } catch (e) {
         report.errors++;
+        failed.push({ item, why: e.message });
         console.log(`   ❌ "${item.name}" — ${e.message}`);
       }
+      idx++;
       if (idx % 100 === 0) {
-        process.stdout.write(`\r   ${idx}/${items.length} — matched=${report.matched} review=${report.reviewQueued} err=${report.errors}   `);
+        process.stdout.write(`\r   ${idx}/${rest.length} — matched=${report.matched} review=${report.reviewQueued} err=${report.errors}   `);
       }
     }
-    if (items.length >= 100) console.log('');
+    if (rest.length >= 100) console.log('');
 
     if (report.sizeConflicts > 0) {
       report.warnings.push(
@@ -935,7 +952,9 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     if (seenUnchanged.length > 0) {
       try {
         const latest = await fetchLatestRows(prisma, chain, seenUnchanged.map((x) => x.productId), withDbRetry, 'seen latest snapshots');
-        const ids = pickSnapshotIdsToBump(seenUnchanged, latest);
+        // Whether a price is still the regular one, only the catalogue can tell.
+        const regular = new Set(latest.filter((s) => s.kind === 'normal').map((s) => s.id));
+        const ids = pickSnapshotIdsToBump(seenUnchanged, latest).filter((id) => !regular.has(id));
         const n = await bumpLastSeen(prisma, ids, runStart, withDbRetry);
         console.log(`   👁️ lastSeenAt: ${n} snapshot(s) stamped (${seenUnchanged.length} unchanged items seen)`);
       } catch (e) {
@@ -943,11 +962,19 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
       }
     }
 
+    // An item we could not save still carries yesterday's date, as an ended offer does,
+    // but the store lists it. Until 2026-12-25 the lines below ended it, and the run
+    // called itself healthy.
+    if (failed.length > 0) {
+      report.warnings.push(`${failed.length} item(s) could not be saved, their offers stay as they were (first: "${failed[0].item?.name}": ${String(failed[0].why).slice(0, 200)}).`);
+      if (tooManyFailed(failed.length, items.length)) report.healthOk = false;
+    }
+
     // End-of-run deactivation — only when the health check is clean.
     if (report.healthOk) {
       const res = await withDbRetry('deactivate stale', () =>
         prisma.discount.updateMany({
-          where: { supermarket: chain, source, isActive: true, updatedAt: { lt: runStart } },
+          where: { supermarket: chain, source, isActive: true, updatedAt: { lt: runStart }, ...notOfItems(failed.map((f) => f.item)) },
           data: { isActive: false },
         })
       );

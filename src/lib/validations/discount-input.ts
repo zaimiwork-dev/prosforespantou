@@ -1,4 +1,18 @@
 import { z } from 'zod';
+import { athensTime } from '../../scripts/lib/athens-dates.mjs';
+
+// A date field sends «2026-12-31»: that whole day in Greece. Read as an instant
+// it is midnight in London, so an offer «έως 31/12» was gone at 02:00 of its
+// last day.
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+export const dayStart = (v: string): Date => {
+  const [, y, m, d] = DAY.exec(v) ?? [];
+  return y ? athensTime(y, m, d) : new Date(v);
+};
+export const dayEnd = (v: string): Date => {
+  const [, y, m, d] = DAY.exec(v) ?? [];
+  return y ? athensTime(y, m, d, 23, 59, 59) : new Date(v);
+};
 
 export const discountInputSchema = z
   .object({
@@ -25,12 +39,12 @@ export const discountInputSchema = z
     discountedPrice: Number(v.discounted_price),
     discountPercent: v.discount_percent ? Number(v.discount_percent) : null,
     description: v.description || null,
-    validFrom: v.valid_from ? new Date(v.valid_from) : new Date(),
-    validUntil: v.valid_until ? new Date(v.valid_until) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    validFrom: v.valid_from ? dayStart(v.valid_from) : new Date(),
+    validUntil: v.valid_until ? dayEnd(v.valid_until) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     imageUrl: v.image_url || null,
     isActive: v.is_active ?? true,
     isFeatured: v.is_featured ?? false,
-    featuredUntil: v.featured_until ? new Date(v.featured_until) : null,
+    featuredUntil: v.featured_until ? dayEnd(v.featured_until) : null,
     featuredLabel: v.featured_label || null,
   }))
   .refine((v) => Number.isFinite(v.discountedPrice) && v.discountedPrice >= 0, {

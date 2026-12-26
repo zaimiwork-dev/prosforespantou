@@ -71,6 +71,17 @@ describe('readPage, on real pages of ΑΒ (every price checked by eye)', () => {
     expect(offers.map(short)).not.toContain(short(one));
     expect(left).toEqual([expect.objectContaining({ price: 8.95, why: '1 price(s) and 0 name(s) on the card' })]);
   });
+
+  it('gives no name the price of the product beside it when a name is a logo and a price a picture', () => {
+    const p = page(27);
+    const row = readPage(p).offers.filter((o: Offer) => o.card.join() === find(27, 'LION').card.join());
+    const inside = (box: number[], r: { box: number[] }) => r.box[0] >= box[0] - 1 && r.box[1] >= box[1] - 1 && r.box[2] <= box[2] + 1 && r.box[3] <= box[3] + 1;
+    // Gone: the price of NESQUIK and the name of CHEERIOS. Two names, two prices, none of a pair.
+    const without = { ...p, runs: p.runs.filter((r) => !inside(row[0].priceBox, r) && !inside(row[2].nameBox, r)) };
+    const { offers, left } = readPage(without);
+    expect(offers.filter((o: Offer) => /NESQUIK|LION/.test(o.lines.join()))).toEqual([]);
+    expect(left.map((l) => [l.price, l.why])).toEqual(expect.arrayContaining([[4.98, 'a price stands beside another name'], [3.74, 'a price stands beside another name']]));
+  });
 });
 
 describe('the leaflet proves its own prices', () => {
@@ -130,6 +141,13 @@ describe('troublesOf: a leaflet that was not really read is not used', () => {
     const again = blue.map(readPage);
     const troubles = troublesOf({ ...good, pages: blue, offers: again.flatMap((r) => r.offers), left: again.flatMap((r) => r.left) });
     expect(troubles).toContain('only 0 offers');
+  });
+
+  it('stops one that prints the cents of some pages in a new way, instead of ending their offers', () => {
+    const apart = pages.map((p) => (p.no === 12 || p.no === 29 ? { ...p, runs: p.runs.flatMap((r) => (/^CFDin/.test(r.font) && /^\d{2}€$/.test(r.text) ? [{ ...r, text: r.text.slice(0, 2) }, { ...r, text: '€' }] : [r])) } : p));
+    const again = apart.map(readPage);
+    expect(again.flatMap((r) => r.left).filter((l) => l.why === 'a price that was not understood').length).toBeGreaterThan(8);
+    expect(troublesOf({ ...good, pages: apart, offers: again.flatMap((r) => r.offers), left: again.flatMap((r) => r.left) }).join()).toMatch(/could not be read/);
   });
 });
 

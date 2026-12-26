@@ -7,10 +7,11 @@ import { spreadFamilies } from '@shared/deal-family';
 import type { DealCard } from './api';
 
 // The shared helpers speak the database field names; the card uses shorter
-// ones. Wrap, process, unwrap — the card objects themselves pass through.
-type Wrapped = DealCard & { productName: string; supermarket: string | null; discountedPrice: number };
-const wrap = (c: DealCard): Wrapped => ({ ...c, productName: c.name, supermarket: c.chain, discountedPrice: c.price });
-const unwrap = ({ productName: _n, supermarket: _s, discountedPrice: _p, ...c }: Wrapped): DealCard => c;
+// ones. Wrap, process, unwrap — the card objects themselves pass through (the
+// same objects: a copy per page would draw every card on screen again).
+type Wrapped = DealCard & { productName: string; supermarket: string | null; discountedPrice: number; card: DealCard };
+const wrap = (c: DealCard): Wrapped => ({ ...c, productName: c.name, supermarket: c.chain, discountedPrice: c.price, card: c });
+const unwrap = (w: Wrapped): DealCard => w.card;
 
 export function dedupeCards(cards: DealCard[]): DealCard[] {
   return dedupeDeals(cards.map(wrap)).map(unwrap);

@@ -10,7 +10,7 @@ import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { api, ApiError, type DealCard, type ProductRow, type SuggestResponse, type TypeFacet } from '@/lib/api';
+import { api, ApiError, type DealCard, type ProductRow, type SearchResponse, type SuggestResponse, type TypeFacet } from '@/lib/api';
 import { ProductRowView } from '@/components/product-row';
 import { getSettings } from '@/lib/settings';
 import { track } from '@/lib/analytics';
@@ -24,7 +24,10 @@ import { foundMore, resultsLine } from '@/lib/results-line';
 import { clearRecentSearches, rememberSearch, useRecentSearches } from '@/lib/recent-searches';
 import { DealCardView } from '@/components/deal-card';
 import { Chip } from '@/components/chip';
+import { isOutdated, keptAfterFailure, shouldRenew } from '@/components/offers-age';
+import { useComingBack } from '@/components/use-coming-back';
 import { GridSkeleton } from '@/components/ui/skeleton';
+import { StaleBanner } from '@/components/ui/stale-banner';
 import { showToast } from '@/components/ui/toast';
 import { AisleGrid } from '@/components/search/aisle-grid';
 import { ResultBar } from '@/components/search/result-bar';
@@ -39,6 +42,7 @@ import {
   sortDeals,
   relatedFrom,
   toggle,
+  wantsCatalog,
   type Selection,
   type SortKey,
 } from '@/components/search/search-model';
@@ -49,6 +53,19 @@ const SUGGEST_DEBOUNCE_MS = 150;
 const SUGGESTIONS = ['γάλα', 'καφές', 'ελαιόλαδο', 'φέτα', 'απορρυπαντικό', 'πάνες', 'χαρτί υγείας', 'μπύρα', 'κοτόπουλο', 'ζυμαρικά'];
 
 type Status = 'idle' | 'loading' | 'done' | 'error';
+
+// Out of the component: with a condition inside try/catch the React Compiler
+// skips the whole screen, and every letter typed redrew all its cards.
+async function ask(q: string, type: string | undefined, signal: AbortSignal): Promise<{ res: SearchResponse; mine?: string[] } | { failed: unknown }> {
+  try {
+    // «Μόνο τα καταστήματά μου»: offers from their stores only (Settings).
+    const st = getSettings();
+    const mine = st.onlyMine && st.myChains.length > 0 ? st.myChains : undefined;
+    return { res: await api.search(q, mine?.join(','), signal, mine ? undefined : st.myChains, type), mine };
+  } catch (e) {
+    return { failed: e };
+  }
+}
 
 export default function SearchScreen() {
   const T = useType();
@@ -61,6 +78,8 @@ export default function SearchScreen() {
   // Offers found, but none IS the thing («φετα» at a store with no feta on
   // offer: only pies «με φέτα»). Then the catalogue's prices come first.
   const [noStrong, setNoStrong] = useState(false);
+  // When the results were read, and whether they are of an earlier day (components/offers-age).
+  const [age, setAge] = useState<{ loadedAt: number | null; stale: boolean }>({ loadedAt: null, stale: false });
   // The server found more offers than the 60 it sent.
   const [more, setMore] = useState(false);
   const [searched, setSearched] = useState('');
@@ -89,10 +108,15 @@ export default function SearchScreen() {
   const { width } = useWindowDimensions();
 
   const ctrl = useRef<AbortController | null>(null);
+  const busy = useRef(false);
   const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suggestCtrl = useRef<AbortController | null>(null);
   // The text the latest request was made for; a response for anything else is dropped.
   const current = useRef('');
+  // What the screen holds: the kind of its results, and the words its catalogue rows are for.
+  const kindShown = useRef<string | null>(null);
+  const catalogFor = useRef('');
+  const catalogAt = useRef<number | null>(null);
 
   // The home screen opens this tab with ?focus=1: put the cursor in the field
   // (keyboard up). The param is cleared so coming back to the tab later by its
@@ -118,6 +142,7 @@ export default function SearchScreen() {
   const cancelSearch = useCallback(() => {
     ctrl.current?.abort();
     ctrl.current = null;
+    busy.current = false;
   }, []);
 
   useEffect(
@@ -131,7 +156,8 @@ export default function SearchScreen() {
   const run = useCallback(
     // type: narrow to one kind. refine: the same search again with another kind —
     // the results stay on screen, filters and sort stay, nothing is counted twice.
-    async (raw: string, type?: string, refine = false) => {
+    // renewal: a refine nobody tapped (the results had become old).
+    async (raw: string, type?: string, refine = false, renewal = false) => {
       const q = raw.trim();
       cancelSuggest();
       cancelSearch();
@@ -141,9 +167,10 @@ export default function SearchScreen() {
         if (q) showToast({ message: 'Γράψε τουλάχιστον 2 γράμματα.' });
         return;
       }
-      Keyboard.dismiss();
+      if (!renewal) Keyboard.dismiss();
       const c = new AbortController();
       ctrl.current = c;
+      busy.current = true;
       current.current = q;
       setKind(type ?? null);
       if (!refine) {
@@ -154,49 +181,58 @@ export default function SearchScreen() {
         setSort('relevance');
         setKinds([]);
       }
-      try {
-        // «Μόνο τα καταστήματά μου»: offers from their stores only (Settings).
-        const st = getSettings();
-        const only = st.onlyMine && st.myChains.length > 0;
-        const res = await api.search(q, only ? st.myChains.join(',') : undefined, c.signal, only ? undefined : st.myChains, type);
-        if (c.signal.aborted || current.current !== q) return;
-        const found = dedupeCards(res.deals);
-        setResults(found);
-        setKinds(res.facets ?? []);
-        setStrong(typeof res.strong === 'number' ? new Set(res.deals.slice(0, res.strong).map((d) => d.id)) : null);
-        const none = res.strong === 0 && found.length > 0;
-        setNoStrong(none);
-        setMore(foundMore(res));
-        setCatalog(null);
-        setStatus('done');
-        if (refine) return;
-        if (found.length === 0 || none) {
-          api.products(q, 0, c.signal, only ? st.myChains : undefined)
-            .then((p) => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: p.products.slice(0, 12), total: p.total }); })
-            .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
-        }
-        // The search teaches the home its department: the commonest department
-        // among the full matches, when it clearly leads (lib/interest).
-        const top = res.deals.slice(0, Math.min(res.strong ?? 10, 10));
-        const counts = new Map<string, number>();
-        for (const d of top) if (d.category && d.category !== 'Άλλο') counts.set(d.category, (counts.get(d.category) ?? 0) + 1);
-        const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-        if (best && best[1] >= Math.max(2, Math.ceil(top.length / 2))) noteInterest('search', { category: best[0] });
-        if (lastTracked.current !== q) {
-          lastTracked.current = q;
-          track('search', { query: q, resultCount: found.length });
-        }
-        rememberSearch(q);
-      } catch (e) {
-        if (c.signal.aborted || current.current !== q) return;
+      const answer = await ask(q, type, c.signal);
+      if (c.signal.aborted || current.current !== q) return;
+      busy.current = false;
+      if ('failed' in answer) {
         if (refine) {
-          // Keep what is on screen; only the chosen kind did not apply.
-          setKind(null);
+          // Keep what is on screen; only the chosen kind did not apply. The tap
+          // also cancelled a catalogue still on its way: do not wait for it.
+          setKind(kindShown.current);
+          setCatalog((rows) => rows ?? { q, rows: [], total: 0 });
+          setAge((a) => keptAfterFailure(a, Date.now()));
           return;
         }
-        setErrorStatus(e instanceof ApiError ? e.status : null);
+        setErrorStatus(answer.failed instanceof ApiError ? answer.failed.status : null);
         setStatus('error');
+        return;
       }
+      const { res, mine } = answer;
+      const found = dedupeCards(res.deals);
+      setResults(found);
+      setKinds(res.facets ?? []);
+      kindShown.current = type ?? null;
+      setStrong(typeof res.strong === 'number' ? new Set(res.deals.slice(0, res.strong).map((d) => d.id)) : null);
+      setNoStrong(res.strong === 0 && found.length > 0);
+      setMore(foundMore(res));
+      setAge({ loadedAt: Date.now(), stale: false });
+      // Read again, its prices too; the rows stay until the new ones come.
+      if (!refine || renewal || isOutdated(catalogAt.current, Date.now())) catalogFor.current = '';
+      if (!refine) setCatalog(null);
+      setStatus('done');
+      if (wantsCatalog(found.length, res.strong, q, catalogFor.current)) {
+        api.products(q, 0, c.signal, mine)
+          .then((p) => {
+            if (c.signal.aborted || current.current !== q) return;
+            catalogFor.current = q;
+            catalogAt.current = Date.now();
+            setCatalog({ q, rows: p.products.slice(0, 12), total: p.total });
+          })
+          .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
+      }
+      if (refine) return;
+      // The search teaches the home its department: the commonest department
+      // among the full matches, when it clearly leads (lib/interest).
+      const top = res.deals.slice(0, Math.min(res.strong ?? 10, 10));
+      const counts = new Map<string, number>();
+      for (const d of top) if (d.category && d.category !== 'Άλλο') counts.set(d.category, (counts.get(d.category) ?? 0) + 1);
+      const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (best && best[1] >= Math.max(2, Math.ceil(top.length / 2))) noteInterest('search', { category: best[0] });
+      if (lastTracked.current !== q) {
+        lastTracked.current = q;
+        track('search', { query: q, resultCount: found.length });
+      }
+      rememberSearch(q);
     },
     [cancelSuggest, cancelSearch],
   );
@@ -283,6 +319,15 @@ export default function SearchScreen() {
   const typing = typedQ.length >= MIN_CHARS && (typedQ !== searched || status === 'idle');
   const showResults = !typing && status !== 'idle';
   const done = showResults && status === 'done';
+
+  // Results of some hours ago, or of yesterday, when the shopper comes back.
+  const renew = (asked: boolean) => {
+    // The banner goes while its «Δοκίμασε ξανά» runs, and comes back if that fails.
+    if (asked) setAge((a) => ({ ...a, stale: false }));
+    if (!shouldRenew({ shown: done, busy: busy.current, loadedAt: age.loadedAt }, Date.now())) return;
+    void run(searched, kindShown.current ?? undefined, true, true);
+  };
+  useComingBack(() => renew(false));
 
   const chainFacetList = useMemo(() => chainFacets(results), [results]);
   const deptFacetList = useMemo(() => departmentFacets(results, 4), [results]);
@@ -395,6 +440,11 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
+      {done && age.stale ? (
+        <View style={styles.old}>
+          <StaleBanner updatedAt={age.loadedAt} onRetry={() => renew(true)} />
+        </View>
+      ) : null}
       <FlatList
         data={done ? exact : []}
         keyExtractor={(d) => d.id}
@@ -545,6 +595,7 @@ function AllProductsLink({ query }: { query: string }) {
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
+    old: { paddingHorizontal: Space[4], paddingTop: Space[3] },
     noOffer: { gap: Space[2], marginTop: Space[3] },
     noOfferTitle: { ...T.text.bodyStrong, fontSize: T.text.title.fontSize, color: C.ink },
     noOfferSub: { ...T.text.secondary, color: C.ink2, marginBottom: Space[1] },

@@ -1,0 +1,19 @@
+# The four lines every job starts with, after its checkout: Node 24 with the npm
+# cache, the packages, the database client.
+#
+# NOT USED YET (2026-12-25). .github/workflows-next/scrape-chains.yml is the nightly
+# workflow written with it; src/scripts/shorten-workflow.mjs makes that file and proves
+# that every job keeps the same steps.
+name: Prepare
+description: Node, the npm packages and the Prisma client (check the repository out first)
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: 'npm'
+    - run: npm ci
+      shell: bash
+    - run: npx prisma generate
+      shell: bash

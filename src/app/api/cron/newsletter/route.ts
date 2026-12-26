@@ -14,6 +14,7 @@
 import { NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import prisma from '@/lib/prisma';
+import { isCronCaller } from '@/lib/cron-auth';
 import { getFeed } from '@/actions/get-feed';
 import { toDealCard, SITE_ORIGIN } from '@/lib/api/deal-card';
 import { athensDate, MIN_OFFERS, newsletterBody, offerCount, pickNewsletter, subjectFor } from '@/lib/newsletter';
@@ -25,7 +26,7 @@ export const dynamic = 'force-dynamic';
 const STATE_KEY = 'newsletter.lastSent';
 
 export async function GET(req: Request) {
-  if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronCaller(req)) {
     return new Response('Unauthorized', { status: 401 });
   }
   const url = new URL(req.url);

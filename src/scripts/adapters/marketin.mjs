@@ -12,7 +12,10 @@
 // Item code = the shop's product id; the daily catalogue run maps every id to
 // a product first, so offers link without a name match.
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
-import { loadOffers, largeImage, isThumb, sleep, PACE_MS } from '../lib/marketin-api.mjs';
+import { loadOffers, saysNoOffers } from '../lib/marketin-api.mjs';
+import { largePhotos } from '../lib/marketin-photos.mjs';
+import { ONLINE_ONLY } from '../../lib/sticker.ts';
+import { PER_KILO_NOTE, withUnitNote } from '../../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const FEED = process.env.FEED;
@@ -23,13 +26,17 @@ if (FEED !== 'web' && FEED !== 'leaflet') {
 
 async function run() {
   console.log(`🛒 Market In adapter — ${FEED}${DRY_RUN ? ' (DRY_RUN)' : ''}`);
-  const { items: listed, total, complete } = await loadOffers(FEED);
+  const { items: listed, total, complete, why } = await loadOffers(FEED);
   console.log(`   listing: ${listed.length} of ${total ?? '?'} stated${complete ? '' : ' — INCOMPLETE'}`);
 
-  // The shop itself says this listing is empty (the web-only list often is):
-  // that is «no offers today», not a broken scrape. Switch off yesterday's
-  // ones (soft delete) instead of reporting a failure.
-  if (total === 0 && listed.length === 0) {
+  // The shop itself says the web-only list is empty, as it often is: that is «no
+  // offers today», not a broken scrape. Switch off yesterday's ones (soft delete)
+  // instead of reporting a failure. An empty leaflet goes on to the pipeline, which
+  // ends nothing and says so.
+  if (saysNoOffers(FEED, { total, items: listed })) {
+    // One empty answer can be a hiccup, and it would end every offer of this feed.
+    await new Promise((done) => { setTimeout(done, 20_000); });
+    if (!saysNoOffers(FEED, await loadOffers(FEED))) throw new Error('the shop said «no offers», then listed some: nothing changed, run it again');
     if (DRY_RUN) { console.log('   the shop lists no offers here today (DRY_RUN — nothing changed)'); return; }
     const { default: prisma } = await import('../../lib/prisma.ts');
     const r = await prisma.discount.updateMany({
@@ -41,30 +48,13 @@ async function run() {
     return;
   }
 
-  // The 800×800 photo instead of the listing's 200×200 thumbnail: reuse the
-  // one an earlier run found for the item, read the product page only for the
-  // rest (~520 pages on the first run, then the day's new offers).
+  // The 800×800 photo instead of the listing's thumbnail: a page is read only for
+  // the day's new offers.
   const { default: prisma } = await import('../../lib/prisma.ts');
-  const known = new Map();
-  for (const d of await prisma.discount.findMany({
-    where: { supermarket: 'marketin', chainItemcode: { in: listed.map((it) => it.id) }, imageUrl: { not: null } },
-    select: { chainItemcode: true, imageUrl: true },
-  })) if (d.imageUrl && !isThumb(d.imageUrl)) known.set(d.chainItemcode, d.imageUrl);
-  let fetched = 0;
-  let failed = 0;
-  for (const it of listed) {
-    if (known.has(it.id)) { it.imageUrl = known.get(it.id); continue; }
-    try {
-      const big = await largeImage(it.url);
-      if (big) it.imageUrl = big;
-      fetched++;
-    } catch {
-      failed++; // keep the thumbnail
-    }
-    await sleep(PACE_MS);
-  }
-  console.log(`   photos: ${known.size} reused, ${fetched} product pages read, ${failed} failed (thumbnail kept)`);
+  const photos = await largePhotos(prisma, listed);
+  console.log(`   photos: ${photos.reused} reused, ${photos.read} product pages read, ${photos.failed} failed (thumbnail kept)`);
 
+  const sticker = FEED === 'web' ? ONLINE_ONLY : null;
   const items = listed.map((it) => ({
     name: it.name,
     price: it.price,
@@ -72,7 +62,8 @@ async function run() {
     chainItemcode: it.id,
     category: it.department ?? 'Άλλο',
     imageUrl: it.imageUrl,
-    offerType: 'mono',
+    description: it.perKilo ? withUnitNote(sticker, PER_KILO_NOTE) : sticker,
+    offerType: FEED === 'web' ? 'online' : 'mono',
   }));
   const report = await ingestOffers({
     chain: 'marketin',
@@ -81,7 +72,7 @@ async function run() {
     dryRun: DRY_RUN,
     partial: !complete,
     siteTotal: total ?? null,
-    extraWarnings: complete ? [] : [`Market In ${FEED} listing incomplete (${listed.length} of ${total}) — stale offers were not deactivated.`],
+    extraWarnings: why,
   });
   printReport(report);
   process.exit(report.healthOk || DRY_RUN ? 0 : 1);

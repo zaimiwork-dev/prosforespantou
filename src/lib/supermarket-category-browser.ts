@@ -1,8 +1,12 @@
+// Explicit .ts extension, as in the other shared libs: plain Node reads these files too.
+import { drinkOrBreakfast } from './supermarket-aisles.ts';
+
 type BrowseDeal = {
   category?: string | null;
   subcategory?: string | null;
   productName?: string | null;
   imageUrl?: string | null;
+  product?: { browseCat?: string | null; browseSub?: string | null } | null;
 };
 
 export type SupermarketBrowsePath = {
@@ -140,39 +144,8 @@ const FOOD_GROUP: Record<string, string> = {
 const normalize = (value: string | null | undefined) =>
   (value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-function breakfastGroup(name: string): SupermarketBrowsePath {
-  if (/(καφε|coffee|nescafe|espresso|nespresso|καπουτσιν|φραπε)/.test(name)) {
-    let leafKey = 'coffee-other';
-    if (/(espresso|nespresso|καψουλ)/.test(name)) leafKey = 'espresso';
-    else if (/(ελληνικ)/.test(name)) leafKey = 'greek';
-    else if (/(στιγμιαι|nescafe|φραπε)/.test(name)) leafKey = 'instant';
-    else if (/(φιλτρ|filter)/.test(name)) leafKey = 'filter';
-    return { topKey: 'drinks', groupKey: 'coffee', leafKey };
-  }
-  if (/(χυμο|νεκταρ|φρουτοποτο)/.test(name)) return { topKey: 'drinks', groupKey: 'juice' };
-  if (/(τσαι|tea\b|κακαο|cacao|ροφημα)/.test(name)) return { topKey: 'drinks', groupKey: 'tea' };
-  return { topKey: 'food', groupKey: 'breakfast' };
-}
-
-function drinksGroup(name: string): SupermarketBrowsePath {
-  if (/(μπυρ|μπιρ|beer|lager|pils|weiss|ale\b|stout|μηλιτ|cider|somersby)/.test(name)) {
-    return { topKey: 'drinks', groupKey: 'alcohol', leafKey: 'beer' };
-  }
-  if (/(κρασι|οινο|wine|σαμπαν|prosecco|αφρωδ|ρετσιν|ροζε)/.test(name)) {
-    return { topKey: 'drinks', groupKey: 'alcohol', leafKey: 'wine' };
-  }
-  if (/(ουζο|τσιπουρ|βοτκ|vodka|ουισκ|whisk|τζιν|gin\b|ρουμι|rum\b|λικερ|tequila|aperitif|brandy|κονιακ)/.test(name)) {
-    return { topKey: 'drinks', groupKey: 'alcohol', leafKey: 'spirits' };
-  }
-  if (/(νερο|water|εμφιαλωμεν|μεταλλικο|επιτραπεζιο)/.test(name)) return { topKey: 'drinks', groupKey: 'water' };
-  if (/(αναψυκ|cola|coca|pepsi|fanta|sprite|σοδα|soda|tonic|λεμοναδ|πορτοκαλαδ|γκαζοζ|energy drink|red bull|monster|powerade|schweppes)/.test(name)) {
-    return { topKey: 'drinks', groupKey: 'soft-drinks' };
-  }
-  return { topKey: 'drinks', groupKey: 'drinks-other' };
-}
-
 function personalGroup(text: string): string {
-  if (/(μαλλ|σαμπουαν|conditioner|hair|λακ\b|βαφ)/.test(text)) return 'hair';
+  if (/(μαλλ|σαμπουαν|conditioner|hair|\sλακ\s|βαφ)/.test(text)) return 'hair';
   if (/(στομα|οδοντ|tooth|mouth)/.test(text)) return 'oral';
   if (/(σερβιετ|ταμπον|γυναικ|intim)/.test(text)) return 'feminine';
   if (/(ξυρ|after shave|ανδρ|shav)/.test(text)) return 'shaving';
@@ -209,10 +182,10 @@ export function supermarketBrowsePath(deal: BrowseDeal): SupermarketBrowsePath {
   const name = normalize(deal.productName);
   // A leaflet importer gives our own department as the label: it says nothing new
   // here, and «Προσωπική Φροντίδα» would put each of its items under «Πρόσωπο».
-  const text = `${deal.subcategory === category ? '' : normalize(deal.subcategory)} ${name}`;
+  const text = `${deal.subcategory === category ? '' : normalize(deal.subcategory)} ${name} `;
 
-  if (category === 'Κάβα') return drinksGroup(name);
-  if (category === 'Πρωινό & Ροφήματα') return breakfastGroup(name);
+  const drink = drinkOrBreakfast(deal);
+  if (drink) return { topKey: drink.group === 'breakfast' ? 'food' : 'drinks', groupKey: drink.group, ...(drink.leaf ? { leafKey: drink.leaf } : {}) };
   if (FOOD_CATEGORIES.includes(category as typeof FOOD_CATEGORIES[number])) {
     return { topKey: 'food', groupKey: FOOD_GROUP[category] || 'pantry' };
   }

@@ -10,6 +10,7 @@
 // we saw it. API v1: fields are only ever added.
 import { storedSize } from '../pack-info.ts';
 import { resolveImage } from './deal-card.ts';
+import { isPaidAtTheTill, isPriceForAll } from '../offer-kinds.ts';
 
 export type ProductRow = {
   productId: string;
@@ -74,13 +75,14 @@ export function toProductRow(p: CatalogLike): ProductRow | null {
   if (!p.item) return null;
   const o = p.offer;
   // A points offer's price is the regular one (deal-card `points`): show it as such.
-  const offerPrice = o && o.supermarket && o.offerType !== 'points'
+  // Under a price not everyone pays (Lidl Plus, «Μόνο online») the regular one is the crossed-out price.
+  const offerPrice = o && o.supermarket && isPriceForAll(o.offerType)
     ? { value: o.discountedPrice, chain: o.supermarket, kind: 'offer' as const, offerId: o.id, originalPrice: o.originalPrice && o.originalPrice > o.discountedPrice ? o.originalPrice : null, recordedAt: null }
     : null;
   const shelfPrice = offerPrice ? null
     : p.shelf ? { value: p.shelf.price, chain: p.shelf.supermarket, kind: 'shelf' as const, offerId: null, originalPrice: null, recordedAt: p.shelf.recordedAt }
     // points offer: its price IS today's regular price
-    : o && o.supermarket ? { value: o.discountedPrice, chain: o.supermarket, kind: 'shelf' as const, offerId: null, originalPrice: null, recordedAt: null }
+    : o && o.supermarket && (isPaidAtTheTill(o.offerType) || o.originalPrice) ? { value: isPaidAtTheTill(o.offerType) ? o.discountedPrice : o.originalPrice!, chain: o.supermarket, kind: 'shelf' as const, offerId: null, originalPrice: null, recordedAt: null }
     : null;
   const name = o?.productName || p.name;
   return {

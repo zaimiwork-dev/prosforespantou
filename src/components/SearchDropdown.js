@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { SUPERMARKETS } from "@/lib/constants";
 import { rankSearchResults } from "@/lib/search-rank";
+import { nameWithNote } from "@/lib/sticker";
 import { Icon } from "@/components/Icons";
 
 // Optimized 40px thumbnail — was a raw <img> downloading the full-size product
@@ -104,7 +105,7 @@ export function SearchDropdown({ query, deals, onSelect, open = true, showEmpty 
 
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, color: "#1c1e24", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {deal.productName}
+                  {nameWithNote(deal.productName, deal.description)}
                 </div>
                 {store && (
                   <div style={{ fontSize: 11, fontWeight: 700, color: store.color, marginTop: 2 }}>

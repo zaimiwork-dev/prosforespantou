@@ -2,7 +2,7 @@
 // AsyncStorage once at startup and written through on every change, exposed
 // with useSyncExternalStore so any component can subscribe to a slice.
 import { useSyncExternalStore } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readOwn, saveOwn } from './own-storage';
 
 export type TextSize = 'normal' | 'large';
 export type Consent = 'accepted' | 'rejected' | null;
@@ -49,54 +49,92 @@ const KEY = 'settings.v1';
 const DEFAULTS: Settings = { textSize: 'normal', myChains: [], onlyMine: true, onlyMineSet: false, onboarded: false, consent: null, appearance: 'system', firstSeenAt: null, askedAt: null, declinedAt: null, browseView: 'grid' };
 
 let state: Settings = DEFAULTS;
+// The first read is over, whatever it gave: the app may draw.
 let loaded = false;
+// The saved settings have been read. Until then they are never written over:
+// one refused read used to replace the shopper's stores, consent and text size
+// with the defaults.
+let known = false;
+// Choices made meanwhile, to be put on top of the saved ones.
+let waiting: Partial<Settings> = {};
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+const save = () => saveOwn(KEY, JSON.stringify(state));
+
+function parse(raw: string | null): Settings {
+  if (!raw) return DEFAULTS;
+  try {
+    const p = JSON.parse(raw) as Partial<Settings>;
+    return {
+      textSize: p.textSize === 'large' ? 'large' : 'normal',
+      myChains: Array.isArray(p.myChains) ? migrateChains(p.myChains.filter((c) => typeof c === 'string')) : [],
+      onlyMine: p.onlyMineSet === true ? p.onlyMine === true : true,
+      onlyMineSet: p.onlyMineSet === true,
+      onboarded: p.onboarded === true,
+      consent: p.consent === 'accepted' || p.consent === 'rejected' ? p.consent : null,
+      appearance: p.appearance === 'light' || p.appearance === 'dark' ? p.appearance : 'system',
+      firstSeenAt: typeof p.firstSeenAt === 'number' ? p.firstSeenAt : null,
+      askedAt: typeof p.askedAt === 'number' ? p.askedAt : null,
+      declinedAt: typeof p.declinedAt === 'number' ? p.declinedAt : null,
+      browseView: p.browseView === 'list' ? 'list' : 'grid',
+    };
+  } catch {
+    return DEFAULTS; // corrupt: nothing in it to keep
+  }
+}
 
 // Storage can be missing or blocked (private window on web): the app must
 // still run, it just forgets the choices.
+let reading: Promise<void> | null = null;
+function read(): Promise<void> {
+  reading ??= readOwn(KEY)
+    .then((raw) => {
+      state = { ...parse(raw), ...waiting };
+      waiting = {};
+      known = true;
+    })
+    .catch(() => {
+      // Unreadable for now: the next change tries again.
+    })
+    .finally(() => {
+      reading = null;
+    });
+  return reading;
+}
+
 async function load() {
-  try {
-    const raw = await AsyncStorage.getItem(KEY);
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<Settings>;
-      state = {
-        textSize: p.textSize === 'large' ? 'large' : 'normal',
-        myChains: Array.isArray(p.myChains) ? migrateChains(p.myChains.filter((c) => typeof c === 'string')) : [],
-        onlyMine: p.onlyMineSet === true ? p.onlyMine === true : true,
-        onlyMineSet: p.onlyMineSet === true,
-        onboarded: p.onboarded === true,
-        consent: p.consent === 'accepted' || p.consent === 'rejected' ? p.consent : null,
-        appearance: p.appearance === 'light' || p.appearance === 'dark' ? p.appearance : 'system',
-        firstSeenAt: typeof p.firstSeenAt === 'number' ? p.firstSeenAt : null,
-        askedAt: typeof p.askedAt === 'number' ? p.askedAt : null,
-        declinedAt: typeof p.declinedAt === 'number' ? p.declinedAt : null,
-        browseView: p.browseView === 'list' ? 'list' : 'grid',
-      };
-    }
-  } catch {
-    /* keep defaults */
-  }
+  await read();
   loaded = true;
   // First time this install is seen (or the first launch since this field
   // existed): remember it, so the ask card can count its 3 days.
-  if (state.firstSeenAt === null) {
+  if (known && state.firstSeenAt === null) {
     state = { ...state, firstSeenAt: Date.now() };
-    AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
+    void save();
   }
   emit();
 }
-load();
+void load();
 
 export function updateSettings(patch: Partial<Settings>) {
-  state = { ...state, ...patch, ...('onlyMine' in patch ? { onlyMineSet: true } : {}) };
+  const change: Partial<Settings> = { ...patch, ...('onlyMine' in patch ? { onlyMineSet: true } : {}) };
+  state = { ...state, ...change };
   emit();
-  AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
+  if (known) {
+    void save();
+    return;
+  }
+  waiting = { ...waiting, ...change };
+  void read().then(() => {
+    if (!known) return;
+    emit();
+    void save();
+  });
 }
 
 export const getSettings = () => state;
-// For non-React modules: has storage been read yet (before it, myChains is the default []).
-export const settingsLoaded = () => loaded;
+// For non-React modules: has storage really been read (before it, or when it
+// cannot be, myChains is the default [], not the shopper's choice).
+export const settingsLoaded = () => known;
 
 function subscribe(l: () => void) {
   listeners.add(l);
@@ -113,7 +151,7 @@ export function useSettings(): Settings {
   return useSyncExternalStore(subscribe, () => state, () => DEFAULTS);
 }
 
-// False until storage has been read, so the root layout does not flash the
+// False until the first read is over, so the root layout does not flash the
 // onboarding at someone who already finished it.
 export function useSettingsLoaded(): boolean {
   return useSyncExternalStore(subscribe, () => loaded, () => false);

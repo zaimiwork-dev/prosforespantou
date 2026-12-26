@@ -10,7 +10,7 @@
 // and its name chooses among the shelves the aisles allow.
 //
 // Pure: used by scripts/backfill-browse.mts every night.
-import { BROWSE_TREE, browsePlace, isKnownKind, isNonGrocery, norm, placeIn, type BrowsePlace } from './browse-tree.ts';
+import { BROWSE_TREE, browsePlace, isKnownKind, isNamedFrozen, isNonGrocery, norm, placeIn, type BrowsePlace } from './browse-tree.ts';
 
 export type StoreAisle = { store: string; aisle: string };
 // Shelves an aisle may hold, the likeliest first: category → its shelves (null = any).
@@ -25,6 +25,65 @@ const NONE = 'none';
 // NONE: this tree has no shelf for it (toys, appliances, stationery).
 // '': the aisle holds anything; it says nothing.
 const RULES: [RegExp, string][] = [
+  // Lidl's site (scripts/lib/lidl-aisle); heard softly, see SOFT_STORES.
+  [/^lidl\|κατεψυγμενα[^>]* > κατεψυγμενα ψαρια/, 'frozen/fish'],
+  [/^lidl\|κατεψυγμενα[^>]* > κατεψυγμενα κρεατα/, 'frozen/meat'],
+  [/^lidl\|κατεψυγμενα[^>]* > κατεψυγμενα φρουτα/, 'frozen/veg'],
+  [/^lidl\|κατεψυγμενα[^>]* > παγωτο/, 'frozen/icecream'],
+  [/^lidl\|κατεψυγμενα/, 'frozen'],
+  [/^lidl\|κρεασ & πουλερικα > πουλερικα/, 'meat/poultry cheese/deli canned/meals'],
+  [/^lidl\|κρεασ & πουλερικα > λουκανικα/, 'cheese/deli meat/meat'],
+  [/^lidl\|κρεασ/, 'meat/meat cheese/deli'],
+  [/^lidl\|ψαρια/, 'meat/fish'],
+  [/^lidl\|γλυκα & σνακ > προιοντα σοκολατασ/, 'snacks/chocolate,wafers,biscuits bakery/pastry'],
+  [/^lidl\|γλυκα & σνακ > μπισκοτα/, 'snacks/biscuits,wafers,chocolate,candy bakery/pastry'],
+  [/^lidl\|γλυκα & σνακ > αλμυρα/, 'snacks/salty,crackers,nuts'],
+  [/^lidl\|γλυκα & σνακ > αποξηρ/, 'snacks/nuts,salty'],
+  [/^lidl\|γλυκα & σνακ/, 'snacks/candy'],
+  [/^lidl\|τυρια[^>]* > τυρι/, 'cheese'],
+  [/^lidl\|τυρια[^>]* > επιδορπια/, 'dairy/desserts bakery/pastry'],
+  [/^lidl\|τυρια[^>]* > γιαουρτι/, 'dairy/yogurt,desserts cheese/dips'],
+  [/^lidl\|τυρια[^>]* > γαλα/, 'dairy/milk,cream'],
+  [/^lidl\|τυρια[^>]* > βουτυρο/, 'dairy/butter'],
+  [/^lidl\|τυρια[^>]* > αυγα/, 'dairy/eggs'],
+  [/^lidl\|κρασι[^>]* > μπυρα/, 'drinks/beer'],
+  [/^lidl\|κρασι[^>]* > οινοπνευματωδη/, 'drinks/spirits'],
+  [/^lidl\|κρασι[^>]*/, 'drinks/wine'],
+  [/^lidl\|ποτα > χυμοι/, 'drinks/juice,soft'],
+  [/^lidl\|ποτα > νερο/, 'drinks/water,soft'],
+  [/^lidl\|ποτα/, 'drinks/soft,juice,energy,tea'],
+  [/^lidl\|καφεσ/, 'drinks/coffee,tea'],
+  [/^lidl\|φρουτα & λαχανικα > φρουτα/, 'fresh/fruit'],
+  [/^lidl\|φρουτα & λαχανικα/, 'fresh/veg,salads'],
+  [/^lidl\|ετοιμα γευματα > σαλατεσ/, 'cheese/dips fresh/salads cooking/olives'],
+  [/^lidl\|ετοιμα γευματα > φρεσκα ζυμαρικα/, 'pasta/pasta bakery/pies'],
+  [/^lidl\|ετοιμα γευματα/, 'canned/meals bakery/pies'],
+  [/^lidl\|αρτοποιειο > αλμυρα/, 'bakery/pies'],
+  [/^lidl\|αρτοποιειο > γλυκα/, 'bakery/pastry'],
+  [/^lidl\|αρτοποιειο > τοστ/, 'bakery snacks/crackers'],
+  [/^lidl\|αρτοποιειο/, 'bakery/bread'],
+  [/^lidl\|αποθεματα τροφιμων > συστατικα/, 'cooking/baking,flour,sugar'],
+  [/^lidl\|αποθεματα τροφιμων > ρυζι/, 'pasta'],
+  [/^lidl\|αποθεματα τροφιμων > κονσερβεσ φρ/, 'canned/veg cooking/sauces'],
+  [/^lidl\|αποθεματα τροφιμων > τουρσι/, 'cooking/olives'],
+  [/^lidl\|αποθεματα τροφιμων > σουπεσ/, 'cooking/stock,sauces canned/meals'],
+  [/^lidl\|αποθεματα τροφιμων/, 'canned'],
+  [/^lidl\|λαδια[^>]* > λαδια/, 'cooking/oil dairy/butter'],
+  [/^lidl\|λαδια[^>]* > βοτανα/, 'cooking/spices,baking'],
+  [/^lidl\|λαδια/, 'cooking/sauces,oil,spices'],
+  [/^lidl\|μουσλι[^>]* > μουσλι/, 'bakery/cereal,bars'],
+  [/^lidl\|μουσλι/, 'bakery/spreads'],
+  [/^lidl\|προυπολογισμοσ > χαρτι/, 'home/paper baby/wipes'],
+  [/^lidl\|προυπολογισμοσ > απορρυπ/, 'home/laundry'],
+  [/^lidl\|προυπολογισμοσ > καθαρισ/, 'home/clean,kitchen,bath'],
+  [/^lidl\|(προυπολογισμοσ|κουζινα & νοικοκυριο > (πλυσιμο|οικιακοσ))/, 'home'],
+  [/^lidl\|προιοντα φαρμακειου[^>]* > οδοντ/, 'care/oral'],
+  [/^lidl\|προιοντα φαρμακειου[^>]* > περιποιηση μαλλ/, 'care/hair'],
+  [/^lidl\|προιοντα φαρμακειου[^>]* > προιοντα υγιεινησ/, 'care/women baby'],
+  [/^lidl\|προιοντα φαρμακειου/, 'care'],
+  [/^lidl\|προιοντα για κατοικιδια/, 'pets'],
+  [/^lidl\|/, NONE],
+
   [/^ab\|healthy corner|epaggelmatik|^mymarket\|((αρτοζαχ|τροφιμα|πρωινο|μπυρεσ)[^>]*) > \1$|(διεθνησ|απω ανατολ)[^>]*$|diethnh-kouzina|viologik|διαιτητικα προ|ειδικη διατρ/, ''],
   [/κατοικιδι|katoikid|pet-shop/, 'pets'],
 
@@ -88,6 +147,14 @@ const RULES: [RegExp, string][] = [
   // Frozen, then what is fresh.
   [/κωνοι παγωτ/, 'bakery/pastry snacks/biscuits,wafers cooking/baking'],
   [/για παγωτο|xonakia/, 'cooking/baking'],
+  // Its chilled cheeses, filed under the freezer.
+  [/^galaxias\|κατεψυγμενα > τυρια/, 'cheese'],
+  // Tea in a bottle is a soft drink, tea in bags is not: 28 bottles stood with the bags.
+  [/παγωμενο τσαι|κρυο τσαι|\|ice tea$|-md-ice-tea$/, 'drinks/soft'],
+  [/pota-ice-tea-ice-coffee$/, 'drinks/soft,energy,coffee'],
+  [/χυμοι, τσαι$|χυμοι φρουτων & τσαι$|chymoi-tsai-psygeioy$/, 'drinks/juice,soft'],
+  // Frozen dishes: each by its own word, the rest with the meals.
+  [/katepsygmena-geymata|κατεψυγμενα γευματα|κατεψυγμενα τροφιμα > ετοιμα φαγητα/, 'frozen/veg,fish,pies,potatoes,meat'],
   [/(παγωτ|pagot)[^>]*$|παγωτα >/, 'frozen/icecream'],
   [/καταψυ|κατεψυγμ|kat[ae]ps[uy]|kataryx/, 'frozen'],
   [/(μαναβ|λαχανικ).*(μυρωδικ|αρωματικα +φυτ)/, 'fresh/veg'],
@@ -97,6 +164,8 @@ const RULES: [RegExp, string][] = [
   [/(μαναβ|froyta-lachanika|manabikh|φρουτα & λαχανικα).*(> .*(φρουτα|μηλα|αχλαδι|μπανανεσ|πορτοκαλι|φραουλ|ροδια|φρουτοσαλ)|> froyta|-frouta)/, 'fresh/fruit,salads snacks/nuts'],
   [/(μαναβ|froyta-lachanika|manabikh).*(> .*λαχανικα|> lachanika|-laxanika)/, 'fresh/veg,salads'],
   [/μαναβ|froyta-lachanika|manabikh|φρουτα & λαχανικα|οπωροπωλ/, 'fresh snacks/nuts cooking/olives'],
+  // Cooked food, before the butcher: «Έτοιμα Γεύματα > με κρέας & πουλερικά» is a plate, not meat.
+  [/etoima-geymata > (geymata-|paidika-|ladera|soupes)/, 'canned/meals cheese/dips fresh/salads'],
   [/(κρεοπωλ|κρεασ).*> .*(πουλερικ|κοτοπουλ)|kotopoula-nopa|poulerika-nopa/, 'meat/poultry'],
   [/> φρεσκο κρεασ & ψαρι$/, 'meat'],
   [/(κρεοπωλ|κρεασ).*> (.*ψαρι|.*θαλασσ|παστα)|fresko-psari|psugeiou-psaria/, 'meat/fish'],
@@ -195,15 +264,24 @@ const RULES: [RegExp, string][] = [
   [/καβα|kava|μπυρεσ|αναψυκτικ|anapsykt|kafedes|> καφ[^>]*$|> καφεσ >/, 'drinks'],
 ];
 
-// A store that is only a leaflet has no aisles: where its item stands is our own finding
-// (scripts/lib/dm-shelves), saved as an aisle in our own words, «Τυριά & Αλλαντικά >
-// Κίτρινα τυριά». Γαλαξίας has an aisle «Κατεψυγμένα > Πατάτες» too, and that one is its own.
+// A leaflet has no aisles: where its item stands is our own finding (scripts/lib/dm-shelves),
+// saved as an aisle in our own words, «Τυριά & Αλλαντικά > Κίτρινα τυριά». Γαλαξίας has an
+// aisle «Κατεψυγμένα > Πατάτες» too, and that one is its own. So a store that is more than
+// its leaflet says which is meant: «Φυλλάδιο > Ποτά > Νερό» (Lidl has a «Ποτά > Νερό»).
 const LEAFLET_ONLY = new Set(['discountmarkt']);
+const LEAFLET = 'Φυλλάδιο > ';
 const OUR_SHELVES = new Map<string, { cat: string; sub: string }>(BROWSE_TREE.flatMap((g) => g.subs.map((s) => [`${g.label} > ${s.label}`, { cat: g.id, sub: s.id }] as const)));
 const NOWHERE = 'Χωρίς ράφι';
-/** Our words for a shelf; null: a thing this tree has no shelf for. */
-export const shelfAisle = (shelf: { cat: string; sub: string } | null): string =>
-  (shelf ? [...OUR_SHELVES].find(([, s]) => s.cat === shelf.cat && s.sub === shelf.sub)?.[0] ?? '' : NOWHERE);
+/** Our words for the shelf of a leaflet's item; null: a thing this tree has no shelf for. */
+export function shelfAisle(shelf: { cat: string; sub: string } | null, store = 'discountmarkt'): string {
+  const words = shelf ? [...OUR_SHELVES].find(([, s]) => s.cat === shelf.cat && s.sub === shelf.sub)?.[0] : NOWHERE;
+  return words ? (LEAFLET_ONLY.has(store) ? '' : LEAFLET) + words : '';
+}
+/** … and back: the words alone, null for a store's own aisle. */
+function ourWords({ store, aisle }: StoreAisle): string | null {
+  const words = aisle.startsWith(LEAFLET) ? aisle.slice(LEAFLET.length) : LEAFLET_ONLY.has(store) ? aisle : null;
+  return words !== null && (words === NOWHERE || OUR_SHELVES.has(words)) ? words : null;
+}
 
 const keyOf = (a: StoreAisle) => norm(`${a.store}|${a.aisle}`).replace(/\s+/g, ' ');
 // «Σνακς > Σοκολάτες > Γκοφρέτες» → «Σνακς > Σοκολάτες».
@@ -245,6 +323,11 @@ const BARE_STORES = new Set(['kritikos']);
 const CLEAR_BARE = 0.9;
 // Fewer products say nothing about an aisle: its parent aisle speaks.
 const MIN = 4;
+
+// Lidl's site files by machine: mostly right, now and then a beer with the pork. It decides
+// between categories, where the name has a word for a shelf it points at («Πίτσα» in the
+// freezer) or none at all; inside one the name knows better.
+const SOFT_STORES = new Set(['lidl']);
 
 /** What each aisle no rule knows holds, from the places its products have. */
 export function learnAisles(products: { place: BrowsePlace | null; aisles: StoreAisle[] }[]): Map<string, AisleShelves> {
@@ -311,22 +394,82 @@ function mostSaid<T>(xs: T[]): T[] {
 const EXACT_FIRST = ['galaxias', 'marketin', 'mymarket', 'masoutis', 'sklavenitis', 'kritikos'];
 const rank = (store: string) => (EXACT_FIRST.indexOf(store) + 1 || (BROAD_STORES.has(store) ? 99 : 50));
 
+// Filed with the freezer by one store, frozen by nobody.
+const NEVER_FROZEN = /mascarpone|μασκαρπονε/;
+
 // Sold in supermarkets, but no shelf of ours in any aisle.
-const NEVER = /(^|\s)(βαλιτσ|παντοφλ|καλτσοπαντοφλ|σαγιοναρ|γαλοτσ|μπαλονι|σεσουαρ|multistyler|καλσον|καλτσακι|kαλτσακι|τηλεφωνο ντουσ|σακιδιο|σακβουαγιαζ|μπουκαλακια ταξιδ|επιτραπεζια ταξιδ|ισιωτικ\S* (μαλλ|πρεσ)|γαντια (.*πλεξη|γυναικ|ανδρικ|παιδικ)|χαρτι περ[ιυ]τ[ιυ]λ)|^νεσεσερ/;
+const NEVER = /(^|\s)(σπιρτα( |$)|ψησταρια υγρ|ραβδομπλεντ|βαλιτσ|παντοφλ|καλτσοπαντοφλ|σαγιοναρ|γαλοτσ|σεσουαρ|multistyler|καλσον|καλτσακι|kαλτσακι|τηλεφωνο ντουσ|σακιδιο|σακβουαγιαζ|μπουκαλακια ταξιδ|επιτραπεζια ταξιδ|ισιωτικ\S* (μαλλ|πρεσ)|γαντια (.*πλεξη|γυναικ|ανδρικ|παιδικ)|χαρτι περ[ιυ]τ[ιυ]λ|αγιοσ βασιλησ \d+ ?cm|(ανδρικ|γυναικει|παιδικ)\S* (φανελ|μποξερ|κολαν|μποτ)|(κολαν|μποτακια) (ανδρ|γυναικ|παιδ)|σετ βαση τουρτ|\S*μονωτικη ταινια|λαδοπαστελ|χρωματα ακουαρελ|(σετ )?βυσματα|\S*ανθοδεσμη|κακτοσ των)|^νεσεσερ/;
 /** Slippers, tights, gift wrap: no shelf of ours, whatever the aisle. */
 export const isNeverShelved = (name: string): boolean => NEVER.test(norm(name)) || /(^|\s)\.$/.test(name); // «.»: the store has not named it yet
 
-/** The product's shelf: its name, corrected by the aisles it stands in. */
+// The small shelf («Γάλα → Φρέσκο») when the name does not say it but the stores' own aisle does:
+// «ΔΕΛΤΑ Του Τόπου Μας Γάλα Ελαφρύ 1,5lt» stands under «Γάλα > Υψηλής Παστερίωσης». Only the
+// aisle's last step speaks, and only words that mean one small shelf (Γαλαξίας files fresh milk
+// under «Φυτικό», so nothing becomes a plant drink this way). Greek aisles and those written in
+// Latin letters in the store's web address.
+const LEAF_OF_AISLE: Record<string, [RegExp, string][]> = {
+  'dairy/milk': [
+    [/υψηλησ παστερ|upshlhs-?past|gala-yp-lis|makras-diarkeias$|μακρασ διαρκ/, 'uht'], [/^φρεσκο$|^φρεσκο γαλα|gala-fresko|fresko-gala/, 'fresh'], [/^εβαπορε|evapore|zaxarouxo|ζαχαρουχ/, 'evaporated'],
+    [/^σοκολατουχ|sokolatou?xo|sokolatoycha/, 'chocolate'], [/^αριανι|^ξιν?νογαλ|^ξυνογαλ/, 'ariani'], [/χωρισ λακτοζ|xoris-laktoz/, 'lactosefree'],
+  ],
+  'cheese/yellow': [
+    [/τριμμεν|trimmena/, 'grated'], [/^παρμεζανα|^κεφαλοτυρ|^λαδοτυρ|(^|-)sklira-tyria$|tyria-sklira-|^σκληρα τυρια/, 'hard'], [/^imisklira-tyria$|kaseri-imisklira/, 'semihard'],
+    [/^γραβιερα$|^κεφαλογραβ/, 'graviera'], [/^κασερι$/, 'kasseri'], [/^(γκουντα|ενταμ|εμμενταλ|τσενταρ)$/, 'edam'], [/^μπλε$/, 'special'], [/^σε φετεσ$/, 'sliced'],
+  ],
+  'cheese/white': [
+    [/^φετα$|^λευκο$|^φετα, λευκα τυρια$|feta-leyka-tyria|^φετα & λευκα|^λευκο τυρι κιλου|feta-syskeyasmen/, 'feta'], [/^(ανθοτυρο|μυζηθρα|κατικι)$/, 'fresh'], [/^μοτσαρελα$/, 'mozzarella'], [/^κατσικισιο$/, 'goat'],
+  ],
+};
+function leafByAisles(place: BrowsePlace | null, aisles: StoreAisle[]): BrowsePlace | null {
+  const words = place && !place.leaf ? LEAF_OF_AISLE[`${place.cat}/${place.sub}`] : undefined;
+  if (!place || !words) return place;
+  const votes = new Map<string, Set<string>>();
+  for (const a of aisles) {
+    if (SOFT_STORES.has(a.store) || ourWords(a) !== null) continue;
+    const last = norm(a.aisle.split('>').pop()).trim();
+    const leaf = words.find(([re]) => re.test(last))?.[1];
+    if (leaf) votes.set(leaf, (votes.get(leaf) ?? new Set()).add(a.store));
+  }
+  const [first, second] = [...votes].sort((a, b) => b[1].size - a[1].size);
+  return first && first[1].size > (second?.[1].size ?? 0) ? { ...place, leaf: first[0] } : place;
+}
+
+// ΑΒ writes the maker in a field of its own, and its older products are named without it. Where a maker
+// makes one kind of goods it says what «Ready To Drink Lime 275ml» (Bacardi) is; the others would mislead
+// («Friskies» a dog's dinner, «Κρι Κρι» a pudding), so only those that were read by eye (2026-12-25).
+const TELLING_MAKER = /^(bacardi|μηλοκλεφτ|soupline|cajoline|mmmilk|milko|εβολ|bonduelle|παλιρροια|johnson.{0,3}s baby|scotch.?brite|air ?wick|αρκαδι|tena|la vache|ogx)/;
+export const withMaker = (name: string, maker: string | null | undefined): string =>
+  (maker && TELLING_MAKER.test(norm(maker)) && !norm(name).includes(norm(maker)) ? `${maker} ${name}` : name);
+
+/** The product's shelf: its name, corrected by the aisles it stands in, down to the small shelf. */
 export function placeByAisles(name: string, dept: string | null | undefined, aisles: StoreAisle[], learned: Map<string, AisleShelves>): BrowsePlace | null {
+  return leafByAisles(bigShelf(name, dept, aisles, learned), aisles);
+}
+
+function bigShelf(name: string, dept: string | null | undefined, aisles: StoreAisle[], learned: Map<string, AisleShelves>): BrowsePlace | null {
   if (isNeverShelved(name)) return null;
   // Our own finding speaks only where no store has an aisle for it.
-  const ours = aisles.filter((a) => LEAFLET_ONLY.has(a.store) && (a.aisle === NOWHERE || OUR_SHELVES.has(a.aisle)));
+  const ours = aisles.filter((a) => ourWords(a) !== null);
   if (ours.length && ours.length < aisles.length) return placeByAisles(name, dept, aisles.filter((a) => !ours.includes(a)), learned);
   if (ours.length) {
-    const shelf = OUR_SHELVES.get(ours[0].aisle);
+    const shelf = OUR_SHELVES.get(ourWords(ours[0])!);
+    // A rule written after that finding knows better: roasted peppers now stand with the pickles.
+    const known = isKnownKind(name, dept) ? browsePlace(name, dept) : null;
+    if (known && (shelf || known.cat === 'home')) return known;
     return shelf ? placeIn(shelf.cat, name, dept, [shelf.sub])?.place ?? null : null;
   }
   const own = browsePlace(name, dept);
+
+  const soft = aisles.filter((a) => SOFT_STORES.has(a.store));
+  if (soft.length && soft.length < aisles.length) return placeByAisles(name, dept, aisles.filter((a) => !SOFT_STORES.has(a.store)), learned);
+  if (soft.length) {
+    const rule = ruleOf(soft[0]);
+    if (!rule) return own;
+    if (rule === NONE) return null;
+    if (own && rule.has(own.cat)) return own;
+    const said = [...rule].map(([cat, subs]) => placeIn(cat, name, dept, subs));
+    return said.find((p) => p?.byWord)?.place ?? own ?? said[0]?.place ?? null;
+  }
 
   // One voice per store; its most exact aisle speaks. Of two as exact («καθαριστικό
   // πλυντηρίου» stands with the soaps too) the one the name agrees with.
@@ -343,8 +486,11 @@ export function placeByAisles(name: string, dept: string | null | undefined, ais
     if (best) { says.push(best.may); sure ||= best.sure; if (!BROAD_STORES.has(store)) exact++; } else if (at.length) none++;
   }
   // A kind that is one thing in every name («noodles») needs no aisle, but the freezer's.
-  const frozen = says.length > 0 && says.every((s) => s.size === 1 && s.has('frozen'));
-  if (own && !frozen && isKnownKind(name)) return own;
+  const frozen = says.length > 0 && says.every((s) => s.size === 1 && s.has('frozen')) && !NEVER_FROZEN.test(norm(name));
+  if (own && !frozen && isKnownKind(name, dept)) return own;
+  // «Κοτομπουκιές Κατεψυγμένες» under a store's «Κρέας & Πουλερικά»: the name says where it lies. The
+  // bread and pies a store bakes from frozen are sold baked, so the bakery keeps its own.
+  if (own?.cat === 'frozen' && isNamedFrozen(name) && says.length > 0 && says.every((s) => [...s.keys()].every((c) => c === 'meat' || c === 'canned'))) return own;
   // «Καθαριότητα & Οικιακά» of a store that tells no more does not answer another's «Εργαλεία Κουζίνας».
   if (none > says.length || (none > 0 && exact === 0)) return null;
   if (!says.length) return own;
@@ -379,8 +525,9 @@ export function placeByAisles(name: string, dept: string | null | undefined, ais
  * Every product's shelf. Twice: what the aisles no rule knows hold is learned
  * from the places the known aisles give, then all are placed with both.
  */
-export function placeAll(products: { name: string; dept: string | null | undefined; aisles: StoreAisle[] }[]): (BrowsePlace | null)[] {
-  const byRules = products.map((p) => ({ place: placeByAisles(p.name, p.dept, p.aisles, new Map()), aisles: p.aisles }));
+export function placeAll(products: { name: string; maker?: string | null; dept: string | null | undefined; aisles: StoreAisle[] }[]): (BrowsePlace | null)[] {
+  const names = products.map((p) => withMaker(p.name, p.maker));
+  const byRules = products.map((p, i) => ({ place: placeByAisles(names[i], p.dept, p.aisles, new Map()), aisles: p.aisles }));
   const learned = learnAisles(byRules);
-  return products.map((p) => placeByAisles(p.name, p.dept, p.aisles, learned));
+  return products.map((p, i) => placeByAisles(names[i], p.dept, p.aisles, learned));
 }

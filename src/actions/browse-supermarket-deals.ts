@@ -6,6 +6,8 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { CARD_FIELDS } from '@/lib/store-page';
+import { filed } from '@/lib/display-category';
+import { inDepartments } from '@/lib/shelf-department';
 import {
   supermarketBrowseCandidateCategories,
   supermarketBrowsePathMatches,
@@ -27,12 +29,7 @@ export async function browseSupermarketDeals(rawInput: unknown) {
 
     const { supermarket, topKey, groupKey, leafKey, offset, limit } = parsed.data;
     const now = new Date();
-    const where: Prisma.DiscountWhereInput = {
-      AND: [
-        activePublicDealWhere(now, { supermarket }),
-        { category: { in: supermarketBrowseCandidateCategories(topKey) } },
-      ],
-    };
+    const where = inDepartments(activePublicDealWhere(now, { supermarket }), supermarketBrowseCandidateCategories(topKey)) as Prisma.DiscountWhereInput;
 
     try {
       // Filter the small identity/taxonomy projection first, then load full card
@@ -45,15 +42,19 @@ export async function browseSupermarketDeals(rawInput: unknown) {
         orderBy: [
           { discountPercent: { sort: 'desc', nulls: 'last' } },
           { discountedPrice: 'asc' },
+          // Most rows tie (no percent, 1,99 €): without this an offer could
+          // come on two pages and another on none.
+          { id: 'asc' },
         ],
         select: {
           id: true,
           category: true,
           subcategory: true,
           productName: true,
+          product: { select: { browseCat: true, browseSub: true } },
         },
       });
-      const selected = candidates.filter((deal) => supermarketBrowsePathMatches(deal, {
+      const selected = filed(candidates).filter((deal) => supermarketBrowsePathMatches(deal, {
         topKey,
         groupKey,
         leafKey: leafKey || null,
@@ -65,7 +66,7 @@ export async function browseSupermarketDeals(rawInput: unknown) {
         where: { id: { in: pageIds } },
         select: CARD_FIELDS,
       });
-      const byId = new Map(rows.map((row) => [row.id, row]));
+      const byId = new Map(filed(rows).map((row) => [row.id, row]));
       const deals = pageIds
         .map((id) => byId.get(id))
         .filter(Boolean)

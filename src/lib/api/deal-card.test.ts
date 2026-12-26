@@ -23,6 +23,12 @@ describe('toDealCard', () => {
     expect(toDealCard({ ...base, description: null }).sticker).toBeNull();
   });
 
+  it('says first, on the line under the name, that only members pay the price', () => {
+    const c = toDealCard({ ...base, supermarket: 'lidl', productName: 'GOLDEN SUN Ρύζι Thai Jasmine 1kg', discountedPrice: 1.39, originalPrice: 1.99, offerType: 'member', description: 'Με Lidl Plus, έως 3 συσκευασίες · 1kg' });
+    expect(c).toMatchObject({ condition: 'Με Lidl Plus', title: 'GOLDEN SUN Ρύζι Thai Jasmine', size: 'Με Lidl Plus · 1kg', points: false, unit: { per: 'κιλό', value: 1.39 } });
+    expect(toDealCard(base).condition).toBeNull();
+  });
+
   it('splits name and size, and prices per litre like the shelf label', () => {
     const c = toDealCard(base);
     expect(c.name).toBe('Γάλα Φρέσκο ΔΕΛΤΑ 1lt');
@@ -33,6 +39,17 @@ describe('toDealCard', () => {
   it('sold by the kilo: the whole name, «Το κιλό» under it, the price as the kilo price', () => {
     const c = toDealCard({ ...base, productName: 'Πατάτες Νευροκοπίου 3kg', discountedPrice: 1.05, description: 'SUPER ΤΙΜΗ · Το κιλό' });
     expect(c).toMatchObject({ title: 'Πατάτες Νευροκοπίου 3kg', size: 'Το κιλό', unit: { per: 'κιλό', value: 1.05 }, piece: null, sticker: 'SUPER ΤΙΜΗ' });
+  });
+
+  it('goes by the product\'s shelf, not by the store\'s own label; the label only without a shelf', () => {
+    const cereal = { ...base, productName: 'Δημητριακά με Μήλο 375g', category: 'Φρούτα & Λαχανικά' };
+    expect(toDealCard({ ...cereal, product: { browseCat: 'bakery', browseSub: 'cereal' } }).category).toBe('Πρωινό & Ροφήματα');
+    expect(toDealCard(cereal).category).toBe('Φρούτα & Λαχανικά');
+  });
+
+  it('one space between the words of a name', () => {
+    expect(toDealCard({ ...base, productName: '- Knorr Κύβος  Κότας  3lt ' })).toMatchObject({ name: 'Knorr Κύβος Κότας 3lt', title: 'Knorr Κύβος Κότας' });
+    expect(toDealCard({ ...base, productName: 'TENA Pants Plus | Εσώρουχα ακράτειας' }).name).toBe('TENA Pants Plus Εσώρουχα ακράτειας');
   });
 
   it('derives the percent from a published was-price when none is stored', () => {

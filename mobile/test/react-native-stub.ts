@@ -10,3 +10,6 @@ export const Platform = {
 
 // constants/theme reads the system scheme; tests see a light phone.
 export const useColorScheme = (): 'light' | 'dark' | null => 'light';
+
+// lib/use-api listens for the app coming back from the background.
+export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => {} }) };

@@ -3,12 +3,16 @@
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import * as Sentry from "@sentry/nextjs";
+import { headers } from 'next/headers';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { departmentsNamed, expandSearch, isStrongMatch, rankSearchScored, thingWords } from '@/lib/search-rank';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { planTypeFacets, typeOf, type TypeFacet } from '@/lib/search-facets';
 import { collapseSameItem } from '@/lib/search-same-item';
+import { filed } from '@/lib/display-category';
+import { departmentOf } from '@/lib/shelf-department';
 
 type LightRow = { id: string; supermarket: string | null; itemCode: string | null; price: number | null; productName: string | null; description: string | null; category: string | null; hotScore: number | null; ptype: string | null };
 
@@ -67,7 +71,7 @@ async function recall(query: string, parsed: ParsedQuery, supermarket: Stores, m
   const supermarketClause = stores.length > 0 ? Prisma.sql`AND supermarket = ANY (${stores}::text[])` : Prisma.empty;
   const idLimit = stores.length > 0 ? 400 : 300;
   // Only what the ranking reads comes back here (SearchableDeal).
-  return prisma.$queryRaw<LightRow[]>`
+  const rows = await prisma.$queryRaw<LightRow[]>`
     SELECT id, supermarket, chain_itemcode AS "itemCode", discounted_price AS price, product_name AS "productName", description, category, hot_score AS "hotScore",
       (SELECT concat_ws('/', p.browse_cat, p.browse_sub, p.browse_leaf) FROM products p WHERE p.id = discounts.product_id) AS ptype
     FROM discounts
@@ -79,6 +83,11 @@ async function recall(query: string, parsed: ParsedQuery, supermarket: Stores, m
     ORDER BY hot_score DESC, id
     LIMIT ${idLimit}
   `;
+  // Ranked by the product's shelf, as everywhere (lib/display-category).
+  return rows.map((r) => {
+    const [cat, sub] = (r.ptype ?? '').split('/');
+    return { ...r, category: departmentOf(cat, sub, r.category) };
+  });
 }
 
 const FEW = 8;
@@ -111,16 +120,23 @@ export async function searchDeals(query: string, supermarket?: string | string[]
 // shopper picked it (a chip «Φέτα (92)» must open 92, site test 2026-12-22).
 const PAGE = 60;
 const KIND_PAGE = 200;
+// Each word is matched in ~4 spellings: a pasted page of text became thousands
+// of LIKE patterns (the catalogue search stops at the same length).
+const MAX_QUERY = 120;
 
 // total: how many were found for this view, shown or not.
 // type: one «what kind?» key from `facets` (lib/search-facets) — only results of
 // that kind. facets always describe the whole candidate set, not the filtered
 // page, so the chips stay put while one is chosen.
-export async function searchDealsFaceted(query: string, supermarket?: string | string[], prefer: string[] = [], type?: string) {
+export async function searchDealsFaceted(typed: string, supermarket?: string | string[], prefer: string[] = [], type?: string) {
   return await Sentry.withServerActionInstrumentation('searchDeals', { recordResponse: true }, async () => {
     type Strong = Prisma.DiscountGetPayload<{ include: { store: true; leaflet: true; product: true } }> & { strongMatch: boolean };
     const none = { rows: [] as Strong[], facets: [] as TypeFacet[], total: 0 };
-    if (!query || query.trim().length < 2) return none;
+    const query = typeof typed === 'string' ? typed.trim().slice(0, MAX_QUERY) : '';
+    if (query.length < 2) return none;
+    // As many as /api/v1/search allows (lib/api/respond).
+    const ip = (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    if (!checkRateLimit(`search-deals:${ip}`, 120, 60_000)) return none;
 
     try {
       const parsed = parseQuery(query);
@@ -166,7 +182,7 @@ export async function searchDealsFaceted(query: string, supermarket?: string | s
         where: withPublicDealVisibility({ id: { in: topIds } }),
         include: { store: true, leaflet: true, product: true },
       });
-      const byId = new Map(full.map((row) => [row.id, row]));
+      const byId = new Map(filed(full).map((row) => [row.id, row]));
       // The folded rows' sources (web + leaflet) on the one card.
       const foldedSources = new Map<string, string[]>();
       const extra = topIds.flatMap((id) => (foldedIds.get(id) ?? []).filter((x) => x !== id));

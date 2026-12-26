@@ -20,6 +20,12 @@ describe('POST /api/warm-lists', () => {
     expect(h.warmLists).not.toHaveBeenCalled();
   });
 
+  it('lets nobody in when the server has no key', async () => {
+    vi.stubEnv('CRON_SECRET', undefined);
+    expect((await post({ since: 1 }, 'undefined')).status).toBe(401);
+    expect(h.warmLists).not.toHaveBeenCalled();
+  });
+
   it('marks again only a list older than the refresh: its build ended after the refresh with the old prices', async () => {
     h.warmLists.mockResolvedValue({ 'feed-pools': 1_500, 'deal-counts': 999 });
     const res = await post({ since: 1_000 });

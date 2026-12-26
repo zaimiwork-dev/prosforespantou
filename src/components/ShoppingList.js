@@ -7,21 +7,32 @@ import Link from 'next/link';
 import { useShoppingListStore } from '@/lib/store';
 import { track } from '@/lib/track';
 import { SUPERMARKETS } from '@/lib/constants';
+import { nameWithNote } from '@/lib/sticker';
 import { leavePanel, useBackToClose } from '@/lib/use-back-to-close';
 import { Icon } from './Icons';
+import { useDialogFocus } from './use-dialog-focus';
 import { getListPrices } from '@/actions/get-list-prices';
-import { atChain, basketText, cheaperElsewhere, compareBasket } from '@/lib/list-basket';
+import { atChain, basketText, cheaperElsewhere, compareBasket, priceNow } from '@/lib/list-basket';
 
 const chainName = (id) => SUPERMARKETS.find((s) => s.id === id)?.name || id;
 // Stores shown before «Δες και τα άλλα …»: the list itself stays in view.
 const BASKET_ROWS = 3;
 
 export function ShoppingList({ isOpen, onClose }) {
-  const { items, addItem, decreaseItem, clearList, getShareText } = useShoppingListStore();
+  const { items: added, addItem, decreaseItem, clearList, getShareText } = useShoppingListStore();
   const [listPrices, setListPrices] = useState({});
+  // With the price of today, not of the day each one was added: the sums and
+  // «Πιο φθηνά στο …» compared an old price with the other stores' new ones.
+  const items = useMemo(() => added.map((i) => ({
+    ...i, discountedPrice: priceNow(Number(i.discountedPrice || i.discounted_price), listPrices[i.id]),
+  })), [added, listPrices]);
   const [allChains, setAllChains] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
+
+  // Offers that are over (lib/list-prices `live`): marked «Έληξε» and left out of
+  // the sums, as in the app.
+  const endedIds = useMemo(() => items.filter((i) => listPrices[i.id]?.live === false).map((i) => i.id), [items, listPrices]);
 
   const groups = useMemo(() => {
     const map = new Map();
@@ -30,14 +41,15 @@ export function ShoppingList({ isOpen, onClose }) {
       if (!map.has(smId)) map.set(smId, { smId, items: [], subtotal: 0 });
       const g = map.get(smId);
       g.items.push(item);
-      g.subtotal += Number(item.discountedPrice || item.discounted_price) * (item.quantity || 1);
+      if (!endedIds.includes(item.id)) g.subtotal += Number(item.discountedPrice || item.discounted_price) * (item.quantity || 1);
     }
     return [...map.values()].sort((a, b) => b.subtotal - a.subtotal);
-  }, [items]);
+  }, [items, endedIds]);
 
   const total = groups.reduce((s, g) => s + g.subtotal, 0);
 
   useBackToClose(isOpen, onClose, 'list');
+  const panelRef = useDialogFocus(isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -48,16 +60,17 @@ export function ShoppingList({ isOpen, onClose }) {
 
   const itemIdsKey = useMemo(() => items.map((i) => i.id).sort().join(','), [items]);
 
+  // Once per set of items: a tap on + or − changes no price (and the server
+  // stops answering after 120 requests a minute).
   useEffect(() => {
-    if (!isOpen || items.length === 0) return;
-    const ids = items.map((i) => i.id).filter(Boolean);
-    if (ids.length === 0) return;
+    const ids = itemIdsKey.split(',').filter(Boolean);
+    if (!isOpen || ids.length === 0) return;
     let cancelled = false;
     getListPrices(ids).then((res) => {
       if (!cancelled) setListPrices(res || {});
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [isOpen, itemIdsKey, items]);
+  }, [isOpen, itemIdsKey]);
 
   // The list items as lib/list-basket reads them (unit price, quantity).
   const basketItems = useMemo(() => items.map((i) => ({
@@ -112,7 +125,7 @@ export function ShoppingList({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   const handleShare = async () => {
-    const text = getShareText();
+    const text = getShareText(listPrices);
     if (!text) return;
     if (navigator.share) {
       try {
@@ -143,8 +156,8 @@ export function ShoppingList({ isOpen, onClose }) {
   };
 
   return (
-    <div className="drawer-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+    <div className="drawer-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Η λίστα μου">
+      <div className="drawer" onClick={(e) => e.stopPropagation()} ref={panelRef} tabIndex={-1} style={{ outline: 'none' }}>
         <div className="drawer-head">
           <h2>Η λίστα μου</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Κλείσιμο">
@@ -214,7 +227,8 @@ export function ShoppingList({ isOpen, onClose }) {
                     )}
                     <div className="list-group-body">
                       {g.items.map((item) => {
-                        const name = item.product?.name || item.productName || item.product_name;
+                        // The offer's own name first, as on the card: it is the pack this price buys.
+                        const name = nameWithNote(item.productName || item.product_name || item.product?.name, item.description);
                         // Offer-own image first (see DiscountCard) — the
                         // catalog product's image can be a dead cross-chain URL.
                         let img = item.imageUrl || item.image_url || item.product?.imageUrl;
@@ -235,7 +249,7 @@ export function ShoppingList({ isOpen, onClose }) {
                             </div>
                             <div className="list-item-body">
                               <h4 className="list-item-name">{name}</h4>
-                              <div className="list-item-price">{formatPrice(price * (item.quantity || 1))}</div>
+                              <div className="list-item-price">{endedIds.includes(item.id) ? 'Έληξε' : formatPrice(price * (item.quantity || 1))}</div>
                               {alt && (
                                 // An offer there opens that offer; a regular
                                 // shelf price opens this item's own page, whose

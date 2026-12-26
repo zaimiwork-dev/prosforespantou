@@ -3,15 +3,12 @@
 // (lib/pdf-page), so it is drawn alone: no price tag, no words, no neighbour.
 // On a card with several products each picture has to belong to one of them for
 // certain, otherwise the offers get no photo and the app shows its icon.
+import { around } from './leaflet-core.mjs';
 
 const wide = (b) => b[2] - b[0];
 const tall = (b) => b[3] - b[1];
 const area = (b) => wide(b) * tall(b);
 const middle = (b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
-const around = (boxes) => [
-  Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
-  Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3])),
-];
 const isOn = (box, [x, y]) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
 const apart = (box, [x, y]) => Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - y, 0, y - box[3]));
 

@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useSettings } from '@/lib/settings';
 import { DealCardView } from '@/components/deal-card';
+import { StaleBanner } from '@/components/ui/stale-banner';
 import { Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 export default function EssentialsScreen() {
@@ -55,11 +56,14 @@ export default function EssentialsScreen() {
       renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
       columnWrapperStyle={styles.row}
       ListHeaderComponent={
-        deals.length > 0 ? (
+        deals.length > 0 || state.stale ? (
           <View style={styles.head}>
-            <Text style={styles.lead}>
-              Μία προσφορά για κάθε είδος που αγοράζεις συχνά{only ? ', από τα καταστήματά σου' : ''}. Συγκρίνουμε ανά κιλό ή λίτρο.
-            </Text>
+            {state.stale ? <StaleBanner updatedAt={state.updatedAt} onRetry={state.refresh} /> : null}
+            {deals.length > 0 ? (
+              <Text style={styles.lead}>
+                Μία προσφορά για κάθε είδος που αγοράζεις συχνά{only ? ', από τα καταστήματά σου' : ''}. Συγκρίνουμε ανά κιλό ή λίτρο.
+              </Text>
+            ) : null}
           </View>
         ) : undefined
       }

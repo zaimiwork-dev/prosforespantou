@@ -25,14 +25,13 @@ dotenv.config();
 
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
-import { soldByWeight } from './adapters/masoutis.mjs';
+import { getCred, readList, soldByWeight } from './adapters/masoutis.mjs';
 import { PER_KILO_NOTE } from '../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
 const MAX_CATEGORIES = process.env.MAX_CATEGORIES ? parseInt(process.env.MAX_CATEGORIES, 10) : Infinity;
 const MAX_PAGES_PER_CATEGORY = envInt('MAX_PAGES_PER_CATEGORY', 20);
-const MAX_OFFER_PAGES = envInt('MAX_OFFER_PAGES', 60);
 const PAGE_SIZE = 50;
 const PACE_MS = envInt('PACE_MS', 900);
 const JITTER_MS = envInt('JITTER_MS', 400);
@@ -50,16 +49,6 @@ const HEADERS = {
 function asNumber(value) {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
-}
-
-async function getCred() {
-  const res = await fetchWithBackoff(`${BASE}/GetCred`, {
-    headers: { ...HEADERS, authorization: 'Bearer null' },
-  }, { label: 'Masoutis catalog GetCred' });
-  if (!res.ok) throw new Error(`GetCred failed - HTTP ${res.status}`);
-  const c = await res.json();
-  if (!c.Uid || !c.Key) throw new Error(`GetCred returned no credential: ${JSON.stringify(c).slice(0, 200)}`);
-  return { uid: c.Uid, usl: c.Usl, key: c.Key };
 }
 
 async function postJson(cred, path, body, label) {
@@ -112,7 +101,7 @@ function catalogCategories(menuRows) {
   return [...byCode.values()];
 }
 
-async function fetchRows(cred, code, page, label) {
+export async function fetchRows(cred, code, page, label) {
   const rows = await postJson(
     cred,
     'GetPromoItemWithListCouponsSubCategoriesAutoPromosv2',
@@ -130,18 +119,23 @@ async function fetchRows(cred, code, page, label) {
     },
     label,
   );
-  return Array.isArray(rows) ? rows : (rows.items || rows.Items || []);
+  // Nothing (null) is what follows a last page of exactly 50; anything else that is
+  // no list is a failure, not an empty shelf.
+  const list = rows == null ? [] : Array.isArray(rows) ? rows : rows.items ?? rows.Items;
+  if (!Array.isArray(list)) throw new Error(`${label}: no list but ${JSON.stringify(rows).slice(0, 200)}`);
+  return list;
 }
 
-async function fetchCurrentOfferCodes(cred, sourceCode, label) {
-  const out = new Set();
-  for (let page = 1; page <= MAX_OFFER_PAGES; page++) {
-    const rows = await fetchRows(cred, sourceCode, page, `${label} page ${page}`);
-    for (const row of rows) if (row.Itemcode != null) out.add(String(row.Itemcode));
-    if (rows.length < PAGE_SIZE) break;
-    await pace(PACE_MS, JITTER_MS);
+/** Today's offers of the week and of the leaflet: { codes, unread: what of them was not read }. */
+export async function offersToday(cred) {
+  const codes = new Set();
+  const unread = [];
+  for (const list of ['0,1', '0,2']) {
+    const { rows, total, whole } = await readList(cred, list, { limit: Infinity, log: () => {} });
+    for (const code of rows.keys()) codes.add(code);
+    if (!whole || !rows.size) unread.push(`offer list ${list}: ${rows.size} of ${total ?? 'an unknown number'} read; no regular price was taken tonight`);
   }
-  return out;
+  return { codes, unread };
 }
 
 function isCurrentOffer(raw, offerCodes) {
@@ -177,7 +171,7 @@ function toCatalogItem(raw, category, offerCodes) {
 
 async function run() {
   console.log(`Masoutis CATALOG scraper${DRY_RUN ? ' (DRY_RUN)' : ''}`);
-  console.log(`   pace: ${PACE_MS}ms + jitter ${JITTER_MS}ms; max pages/category: ${MAX_PAGES_PER_CATEGORY}; max offer pages: ${MAX_OFFER_PAGES}`);
+  console.log(`   pace: ${PACE_MS}ms + jitter ${JITTER_MS}ms; max pages/category: ${MAX_PAGES_PER_CATEGORY}`);
   const extraWarnings = [];
   if (Number.isFinite(LIMIT)) extraWarnings.push(`LIMIT=${LIMIT} active; catalog run is intentionally partial.`);
   if (Number.isFinite(MAX_CATEGORIES)) extraWarnings.push(`MAX_CATEGORIES=${MAX_CATEGORIES} active; catalog run is intentionally partial.`);
@@ -188,11 +182,10 @@ async function run() {
   console.log(`   ${categories.length} shelf categories discovered`);
   if (Number.isFinite(MAX_CATEGORIES)) categories = categories.slice(0, MAX_CATEGORIES);
 
-  const [webOffers, leafletOffers] = await Promise.all([
-    fetchCurrentOfferCodes(cred, '0,1', 'Masoutis web offers'),
-    fetchCurrentOfferCodes(cred, '0,2', 'Masoutis leaflet offers'),
-  ]);
-  const offerCodes = new Set([...webOffers, ...leafletOffers]);
+  // An offer we did not read looks like a regular price («μόνo 1,99» has no other sign),
+  // so with a list missing no price of tonight is taken for one.
+  const { codes: offerCodes, unread } = await offersToday(cred);
+  extraWarnings.push(...unread);
   console.log(`   ${offerCodes.size} current official offer Itemcodes will skip normal baselines`);
 
   const byCode = new Map();
@@ -206,6 +199,7 @@ async function run() {
         fetchedForCategory += rows.length;
         for (const row of rows) {
           const item = toCatalogItem(row, category, offerCodes);
+          if (item && unread.length) item.baseline = false;
           if (item && !byCode.has(item.chainItemcode)) byCode.set(item.chainItemcode, item);
         }
         process.stdout.write(`\r   category ${catIdx}/${categories.length} ${category.code} page ${page} - unique: ${byCode.size}      `);
@@ -239,4 +233,5 @@ async function run() {
   process.exit(report.healthOk || smokeOk ? 0 : 1);
 }
 
-run().catch((e) => { console.error(`\n${e.stack || e.message}`); process.exit(1); });
+// Only when started by name, so that the tests can load it.
+if (process.argv[1] && /[\\/]masoutis-catalog\.mjs$/.test(process.argv[1])) run().catch((e) => { console.error(`\n${e.stack || e.message}`); process.exit(1); });

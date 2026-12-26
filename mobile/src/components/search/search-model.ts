@@ -2,6 +2,7 @@
 // the sort pill, and splitting a suggestion into plain / bold parts. Kept out of
 // the screen so it can be unit-tested (no react-native in here).
 import type { DealCard } from '@/lib/api';
+import { usualPriceOf } from '@/components/deal-card-model';
 
 export type SortKey = 'relevance' | 'price' | 'unit' | 'discount';
 
@@ -120,7 +121,8 @@ export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string>
   // The saving the card prints (published was-price, else the «κανονικά ~»
   // baseline), biggest first — so the key is negated.
   const saving = (d: DealCard) => {
-    const p = d.percent ?? d.baseline?.percent ?? null;
+    // A points offer is AT the regular price, and its card shows no «συνήθως».
+    const p = d.percent ?? (usualPriceOf(d) !== null ? d.baseline?.percent : null) ?? null;
     return p && p > 0 ? -p : null;
   };
   const perUnit = unitKey(deals);
@@ -183,3 +185,11 @@ export function splitHighlight(text: string, typed: string): Part[] {
   if (to < chars.length) parts.push({ text: slice(to, chars.length), bold: false });
   return parts;
 }
+
+/**
+ * The products themselves come along when no offer IS the thing. `have`: the
+ * words their rows are already here for. Also asked after a «Τι είδους;» tap: it
+ * cancels the first ask, and «Φέρνουμε τις κανονικές τιμές…» then never ended.
+ */
+export const wantsCatalog = (found: number, strong: number | undefined, q: string, have: string): boolean =>
+  (found === 0 || strong === 0) && have !== q;

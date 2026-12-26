@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { headers } from 'next/headers';
 import { sendConfirmationEmail } from '@/lib/email';
+import { mailToken } from '@/lib/mail-token';
 
 const schema = z.object({
   email: z.string().email().max(254),
@@ -45,25 +46,25 @@ export async function subscribe(input: unknown) {
         return { success: true, emailSent: r.ok };
       }
 
+      // The row changes nothing about what the person gets: anybody can type
+      // their address here. `newsletter` and the return of someone who had left
+      // (`unsubscribedAt`) wait for the click in the email (confirmSubscription).
       const sub = await prisma.subscriber.upsert({
         where: { email },
         update: {
           source: parsed.data.source,
           preferredStores: parsed.data.preferredStores ?? [],
-          unsubscribedAt: null,
-          newsletter: true,
         },
         create: {
           email,
           source: parsed.data.source,
           preferredStores: parsed.data.preferredStores ?? [],
-          newsletter: true,
         },
       });
 
       // Send via Resend if configured; falls back to console.log otherwise so
       // local dev still works without an API key.
-      const r = await sendConfirmationEmail(sub.email, sub.confirmToken, sub.unsubToken);
+      const r = await sendConfirmationEmail(sub.email, sub.confirmToken, sub.unsubToken, { newsletter: true });
       return { success: true, emailSent: r.ok };
     } catch (error) {
       Sentry.captureException(error);
@@ -73,48 +74,54 @@ export async function subscribe(input: unknown) {
 }
 
 export async function confirmSubscription(formData: FormData) {
-  const token = String(formData.get('token') ?? '');
+  const token = mailToken(formData.get('token'));
   if (!token) redirect('/subscribe/confirm');
-  // list=newsletter: the link from subscribe() for an address that was
-  // already confirmed — this click is its yes to the daily email.
+  // list=newsletter: the link from subscribe() — this click is the yes to the
+  // daily email. The link of a product alert (watch-product) has no list.
   const newsletter = formData.get('list') === 'newsletter';
+  let found = false;
   try {
-    await prisma.subscriber.update({
+    const { count } = await prisma.subscriber.updateMany({
       where: { confirmToken: token },
       data: { confirmedAt: new Date(), unsubscribedAt: null, ...(newsletter ? { newsletter: true } : {}) },
     });
+    found = count > 0;
   } catch (error) {
     Sentry.captureException(error);
-    redirect(`/subscribe/confirm?token=${encodeURIComponent(token)}`);
   }
+  if (!found) redirect(`/subscribe/confirm?token=${encodeURIComponent(token)}`);
   redirect(`/subscribe/confirm?token=${encodeURIComponent(token)}&done=1`);
 }
 
 export async function unsubscribe(formData: FormData) {
-  const token = String(formData.get('token') ?? '');
+  const token = mailToken(formData.get('token'));
   if (!token) redirect('/subscribe/unsubscribe');
+  let found = false;
   try {
-    await prisma.subscriber.update({
+    const { count } = await prisma.subscriber.updateMany({
       where: { unsubToken: token },
       data: { unsubscribedAt: new Date() },
     });
+    found = count > 0;
   } catch (error) {
     Sentry.captureException(error);
-    redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}`);
   }
+  if (!found) redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}`);
   redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}&done=1`);
 }
 
 // «Δεν θέλω άλλο αυτό το email» in the daily email: leaves the newsletter
 // only; «Ειδοποίησέ με» product alerts keep coming.
 export async function leaveNewsletter(formData: FormData) {
-  const token = String(formData.get('token') ?? '');
+  const token = mailToken(formData.get('token'));
   if (!token) redirect('/subscribe/unsubscribe');
+  let found = false;
   try {
-    await prisma.subscriber.update({ where: { unsubToken: token }, data: { newsletter: false } });
+    const { count } = await prisma.subscriber.updateMany({ where: { unsubToken: token }, data: { newsletter: false } });
+    found = count > 0;
   } catch (error) {
     Sentry.captureException(error);
-    redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}&list=newsletter`);
   }
+  if (!found) redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}&list=newsletter`);
   redirect(`/subscribe/unsubscribe?token=${encodeURIComponent(token)}&list=newsletter&done=1`);
 }

@@ -1,216 +1,181 @@
-// Bazaar adapter.
-//
-// Scrapes current offers from bazaar-online.gr's /prosfores collection page.
-// Bazaar runs OpenCart: the offers grid is fully server-rendered, paginated
-// with ?page=N (&limit=N to widen the page). See ./CONTRACT.md.
+// Bazaar: every product of bazaar-online.gr, its regular price and every offer, from
+// one reading of the whole shop. See ./CONTRACT.md.
 //
 // Usage:
-//   node src/scripts/adapters/bazaar.mjs            # all offers
-//   DRY_RUN=1 node src/scripts/adapters/bazaar.mjs  # fetch + match, no DB writes
-//   LIMIT=50 node src/scripts/adapters/bazaar.mjs   # smoke test (skips deactivation)
+//   node src/scripts/adapters/bazaar.mjs            # the whole shop, ~35 min
+//   DRY_RUN=1 node src/scripts/adapters/bazaar.mjs  # read + match, no DB writes
+//   LIMIT=50 node src/scripts/adapters/bazaar.mjs   # smoke test (ends no offer)
+//   OFFERS_ONLY=1 ...                               # only the shop's two lists of offers (data-check.yml)
+//   PACE_MS=2000 JITTER_MS=1000 ...                 # a page every 2–3 s (it throttles bursts)
 //
-// How it works:
-//   1. GET /prosfores?page=N&limit=100 for N = 1..totalPages. The footer
-//      reports "Εμφάνιση 1 έως X από Y" — we read Y as the total.
-//   2. Each product card is `.product-thumb[data-product-id]`. Around it:
-//        <h4><a href="SEO-url">NAME</a></h4>
-//        <span class="price-new">1,90€</span>   (current offer price)
-//        <span class="price-old">2,40€</span>   (strikethrough original; absent
-//                                                 → ΜΟΝΟ-style single price)
-//        <div class="priceperkg">X,XX€/κιλό</div>
-//        <img src="...catalog/product-upload/5201502119435_1-264x264.jpg">
-//      Bazaar embeds the product's GTIN in the image filename, so we recover a
-//      real barcode for most items — that links straight to the canonical
-//      catalog (no Review Queue). `data-product-id` is the stable chain SKU.
+// The home page's menu names the 16 departments; each is read page by page, card by
+// card (lib/bazaar-cards.mjs): ~420 pages. Then the shop's two collections of offers,
+// ~130 pages: some of their items stand in no department. Food that is cut to order
+// (cheese, cold cuts) shows its price only on its own page: ~90 more.
 //
-// FRAGILITY: HTML scraping; OpenCart markup changes can break the selectors.
-// Bazaar also throttles request bursts (SSL resets), so pace politely.
+// What is an offer (isOffer):
+//   - a crossed-out price, «1+1 ΔΩΡΟ», the leaflet, or a TV offer of this week
+//   - the label «Προσφορά» alone only when our own price history agrees. On 2026-12-24
+//     it did for 59 of the 105 outside the leaflet (Stella Artois 6x330ml 7,99 € →
+//     5,79 €). The label was forgotten on the others: 18 never had another price here,
+//     14 had become dearer, 14 cheaper more than a month before.
+// Until that day only crossed-out prices were read: 250 of the leaflet's 1,765 items
+// were in the app and 1,500 of its prices stood there as Bazaar's regular ones.
+//
+// The cards have no dates; the home page's banners give the leaflet's days and those
+// of the week's TV offers (readPeriods). What has neither shows no date.
+//
+// Twice a day: a new leaflet comes in parts during its first day (on 15/12 a third of
+// the crossed-out prices were there at 04:25, the rest by the next night).
+//
+// An offer ends in the app when its card says so, and only when every list was read to
+// the shop's own count and nothing contradicts it (readShop): a renamed label must
+// never look like the end of the leaflet.
 
-import { load as loadHtml } from 'cheerio';
-import { ingestOffers, printReport, normalizeBarcode } from '../lib/ingest-offers.mjs';
+import { ingestCatalog } from '../lib/ingest-catalog.mjs';
+import { ingestOffers, printReport, withDbRetry } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
-import { sharpChainImage } from '../../lib/chain-images.ts';
 import { installProxyFromEnv } from '../lib/proxy-fetch.mjs';
-import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
+import { envInt, pace } from '../lib/polite-http.mjs';
+import { fetchRegularReadings, regularPriceBefore } from '../lib/snapshot-seen.mjs';
+import { cardNote, CROSSED_OUT, departmentsOf, fetchPage, LEAFLET, onTvBanner, periodOf, readPeriods, SITE, walkList, withPrices } from '../lib/bazaar-cards.mjs';
+import { PER_KILO_NOTE } from '../../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
-const ALLOW_PARTIAL_DRY_RUN = process.env.ALLOW_PARTIAL_DRY_RUN === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
-const PAGE_SIZE = envInt('PAGE_SIZE', 100);
-const MAX_PAGES = envInt('MAX_PAGES', 60);
-const PACE_MS = envInt('PACE_MS', 1500);
-const JITTER_MS = envInt('JITTER_MS', 800);
-const BASE = 'https://www.bazaar-online.gr/prosfores';
+const OFFERS_ONLY = process.env.OFFERS_ONLY === '1';
+const PACE = { paceMs: envInt('PACE_MS', 2000), jitterMs: envInt('JITTER_MS', 1000) };
+const MONTH_MS = 30 * 86400000; // lib/baseline-price NEW_NORMAL_DAYS: what holds a month is the price
 
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-  'Accept-Language': 'el-GR,el;q=0.9,en;q=0.8',
-  Referer: 'https://www.bazaar-online.gr/',
-};
-
-// "1,90€" / "1.234,50 €" → 1.90 / 1234.50
-function parseEur(s) {
-  if (!s) return null;
-  let t = String(s).replace(/[^\d.,]/g, '');
-  if (t.includes('.') && t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); // 1.234,50
-  else t = t.replace(',', '.');
-  const n = parseFloat(t);
-  return Number.isFinite(n) ? n : null;
+/**
+ * Is this card's price an offer's? `before`: the regular price the item had before the
+ * one it has now (regularPriceBefore); only asked for when the label stands alone.
+ */
+export function isOffer(card, periods, before = null, now = new Date()) {
+  if (card.originalPrice || card.gift || card.inLeaflet || card.onTv || onTvBanner(card, periods)) return true;
+  return card.labelled && before != null && before.price > card.price && now.getTime() - new Date(before.until).getTime() < MONTH_MS;
 }
 
-// "Εμφάνιση 1 έως 16 από 199" → 199
-function readTotalCount(html) {
-  const m = html.match(/από\s*([0-9][0-9.]*)/);
-  return m ? parseInt(m[1].replace(/\./g, ''), 10) : null;
+export const toOffer = (card, periods) => ({
+  chainItemcode: card.chainItemcode,
+  name: card.name,
+  brand: card.brand,
+  price: card.price,
+  // A crossed-out price is a published reference; one price alone is ΜΟΝΟ-style.
+  originalPrice: card.originalPrice,
+  offerType: card.originalPrice ? 'strikethrough' : 'mono',
+  description: cardNote(card), // «1+1 Δώρο», «Το κιλό»
+  barcode: card.barcode,
+  imageUrl: card.imageUrl,
+  ...periodOf(card, periods), // validFrom, validUntil
+});
+
+/** Any card as a product of the shop; an offer's price is not written as the regular one. */
+export const toCatalogItem = (card, onOffer) => ({
+  chainItemcode: card.chainItemcode,
+  name: card.name,
+  brand: card.brand,
+  price: card.price,
+  barcode: card.barcode,
+  imageUrl: card.imageUrl,
+  category: card.department,
+  baseline: !onOffer,
+  ...(card.perKilo && { unitInfo: PER_KILO_NOTE, unitStated: true }),
+});
+
+/**
+ * Every card of the shop with its department, and the days its offers run; `problems`
+ * says why it may not be everything.
+ * @param {{ limit?: number, offersOnly?: boolean, now?: Date, paceMs?: number, jitterMs?: number, fetcher?: (url: string, label: string) => Promise<string> }} [options]
+ */
+export async function readShop({ limit = Infinity, offersOnly = false, now = new Date(), fetcher = fetchPage, ...rest } = {}) {
+  const how = { ...PACE, ...rest, fetcher };
+  const home = await fetcher(`${SITE}/`, 'home page');
+  const departments = departmentsOf(home);
+  if (!departments.length) throw new Error('No Bazaar departments found in the menu');
+  const periods = readPeriods(home, now);
+  const until = (p) => p?.validUntil.slice(0, 10) ?? 'not stated';
+  console.log(`   ${departments.length} departments; the leaflet ends ${until(periods.leaflet)}, the TV offers ${until(periods.tv)}`);
+
+  const cards = new Map();
+  const problems = [];
+  const crossedOut = new Set();
+  for (const slug of [...(offersOnly ? [] : departments), LEAFLET, CROSSED_OUT]) {
+    await pace(how.paceMs, how.jitterMs);
+    const list = await walkList(slug, { ...how, limit: limit - cards.size });
+    const isCollection = slug === LEAFLET || slug === CROSSED_OUT;
+    for (const c of list.cards) {
+      const known = cards.get(c.chainItemcode) ?? { ...c, department: isCollection ? null : slug };
+      // What the shop lists as its leaflet is in it, whatever its card says.
+      cards.set(c.chainItemcode, slug === LEAFLET ? { ...known, inLeaflet: true } : known);
+      if (slug === CROSSED_OUT) crossedOut.add(c.chainItemcode);
+    }
+    // Between two leaflets the collections are empty. A department never is.
+    if (list.problem && !(isCollection && list.empty)) problems.push(list.problem);
+    if (list.refused || cards.size >= limit) break;
+  }
+  const priced = await withPrices([...cards.values()], how);
+  if (priced.problem) problems.push(priced.problem);
+
+  // Do the cards still say what the shop says elsewhere?
+  const inLeaflet = priced.cards.filter((c) => c.inLeaflet).length;
+  if (periods.leaflet && !inLeaflet) problems.push(`the leaflet runs until ${until(periods.leaflet)}, but no card is marked as in it`);
+  const bare = priced.cards.filter((c) => crossedOut.has(c.chainItemcode) && !c.originalPrice).length;
+  if (bare > Math.max(5, crossedOut.size * 0.05)) problems.push(`${CROSSED_OUT}: ${bare} of ${crossedOut.size} items show no crossed-out price`);
+  return { cards: priced.cards, seen: cards.size, periods, problems };
 }
 
-// Bazaar image filenames embed the GTIN: ".../product-upload/5201502119435_1-264x264.jpg".
-// Pull the first 8–14 digit run from the basename; normalizeBarcode validates
-// the check digit and returns null for non-GTIN filenames.
-function barcodeFromImage(url) {
-  if (!url) return null;
-  const base = url.split('/').pop() || '';
-  const m = base.match(/(\d{8,14})/);
-  return m ? normalizeBarcode(m[1]) : null;
-}
-
-// cards: every product on the page, priced or not. The page is full or short by
-// that number: food sold by weight stands there without a price (6 of 254 on
-// 2026-12-22), and one such card on page 1 must not read as «last page» — the
-// offers of the pages after it would be ended.
-export function extractItems(html) {
-  const $ = loadHtml(html);
-  const items = [];
-  const cards = new Set();
-
-  $('.product-thumb[data-product-id]').each((_, el) => {
-    const $card = $(el);
-    const sku = $card.attr('data-product-id');
-    if (!sku) return;
-    cards.add(sku);
-
-    const $a = $card.find('h4 a').first();
-    const name = $a.text().replace(/\s+/g, ' ').trim();
-    if (!name) return;
-
-    const price = parseEur($card.find('.price-new').first().text());
-    if (!price || price <= 0) return;
-
-    const originalPrice = parseEur($card.find('.price-old').first().text());
-    const unit = $card.find('.priceperkg').first().text().replace(/\s+/g, ' ').trim() || null;
-
-    let imageUrl = $card.find('img').first().attr('src') || $card.find('img').first().attr('data-src') || null;
-    if (imageUrl && imageUrl.startsWith('//')) imageUrl = 'https:' + imageUrl;
-    // The shop's «no photo» picture is not a product photo (51 products showed it, 2026-12-02).
-    if (imageUrl && /no[-_ ]?image|noimage|placeholder/i.test(imageUrl)) imageUrl = null;
-
-    items.push({
-      name,
-      price,
-      // Strikethrough is a trustworthy published reference price; a single price
-      // is ΜΟΝΟ-style (reference hidden). Guard against a bogus old <= new.
-      originalPrice: originalPrice && originalPrice > price ? originalPrice : null,
-      chainItemcode: String(sku),
-      barcode: barcodeFromImage(imageUrl),
-      unit,
-      // The 1200 px original, not the 264 px cache copy (lib/chain-images).
-      imageUrl: sharpChainImage(imageUrl),
-      offerType: originalPrice && originalPrice > price ? 'strikethrough' : 'mono',
-    });
-  });
-
-  const byCode = new Map();
-  for (const it of items) if (!byCode.has(it.chainItemcode)) byCode.set(it.chainItemcode, it);
-  return { items: [...byCode.values()], cards: [...cards] };
-}
-
-async function fetchPage(page) {
-  const url = `${BASE}?page=${page}&limit=${PAGE_SIZE}`;
-  const res = await fetchWithBackoff(url, { headers: HEADERS }, { label: `Bazaar page ${page}`, retries: 1 });
-  if (!res.ok) throw new Error(`page ${page} HTTP ${res.status}`);
-  return res.text();
-}
-
-export async function runBazaarAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {
-  console.log(`🛒 Bazaar adapter${dryRun ? ' (DRY_RUN)' : ''}`);
-  console.log(`   page size: ${PAGE_SIZE}, max pages: ${MAX_PAGES}, pace: ${PACE_MS}ms + jitter ${JITTER_MS}ms`);
+export async function runBazaarAdapter({ dryRun = DRY_RUN, limit = LIMIT, offersOnly = OFFERS_ONLY } = {}) {
+  console.log(`🛒 Bazaar${dryRun ? ' (DRY_RUN)' : ''}, a page every ${PACE.paceMs}–${PACE.paceMs + PACE.jitterMs} ms`);
   installProxyFromEnv();
+  const { cards, seen, periods, problems } = await readShop({ limit, offersOnly });
+  const { offers, alone, proven } = await offersOf(cards, periods);
 
-  const byCode = new Map();
-  const seen = new Set();
-  let totalCount = null;
-  let drained = false;
+  const count = (test) => offers.filter(test).length;
+  console.log(`   ${seen} products, ${cards.length} with a price, ${offers.length} on offer: ${count((o) => o.originalPrice)} with a crossed-out price, ${count((o) => /Δώρο/.test(o.description ?? ''))} «1+1», ${count((o) => o.validUntil)} with an end date`);
+  console.log(`   the label «Προσφορά» alone: on ${alone} items, ${proven} of them did cost more before`);
+  if (problems.length) console.log(`   ⚠️ partial, no offer is ended: ${problems.join('; ')}`);
 
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const html = await fetchPage(page);
-    if (page === 1) {
-      totalCount = readTotalCount(html);
-      console.log(`   total reported: ${totalCount ?? '?'} offers`);
-    }
-    const { items, cards } = extractItems(html);
-    for (const c of cards) seen.add(c);
-    if (cards.length === 0) {
-      // Nothing on page 1 is a broken page, not an empty shop.
-      drained = page > 1 && (totalCount == null || seen.size >= totalCount * 0.95);
-      process.stdout.write(`\r   page ${page} — empty, stopping       \n`);
-      break;
-    }
-    for (const it of items) if (!byCode.has(it.chainItemcode)) byCode.set(it.chainItemcode, it);
-    process.stdout.write(`\r   page ${page} — unique so far: ${byCode.size}${totalCount ? '/' + totalCount : ''}   `);
+  // Every product first, so that a new item's offer finds its product.
+  const onOffer = new Set(offers.map((o) => o.chainItemcode));
+  const catalog = offersOnly ? null : await ingestCatalog({
+    chain: 'bazaar',
+    items: cards.map((c) => toCatalogItem(c, onOffer.has(c.chainItemcode))),
+    dryRun,
+    extraWarnings: problems.map((p) => `partial catalog: ${p}`),
+  }).catch((e) => ({ healthOk: false, failed: e.stack || e.message }));
+  if (catalog) console.log(catalog.failed ? `❌ catalogue: ${catalog.failed}` : `   catalogue: created=${catalog.created} existing=${catalog.existing} mapped=${catalog.mapped} snapshots=${catalog.snapshots} err=${catalog.errors}`);
 
-    if (byCode.size >= limit) { drained = true; break; }                 // LIMIT smoke mode
-    if (totalCount != null && seen.size >= totalCount) { drained = true; break; }
-    if (cards.length < PAGE_SIZE) {                                      // short page = end
-      drained = totalCount == null || seen.size >= totalCount * 0.95;
-      break;
-    }
-    await pace(PACE_MS, JITTER_MS);
-  }
-  console.log('');
-  if (seen.size > byCode.size) console.log(`   ${seen.size - byCode.size} without a price on the list (sold by weight), left out`);
-  if (!drained) console.log(`   ⚠️ saw ${seen.size} of ${totalCount} products: partial, no offer is ended`);
-
-  let offers = [...byCode.values()];
-  if (offers.length > limit) offers = offers.slice(0, limit);
-  const withBarcode = offers.filter((o) => o.barcode).length;
-  console.log(`   ${offers.length} offers ready for ingest (${withBarcode} with barcode)`);
-
-  // bazaar-online.gr serves its own images; mirror to Supabase for resilience
-  // (rotating CDN paths / future blocks). No-op without creds.
-  let mirrorWarnings = [];
-  if (!dryRun) {
-    const mirror = await mirrorImages({
-      chain: 'bazaar',
-      items: offers,
-      match: (u) => u.includes('bazaar-online.gr'),
-    });
-    mirrorWarnings = mirror.warnings;
-  }
-
-  // Known-incomplete scrape (hit MAX_PAGES before draining, in a full run) →
-  // tell the pipeline so it skips stale deactivation. A LIMIT smoke run is also
-  // partial by definition.
-  const partial = Number.isFinite(limit) || !drained;
+  // The shop serves its own photos; we keep a copy. No-op without the storage keys.
+  const mirror = dryRun ? { warnings: [] } : await mirrorImages({ chain: 'bazaar', items: offers, match: (u) => u.includes('bazaar-online.gr') });
   const report = await ingestOffers({
     chain: 'bazaar',
     source: 'web',
     items: offers,
     dryRun,
-    extraWarnings: mirrorWarnings,
-    partial,
+    extraWarnings: mirror.warnings,
+    partial: offersOnly || problems.length > 0,
+    // Everything read and nothing contradicts it: far fewer offers are the end of a leaflet.
+    siteTotal: offersOnly || problems.length ? null : offers.length,
   });
   printReport(report);
-  return report;
+  return { healthOk: !problems.length && (offersOnly || (catalog.healthOk && report.healthOk)) };
+}
+
+/** The cards that are on offer, the label «Προσφορά» checked against our price history. */
+export async function offersOf(cards, periods) {
+  const alone = cards.filter((c) => c.labelled && !isOffer(c, periods));
+  const { default: prisma } = await import('../../lib/prisma.ts');
+  const readings = await fetchRegularReadings(prisma, 'bazaar', alone.map((c) => c.chainItemcode), withDbRetry);
+  const proven = new Set(alone.filter((c) => isOffer(c, periods, regularPriceBefore(readings.get(c.chainItemcode) ?? [], c.price))));
+  const offers = cards.filter((c) => proven.has(c) || isOffer(c, periods)).map((c) => toOffer(c, periods));
+  return { offers, alone: alone.length, proven: proven.size };
 }
 
 const isMain = import.meta.url === `file://${process.argv[1]}` ||
   import.meta.url.endsWith(process.argv[1]?.replace(/\\/g, '/'));
 if (isMain) {
   runBazaarAdapter()
-    .then((report) => {
-      const probeOk = DRY_RUN && ALLOW_PARTIAL_DRY_RUN && report.scrapedItems > 0 && report.errors === 0;
-      process.exit(report.healthOk || probeOk ? 0 : 1);
-    })
+    .then(({ healthOk }) => process.exit(healthOk ? 0 : 1))
     .catch((e) => { console.error(`\n❌ ${e.stack || e.message}`); process.exit(1); });
 }

@@ -13,6 +13,12 @@ import {
 
 // Real displayed comparisons from 2026-11-22.
 describe('numberConflict (each name has a number the other lacks)', () => {
+  it('an age before the size counts («55+ 50ml»)', () => {
+    expect(numberConflict("L'OREAL Wrinkle Expert Κρέμα Ημέρας 55+ 50ml", "L'OREAL Wrinkle Expert 65+ Κρέμα Ημέρας 50ml")).toBe(true);
+    expect(numberConflict("L'OREAL Wrinkle Expert Κρέμα Ημέρας 65+ 50ml", "L'OREAL Wrinkle Expert 65+ Κρέμα Ημέρας 50ml")).toBe(false);
+    expect(numberConflict('Μπύρα Κουτί 330ml (5+1 Δώρο)', 'Μπύρα Κουτί 6x330ml')).toBe(false);
+  });
+
   it('rejects the five different products that were being compared', () => {
     expect(numberConflict('Wella Koleston Βαφή Μαλλιών Νo66/46', 'Koleston Βαφή Μαλλιών Νο55/46 50ml')).toBe(true);
     expect(numberConflict('Pampers Premium Care Νο2 (4-8kg.) Jumbo Pack 68τεμ.', 'Pampers Premium Care No 4 68τεμ')).toBe(true);

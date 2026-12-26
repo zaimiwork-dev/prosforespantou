@@ -13,6 +13,7 @@
 // Server-only. No '@/' imports: the job loads this file with plain node.
 import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { normalizeSearchText } from './search-rank.ts';
 
 export type IndexRow = { id: string; name: string; brand: string; updated: number; img: boolean; sm: string | null; chains: string[]; barcode: string };
 
@@ -21,9 +22,12 @@ export const INDEX_FILE = 'search/index-v1.bin';
 
 type Db = { $queryRawUnsafe<T>(sql: string): Promise<T> };
 
+// «Mπύρα» with a Latin M: the database cannot mend that, lib/one-alphabet does; only such names come whole.
+const MIXED = (col: string) => `CASE WHEN ${col} ~ '[A-Za-z][Α-ωΆ-Ώά-ώ]|[Α-ωΆ-Ώά-ώ][A-Za-z]' THEN ${col} END`;
+
 /** Every listed product, names folded by the database itself (accents, capitals, final ς). */
 export async function readIndexRows(db: Db): Promise<IndexRow[]> {
-  const rows = await db.$queryRawUnsafe<{ id: string; name: string; brand: string; updated_at: Date; img: boolean; supermarket: string | null; barcode: string | null; chains: string[] | null }[]>(`
+  const rows = await db.$queryRawUnsafe<{ id: string; name: string; brand: string; mixed_name: string | null; mixed_brand: string | null; updated_at: Date; img: boolean; supermarket: string | null; barcode: string | null; chains: string[] | null }[]>(`
     WITH m AS (
       SELECT product_id, array_agg(DISTINCT supermarket) AS chains
       FROM chain_product_mappings GROUP BY product_id
@@ -31,11 +35,12 @@ export async function readIndexRows(db: Db): Promise<IndexRow[]> {
     SELECT p.id,
       translate(unaccent(lower(p.name)), 'ς', 'σ') AS name,
       translate(unaccent(lower(COALESCE(p.brand, ''))), 'ς', 'σ') AS brand,
+      ${MIXED('p.name')} AS mixed_name, ${MIXED('p.brand')} AS mixed_brand,
       p.updated_at, (p.image_url IS NOT NULL) AS img, p.supermarket, p.barcode, m.chains
     FROM products p LEFT JOIN m ON m.product_id = p.id
     WHERE p.merged_into IS NULL`);
   return rows.map((r) => ({
-    id: r.id, name: r.name, brand: r.brand, updated: new Date(r.updated_at).getTime(),
+    id: r.id, name: r.mixed_name ? normalizeSearchText(r.mixed_name) : r.name, brand: r.mixed_brand ? normalizeSearchText(r.mixed_brand) : r.brand, updated: new Date(r.updated_at).getTime(),
     img: r.img, sm: r.supermarket, chains: r.chains ?? [], barcode: r.barcode ?? '',
   }));
 }

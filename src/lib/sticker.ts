@@ -9,7 +9,7 @@
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/(\d\s*)κg/g, '$1kg'); // «Συσκ. 3 Κg» with a Greek Κ
 
-const SIZE_TEXT = /^(?:(?:καθε\s+|η\s+)?συσκ(?:\.|ευασια)?\s*)?~?\s*(?:\d+\s*[x×χ*]\s*)?\d+(?:[.,]\d+)?\s*(?:g|gr|γρ|kg|κιλ[οα]?|ml|l|lt|λ|λιτρ[οα]?|τεμ\.?|τμχ|μεζ\.?)(?=[^a-zα-ω]|$)/;
+const SIZE_TEXT = /^(?:(?:καθε\s+|η\s+)?συσκ(?:\.|ευασια)?\s*)?~?\s*(?:\d+\s*[x×χ*]\s*)?\d+(?:[.,]\d+)?\s*(?:g|gr|γρ|kg|κιλ[οα]?|ml|l|lt|λ|λιτρ[οα]?|τεμ(?:αχι[αο]|\.)?|τμχ|μεζ\.?)(?=[^a-zα-ω]|$)/;
 const PER_UNIT_TEXT = /^(?:το|η|ανα|καθε)\s+(?:κιλο|λιτρο|τεμαχιο|τεμ\.?|συσκευασια|συσκ\.?)$/;
 
 // True when the text only states a size or a selling unit.
@@ -29,6 +29,24 @@ export function splitNote(description: string | null | undefined): { sticker: st
   const at = s.lastIndexOf(NOTE_SEPARATOR);
   const unit = at > 0 ? s.slice(at + NOTE_SEPARATOR.length) : '';
   return isSizeText(unit) ? { sticker: s.slice(0, at), unit } : { sticker: s, unit: null };
+}
+
+// What a price asks for, when not everyone pays it at the till: the store's own
+// programme («Με Lidl Plus, έως 3 συσκευασίες · 1 Kg» → «Με Lidl Plus», «Με ΑΒ
+// Plus · 1+1 Δώρο» → «Με ΑΒ Plus»), or its e-shop («Μόνο online»; My Market's
+// «WEB ONLY», 2026-12-24: a toothbrush at 4,99 € instead of 74,99 € that stands on
+// no shelf). It is printed first on the line under the name, wherever the price is
+// (lib/offer-unit cardLines); lib/offer-kinds keeps such a price out of the
+// comparisons.
+export const ONLINE_ONLY = 'Μόνο online';
+const CONDITION = /^(?:με\s+(?:Lidl|[ΑA][ΒB])\s+Plus|μόνο\s+online)(?=$|\s*[,·])/i;
+export const priceCondition = (description: string | null | undefined): string | null =>
+  description?.trim().match(CONDITION)?.[0] ?? null;
+
+/** The name with those words, for a place that has no second line. */
+export function nameWithNote(name: string, description: string | null | undefined): string {
+  const note = priceCondition(description);
+  return note ? `${name} (${note.charAt(0).toLocaleLowerCase('el')}${note.slice(1)})` : name;
 }
 
 // The sticker to print, or null (absent, too long to be a sticker — the same

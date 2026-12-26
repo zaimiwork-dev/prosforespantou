@@ -908,4 +908,8 @@ export const CHAIN_NATIVE_MAPS: Record<string, Record<string, string | null>> = 
   discountmarkt: {
     'Χωρίς ράφι': D.other,
   },
+  // Lidl's site has no labels of its own; this is what only its printed leaflet has.
+  lidl: {
+    'Χωρίς ράφι': D.other,
+  },
 };

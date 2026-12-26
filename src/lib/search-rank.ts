@@ -16,6 +16,7 @@
 // components and server actions alike.
 
 import { categorize, DEPARTMENTS } from './categories.ts';
+import { oneAlphabet } from './one-alphabet.ts';
 import { isSimpleQuery, parseQuery, UNIT_PATTERNS, type ParsedQuery, type QueryNumber, type QueryWord } from './search-query.ts';
 
 const GREEKLISH_MAP: Record<string, string> = {
@@ -110,6 +111,12 @@ const ONE_WAY: Record<string, string[]> = {
   οινοσ: ['κρασι'],
 };
 
+// «COROΛA», «PeneloΠe»: a Latin name with one Greek letter that has no Latin twin, read by its sound.
+const SOUND: Record<string, string> = { γ: 'g', δ: 'd', λ: 'l', ξ: 'x', π: 'p', σ: 's', φ: 'f', ω: 'o' };
+const soundsLatin = (w: string): string =>
+  ((w.match(/[a-z]/g)?.length ?? 0) * 3 >= w.length * 2 ? w.replace(/[α-ω]/g, (c) => SOUND[c] ?? c) : w);
+
+/** What is typed and what is written, comparable: small letters, no accents, each word in one alphabet. Same length as the text. */
 export function normalizeSearchText(s: string | null | undefined): string {
   // Final-sigma folding is load-bearing: JS lowercases a trailing Σ to «ς»
   // (context-sensitive) while Postgres lower() always yields «σ» — without
@@ -117,7 +124,8 @@ export function normalizeSearchText(s: string | null | undefined): string {
   // JS ranking disagrees with recall (tour bug 2026-07-07: zero offers for
   // the greeklish example our own empty-state suggests). Keep in sync with
   // the translate(…, 'ς', 'σ') wrappers in search-deals + get-catalog-products.
-  return (s ?? '').toLowerCase().replace(/ς/g, 'σ').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const t = oneAlphabet(s ?? '').toLowerCase().replace(/ς/g, 'σ').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return /[a-z][α-ω]|[α-ω][a-z]/.test(t) ? t.replace(/[a-zα-ω]+/g, (w) => (/[a-z]/.test(w) && /[α-ω]/.test(w) ? soundsLatin(w) : w)) : t;
 }
 
 function greeklishToGreek(text: string): string {

@@ -10,6 +10,8 @@
 //
 // Pure + strip-safe so .mjs scripts and .ts server actions can both import it.
 
+import { saysOpposite } from './opposites.ts';
+
 // Two-char digraphs must be tried before single letters.
 const LATIN_DIGRAPHS: Array<[string, string]> = [
   ['th', 'θ'], ['ch', 'χ'], ['ps', 'ψ'], ['ou', 'ου'], ['mp', 'μπ'],
@@ -289,9 +291,11 @@ function markerFamilies(name: string | null | undefined): Set<number> {
 }
 
 // True when the two names carry a DIFFERENT set of flavour/type markers — one
-// is Lemon and the other Strawberry, or one is Light and the other is regular.
+// is Lemon and the other Strawberry, or one is Light and the other is regular —
+// or say the opposite of each other (red and white wine, lib/opposites).
 // Such pairs are different products even if every other word + the size match.
 export function variantConflict(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (saysOpposite(a, b)) return true;
   const fa = markerFamilies(a);
   const fb = markerFamilies(b);
   if (fa.size !== fb.size) return true;
@@ -374,8 +378,8 @@ function residualNumbers(name: string | null | undefined): string[] {
     .replace(/\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?\s*(?:kg|κιλ\w*|gr|g|γρ\w*)/g, ' ')
     // multipacks with a unit, «2x18ml», «3x200γρ», «2Χ140gr»
     .replace(/\d{1,3}\s*[x×*χ]\s*\d+(?:[.,]\d+)?\s*(?:kg|κιλ\w*|gr|g(?=[^a-zα-ω]|$)|γρ\w*|ml|cl|lt|l(?=[^a-zα-ω]|$)|λτ|λιτρ\w*)/g, ' ')
-    // gift packs, «5+1»
-    .replace(/\d{1,2}\s*\+\s*\d{1,2}/g, ' ')
+    // gift packs, «5+1»; not an age before the size («55+ 50ml»)
+    .replace(/\d{1,2}\s*\+\s*\d{1,2}(?!\d|\s*(?:ml|gr?|γρ)(?![a-zα-ω]))/g, ' ')
     // the net quantities quantities() reads
     .replace(/\d+(?:[.,]\d+)?\s*(?:kg|κιλ\w*|gr|g(?=[^a-zα-ω]|$)|γρ\w*|ml|cl|lt|l(?=[^a-zα-ω]|$)|λτ|λιτρ\w*)/g, ' ')
     .replace(/\d{1,3}\s*(?:τεμαχ\w*|τεμ(?=[^a-zα-ω]|$)|τμχ|pcs|μεζ\w*|mez|πλυσ\w*|ρολ\w*|φυλλ\w*)/g, ' ');

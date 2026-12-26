@@ -22,8 +22,8 @@ const STRICT = process.env.STRICT === '1';
 const now = new Date();
 
 const unsupportedChains = [
-  ['ab', 'The official leaflet has no product-level collector yet.'],
-  ['bazaar', 'The official leaflet has no product-level collector yet.'],
+  ['ab', 'Read by ab-leaflet.mjs, which fails when a page is missing; not reconciled here.'],
+  ['bazaar', 'Its leaflet is a list of the shop, read by adapters/bazaar.mjs up to the shop\'s own count.'],
   ['kritikos', 'The official leaflet has no product-level collector yet.'],
   ['mymarket', 'The official leaflet has no product-level collector yet.'],
   ['sklavenitis', 'The official leaflet has no product-level collector yet.'],

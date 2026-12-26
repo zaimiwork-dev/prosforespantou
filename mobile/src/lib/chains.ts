@@ -22,7 +22,7 @@ const META_TTL_MS = 30 * 60 * 1000;
 const fetchMeta = (signal: AbortSignal) => api.meta(signal);
 
 export function useMeta(): MetaState {
-  const { data, error, refresh } = useApi('meta', fetchMeta, { ttlMs: META_TTL_MS });
+  const { data, error, refresh } = useApi('meta', fetchMeta, { ttlMs: META_TTL_MS, anyAge: true });
   // The server's switch for anonymous statistics rides on /meta.
   const anonymous = data?.analytics?.anonymous === true;
   useEffect(() => setAnonymousAllowed(anonymous), [anonymous]);

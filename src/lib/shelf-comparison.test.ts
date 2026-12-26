@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { SHELF_FEED_MAX_AGE_DAYS } from './feed-freshness';
 import { offerItemSnapshots, onlyItemCodes, ownItemSnapshots, pickShelfRows, possiblyItemSnapshots, SHELF_LAST_SEEN_MAX_AGE_DAYS, withItemCodes } from './shelf-comparison';
 
 const NOW = new Date('2026-07-06T12:00:00Z');
@@ -82,7 +83,7 @@ describe('pickShelfRows', () => {
     expect(rows[0].checkedAt).toBe(daysAgo(9));
   });
 
-  it('an item the store has not listed for a month is not shown, however alive the feed', () => {
+  it('an item missing from the store\'s list for longer than a feed may pause is not shown, however alive the feed', () => {
     const rows = pickShelfRows({
       snapshots: [
         { supermarket: 'ab', price: 2.0, recordedAt: daysAgo(90), lastSeenAt: daysAgo(SHELF_LAST_SEEN_MAX_AGE_DAYS + 1) },
@@ -93,6 +94,7 @@ describe('pickShelfRows', () => {
       now: NOW,
     });
     expect(rows).toEqual([]);
+    expect(SHELF_LAST_SEEN_MAX_AGE_DAYS).toBe(SHELF_FEED_MAX_AGE_DAYS);
   });
 
   it('the newest snapshot wins regardless of input order', () => {

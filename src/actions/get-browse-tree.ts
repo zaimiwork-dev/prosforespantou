@@ -16,6 +16,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { BROWSE_TREE, browsePlace, isFace } from '@/lib/browse-tree';
 import { resolveImage } from '@/lib/api/deal-card';
+import { knownStores } from '@/lib/public-deal-filters';
 import { sharedList } from '@/lib/shared-list';
 
 export type BrowseCount = { products: number; offers: number };
@@ -90,7 +91,9 @@ const imagesCached = unstable_cache(
 export async function getBrowseTree(raw: unknown = {}): Promise<BrowseNode[]> {
   return await Sentry.withServerActionInstrumentation('getBrowseTree', { recordResponse: false }, async () => {
     const parsed = Input.safeParse(raw ?? {});
-    const chains = parsed.success ? [...(parsed.data.chains ?? [])].sort() : [];
+    const asked = parsed.success ? parsed.data.chains ?? [] : [];
+    const chains = knownStores(asked);
+    if (asked.length > 0 && chains.length === 0) return [];
     const [rows, images] = await Promise.all([countsCached(chains.join(',')), imagesCached()]);
     // A group's or subgroup's photo: the best of its branches'.
     const photo = new Map<string, Photo>();

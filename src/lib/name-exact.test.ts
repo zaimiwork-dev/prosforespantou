@@ -12,9 +12,22 @@ describe('sameWordsAndSize', () => {
     expect(sameWordsAndSize('Nescafe Classic Καφές Στιγμιαίος 200γρ.', 'Nescafe Classic Καφές Στιγμιαίος 100γρ.')).toBe(false);
   });
 
+  it('does not link a pack to one of its bottles', () => {
+    expect(sameWordsAndSize('SCHWEPPES Indian Τόνικ 330ml', 'Schweppes Indian Tonic 330ml 6τεμ')).toBe(false);
+    expect(sameWordsAndSize('ΗΒΗ σόδα 330ml 6τεμ', 'Ήβη Σόδα 330ml.')).toBe(false);
+    expect(sameWordsAndSize('KANAKI Βάση Πίτσας Λεπτή Στρογγυλή 2τεμ 300g', 'KANAKI Λεπτή Βάση Πίτσας Στρογγυλή 300g')).toBe(true);
+    expect(sameWordsAndSize('Coca Cola 8x330lt (Τα 500ml Δώρο)', 'Coca Cola 8x330ml. (Τα 500ml. Δώρο)')).toBe(true);
+  });
+
   it('does not link when one name has a word the other lacks', () => {
     expect(sameWordsAndSize('Nescafe Classic Decaf Στιγμιαίος 100g', 'Nescafe Classic Στιγμιαίος 100g')).toBe(false);
     expect(sameWordsAndSize('Nescafe Στιγμιαίος Καφές 200gr', 'Nescafe Classic Στιγμιαίος Καφές 200gr')).toBe(false);
+  });
+
+  it('a fat or cocoa percentage that only one name states is a missing word', () => {
+    expect(sameWordsAndSize('ΦΑΓΕ Total Γιαούρτι Στραγγιστό 0% 1kg', 'Φάγε Total Γιαούρτι Στραγγιστό 1Kg')).toBe(false);
+    expect(sameWordsAndSize('ΦΑΓΕ Total Γιαούρτι Στραγγιστό 5% 1kg', 'Φάγε Total Γιαούρτι Στραγγιστό 5% 1Kg')).toBe(true);
+    expect(sameWordsAndSize('LILLET Απεριτίφ Rose 17% 750ml', 'Lillet Rose Απεριτίφ 750ml')).toBe(true);
   });
 
   it('a link needs each name to state its product brand', () => {

@@ -13,15 +13,22 @@ name: Data check
 #            row: same size? true «Φθηνότερο»? same price as the database?),
 #            and the app's counts vs the database.
 #
-# Serious findings turn the run red, so GitHub e-mails the owner. The report is
-# the run's summary page and the `data-check` artifact.
+#   alarm    src/scripts/alarm.mjs: writes to the owner, only when something is
+#            really broken (src/lib/alarm.ts). It reads what the check found, and
+#            itself asks the app, the runs of the night, the free space.
+#
+# The report is the run's summary page and the `data-check` artifact.
+#
+# Vercel starts all of it at 11:00-12:00 UTC (src/lib/job-dispatch.ts). GitHub's
+# own timer below comes hours late; then only the alarm runs, a second look in the
+# evening that works also when Vercel starts nothing any more.
 #
 # Σκλαβενίτης needs the PROXY_URL secret (its site blocks GitHub); without it
 # that one capture fails and the report says it was not re-read.
 
 on:
   schedule:
-    - cron: '30 9 * * *'  # 09:30 UTC = 11:30 Athens: after the night imports, Lidl (06:15) and Discount Markt (06:20)
+    - cron: '30 9 * * *'  # really 15:00-19:30 UTC
   workflow_dispatch:
     inputs:
       sample:
@@ -38,6 +45,7 @@ concurrency:
 
 jobs:
   capture:
+    if: github.event_name != 'schedule' || vars.CRON_SOURCE != 'vercel'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -53,7 +61,7 @@ jobs:
           - store: masoutis
             run: node src/scripts/adapters/masoutis.mjs && SOURCE=leaflet node src/scripts/adapters/masoutis.mjs
           - store: bazaar
-            run: node src/scripts/adapters/bazaar.mjs
+            run: OFFERS_ONLY=1 PACE_MS=2000 node src/scripts/adapters/bazaar.mjs
           - store: galaxias
             run: FEED=web node src/scripts/adapters/galaxias.mjs && FEED=leaflet node src/scripts/adapters/galaxias.mjs
           - store: marketin
@@ -91,7 +99,7 @@ jobs:
 
   check:
     needs: capture
-    if: always()
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || vars.CRON_SOURCE != 'vercel') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -113,11 +121,43 @@ jobs:
           CAPTURE_DIR: captures
           SAMPLE: ${{ github.event.inputs.sample || '200' }}
           OUT: data-check.md
+          FINDINGS: findings.json
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: data-check
-          path: data-check.md
+          path: |
+            data-check.md
+            findings.json
           retention-days: 30
+
+  alarm:
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - uses: actions/download-artifact@v4
+        if: needs.check.result != 'skipped'
+        continue-on-error: true
+        with:
+          name: data-check
+      - name: Is anything really broken?
+        run: node src/scripts/alarm.mjs
+        env:
+          FINDINGS: findings.json
+          CHECK_RESULT: ${{ needs.check.result }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}

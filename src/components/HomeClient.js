@@ -87,9 +87,12 @@ function PublicSite({ initial, onAdmin }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefKey]);
 
-  const topDeals = filtered?.topDeals?.length ? filtered.topDeals : initial.topDeals;
-  const endingSoon = filtered?.endingSoon?.length ? filtered.endingSoon : initial.endingSoon;
-  const storesFiltered = Boolean(filtered);
+  // A store between two leaflets has nothing on offer: that rail then shows every
+  // store, and must not say «Από τα καταστήματά σου».
+  const ownTop = Boolean(filtered?.topDeals?.length);
+  const ownEnding = Boolean(filtered?.endingSoon?.length);
+  const topDeals = ownTop ? filtered.topDeals : initial.topDeals;
+  const endingSoon = ownEnding ? filtered.endingSoon : initial.endingSoon;
 
   // "✨ Για σένα" — the v1 recommender: declared categories (onboarding) +
   // learned ones (on-device interest profile, see lib/interest-profile) fetch
@@ -112,6 +115,8 @@ function PublicSite({ initial, onAdmin }) {
   const [forYou, setForYou] = useState(null);
   const prefCatKey = preferredCategories.join(",");
   useEffect(() => {
+    // Three requests, one after the other: not while the choices are being made.
+    if (isSettingsOpen) return;
     const profile = decayProfile(loadProfile(), Date.now());
     const learned = topCategories(profile, 3);
     const cats = [...new Set([...preferredCategories, ...learned])].slice(0, 6);
@@ -161,12 +166,8 @@ function PublicSite({ initial, onAdmin }) {
       <Hero
         search={search}
         onSearch={setSearch}
-        onCancel={() => setSearch("")}
         totalCount={initial.total}
         supermarketCount={liveChainCount}
-        isSearching={false}
-        deals={[]}
-        onSelect={setSelectedProduct}
       />
 
       <main style={{ flex: 1 }}>
@@ -203,7 +204,7 @@ function PublicSite({ initial, onAdmin }) {
 
           <FeaturedCarousel
             title="Κορυφαίες προσφορές"
-            sub={storesFiltered ? "Από τα καταστήματά σου" : "Ξεχωρίζουν αυτή την εβδομάδα"}
+            sub={ownTop ? "Από τα καταστήματά σου" : "Ξεχωρίζουν αυτή την εβδομάδα"}
             deals={topDeals}
             onAdd={addItem}
             onSelect={setSelectedProduct}
@@ -214,7 +215,7 @@ function PublicSite({ initial, onAdmin }) {
 
           <FeaturedCarousel
             title="Τελειώνουν σύντομα"
-            sub={storesFiltered ? "Από τα καταστήματά σου" : "Πρόλαβε πριν λήξουν"}
+            sub={ownEnding ? "Από τα καταστήματά σου" : "Πρόλαβε πριν λήξουν"}
             deals={endingSoon}
             onAdd={addItem}
             onSelect={setSelectedProduct}

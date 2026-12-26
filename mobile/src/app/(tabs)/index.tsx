@@ -14,7 +14,6 @@ import { api, type DealCard, type FeedSection } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useMeta } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
-import { useInterests } from '@/lib/interest';
 import { useShoppingList } from '@/lib/shopping-list';
 import { TOP_AFTER, forYouSection, hiddenKey, insertForYou, shownIds, useForYou, useHiddenForYou, withoutRepeats } from '@/lib/for-you';
 import { shouldShowAskCard } from '@/lib/ask-card';
@@ -58,14 +57,13 @@ export default function HomeScreen() {
   // «Help us» card: fixed at mount so the rows do not reshuffle mid-scroll.
   const [now] = useState(Date.now);
   const showAsk = shouldShowAskCard({ consent, firstSeenAt, askedAt, declinedAt }, now);
-  const { categories: cats } = useInterests(3);
   // «Μόνο τα καταστήματά μου»: every rail keeps only their stores (server).
   const only = onlyMine && myChains.length > 0;
   // The key carries the lists and the switch so any change refetches.
-  const key = `feed:${myChains.join(',')}|${cats.join(',')}|${only ? 'only' : 'all'}`;
+  const key = `feed:${myChains.join(',')}|${only ? 'only' : 'all'}`;
   // fallbackKey: until this key's feed arrives, the last feed this phone had
-  // (other stores or interests) is shown, never an empty screen (persona r8).
-  const feed = useApi(key, (signal) => api.feed({ chains: myChains, cats, only }, signal), { fallbackKey: 'feed:last' });
+  // (other stores) is shown, never an empty screen (persona r8).
+  const feed = useApi(key, (signal) => api.feed({ chains: myChains, only }, signal), { fallbackKey: 'feed:last' });
   const { refresh } = feed;
   const data = feed.data;
   // «Για σένα»: from this phone's own taste, asked for once the feed is here so

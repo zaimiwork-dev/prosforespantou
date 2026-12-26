@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import prisma from '@/lib/prisma';
+import { isCronCaller } from '@/lib/cron-auth';
 import { fetchFeedHealth, feedAlarms } from '@/lib/pipeline-health';
 
 export const maxDuration = 60;
@@ -31,8 +32,7 @@ const summarise = (f: FeedRow) => ({
 });
 
 export async function GET(req: Request) {
-  const authHeader = req.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isCronCaller(req)) {
     return new Response('Unauthorized', { status: 401 });
   }
 

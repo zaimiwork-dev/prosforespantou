@@ -8,7 +8,7 @@ const card = (over: Partial<DealCard> = {}): DealCard => ({
   id: `d${++n}`, productId: null, chain: 'ab', name: 'Γάλα 1lt', title: 'Γάλα', size: '1lt', category: 'Γαλακτοκομικά',
   price: 1.2, originalPrice: null, percent: null, unit: null, piece: null, baseline: null, verdict: null, compareChains: 1,
   isCheapest: false, imageUrl: 'https://x/img.jpg', validFrom: '', validUntil: '', datesFromSource: false, updatedAt: '',
-  sources: [], featured: null, essential: null, sticker: null, points: false, ...over,
+  sources: [], featured: null, essential: null, sticker: null, points: false, condition: null, ...over,
 });
 const section = (id: string, rows: DealCard[]) => ({ id, title: `T-${id}`, subtitle: null, rows });
 
@@ -36,6 +36,11 @@ describe('pickNewsletter', () => {
     expect(all.filter((d) => d.chain === 'ab')).toHaveLength(3);
     expect(all.some((d) => d.points)).toBe(false);
     expect(offerCount(out)).toBe(all.length);
+  });
+
+  it('skips a price only members pay', () => {
+    const out = pickNewsletter([section('drops', [card({ chain: 'lidl', condition: 'Με Lidl Plus' }), card({ chain: 'bazaar' }), card({ chain: 'masoutis' })])]);
+    expect(out[0].offers.map((d) => d.chain)).toEqual(['bazaar', 'masoutis']);
   });
 
   it('puts offers with a photo first and drops a section left with one offer', () => {

@@ -7,7 +7,7 @@
 //
 // Pure: no database, no internet.
 import { categorizeForChain } from '../../lib/categories.ts';
-import { browsePlace, BROWSE_TREE, isKnownKind, isNonGrocery, norm } from '../../lib/browse-tree.ts';
+import { browsePlace, BROWSE_TREE, isKnownKind, isNamedFrozen, isNonGrocery, norm } from '../../lib/browse-tree.ts';
 import { isNeverShelved } from '../../lib/shelf-aisles.ts';
 import { wordsOf } from './dm-words.mjs';
 import { decideDepartments, groupVotes, nameVotes } from './similar-department.mjs';
@@ -19,15 +19,16 @@ export const shelfId = ({ cat, sub }) => (cat ? `${cat}/${sub}` : NO_SHELF);
 
 // What we know of an offer before we read its name.
 const shelvesIn = (ok) => BROWSE_TREE.filter((g) => ok(g.id)).flatMap((g) => g.subs.map((s) => `${g.id}/${s.id}`));
-const NOT_FOOD = new Set([NO_SHELF, ...shelvesIn((cat) => ['home', 'care'].includes(cat))]);
+const NOT_FOOD = new Set([NO_SHELF, ...shelvesIn((cat) => ['home', 'care', 'baby', 'pets'].includes(cat))]);
 const COUNTERS = new Set(shelvesIn((cat) => ['meat', 'fresh', 'cheese'].includes(cat)));
 const OVEN = new Set(shelvesIn((cat) => cat === 'bakery'));
 const NO_FROZEN_PIES = new Set([NO_SHELF, ...shelvesIn(() => true).filter((s) => s !== 'frozen/pies')]);
 const IN_CM = /\d\s?cm(?!\p{L})/iu;
 const BY_WEIGHT = /\d\s?(?:γρ|κιλ|ml|lt|kg)(?!\p{L})/iu;
-function onlyIn({ name, brand, loose, baked }) {
+function onlyIn({ name, brand, loose, baked, noAmount }) {
   if (loose) return COUNTERS;
   if (baked) return OVEN;
+  if (noAmount) return NOT_FOOD; // a book: «Ένας γίγαντας στο σχολείο» is no bean
   if (IN_CM.test(name) && !BY_WEIGHT.test(name)) return NOT_FOOD; // «Άγιος Βασίλης 65cm»
   return brand ? null : NO_FROZEN_PIES; // a frozen pie has a maker, a bagel from the oven none
 }
@@ -36,12 +37,13 @@ const byItsWords = (name) => {
   const place = browsePlace(name, categorizeForChain('discountmarkt', name).dept);
   return place || isNonGrocery(name) ? shelfId(place ?? {}) : null;
 };
-// Its name says it all: a kind that is one thing in every aisle, or a name of one
-// word («Φρατζόλα», «Πραλίνα με γεύση …»), which the longer names of others only blur.
+// Its name says it all: a kind that is one thing in every aisle, something frozen, or a
+// name of one word («Φρατζόλα», «Πραλίνα με γεύση …»), which the longer names of others
+// only blur.
 function saidByName({ name, brand }) {
   if (isNeverShelved(name)) return NO_SHELF;
   const oneWord = !brand && wordsOf(name.split(/\s(?:με|γεύση)\s/u)[0]).filter((w) => /^\D/.test(w)).length === 1;
-  return isKnownKind(name) || oneWord ? byItsWords(name) : null;
+  return isKnownKind(name) || isNamedFrozen(name) || oneWord ? byItsWords(name) : null;
 }
 
 const saying = (text) => wordsOf(text).filter((w) => /^\D{3,}$/.test(w));
@@ -53,8 +55,9 @@ const ALL_IT_MAKES = 0.5;
 const PAGE = 0.4; // the offers whose name says it all speak louder on a page than elsewhere
 
 /**
- * items: [{ name, also, page, brand, loose, baked }] of the leaflet (also: its name
- * on the website; loose: sold by the kilo; baked: only where there is an oven),
+ * items: [{ name, also, page, brand, loose, baked, noAmount }] of the leaflet (also:
+ * its name on the website; loose: sold by the kilo; baked: only where there is an
+ * oven; noAmount: «each pack», where food would have its weight or its pieces),
  * own: the cards of the brand pages, similar: similarDepartments of the other
  * stores' items by shelfId. → the shelf id of each, NO_SHELF for what has none,
  * null when nobody says anything.

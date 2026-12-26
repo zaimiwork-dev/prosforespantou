@@ -52,7 +52,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     let code = b.code;
     if (b.offerId) {
       const offer = await prisma.discount.findUnique({ where: { id: b.offerId }, select: { supermarket: true, chainItemcode: true } });
-      if (!offer?.chainItemcode) return fail(404, 'unknown item');
+      if (!offer?.chainItemcode || !offer.supermarket) return fail(404, 'unknown item');
       chain = offer.supermarket;
       code = offer.chainItemcode;
     }

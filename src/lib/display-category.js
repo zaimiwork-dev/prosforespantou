@@ -1,4 +1,5 @@
 import { CATEGORY_MAP } from '@/lib/constants';
+import { departmentOf } from '@/lib/shelf-department';
 
 const PERSONAL_CARE = CATEGORY_MAP.personal;
 const PERSONAL_CARE_NAME_MARKERS = [
@@ -25,3 +26,22 @@ export function displayCategoryForProduct(productName, category) {
   }
   return category;
 }
+
+/**
+ * The category an offer is shown and ranked under: its product's shelf, as in
+ * the lists and their counts; the store's own label only without a shelf. One
+ * card in eleven said another category than the list it stood in (2026-12-24).
+ * @returns {string}
+ */
+export function offerCategory(offer) {
+  const name = offer.productName || offer.product_name || offer.product?.name;
+  return departmentOf(offer.product?.browseCat, offer.product?.browseSub, displayCategoryForProduct(name, offer.category));
+}
+
+/**
+ * Rows from the database filed that way, for every reader after the query.
+ * @template T
+ * @param {T[]} offers
+ * @returns {T[]}
+ */
+export const filed = (offers) => offers.map((o) => ({ ...o, category: offerCategory(o) }));

@@ -24,14 +24,13 @@
 // subcategory products too, so global dedup by productId collapses any overlap.
 
 import { gunzipSync } from 'node:zlib';
-import { athensTime } from './athens-dates.mjs';
 import { fetchWithBackoff } from './polite-http.mjs';
 
 export const ORIGIN = 'https://www.lidl-hellas.gr';
 const PAGES_SITEMAP = `${ORIGIN}/explore/assets/s/pages_el-GR_gr.xml.gz`;
 const SEARCH_API = `${ORIGIN}/q/api/search`;
 export const FETCH_SIZE = 48;
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const LANDING = `${ORIGIN}/c/fagito-poto/s10068374`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -153,61 +152,12 @@ export function productId(p) {
     (typeof p.canonicalPath === 'string' ? (p.canonicalPath.match(/\/p(\d+)\b/) || [])[1] : null);
 }
 
-// ── Offer classification (shared by the offers adapter + the catalog) ─────────
-// Lidl tags promo state on the product itself. An item is a CURRENT offer when
-// it has a published strikethrough (price.oldPrice>0), a "ΜΟΝΟ ΓΙΑ ΛΙΓΟ" promo
-// (price.discount.discountText), or an in-store date badge active TODAY. EXPIRED
-// (past) and UPCOMING (future) date badges do NOT count — upcoming deals aren't
-// live yet. Full-price products return null (they show via the catalog, no badge).
-
-export function collectBadges(p) {
-  const sa = p.stockAvailability || {};
-  const out = [];
-  for (const key of ['badgeInfoV2', 'badgeInfo']) {
-    const v = sa[key];
-    const groups = Array.isArray(v) ? v : (v && typeof v === 'object' ? [v] : []);
-    for (const g of groups) if (Array.isArray(g?.badges)) out.push(...g.badges);
-  }
-  return out;
-}
-
-// Parse the badge of an offer that is on TODAY («μόνο στο κατάστημα 11.06. - 17.06.»,
-// «...από 18.06.») into {validFrom, validUntil}: whole days in Greece. Lidl prints
-// no year: the end is the first such day still to come, the start the last one gone
-// by. What is not printed stays null, and the app then shows no end date.
-export function parseBadgeDates(text, now) {
-  const dm = [...String(text || '').matchAll(/(\d{1,2})\.(\d{1,2})\./g)].map((m) => ({ d: +m[1], mo: +m[2] }));
-  if (!dm.length) return null;
-  const year = now.getUTCFullYear();
-  const starting = ({ d, mo }) => [1, 0, -1].map((y) => athensTime(year + y, mo, d)).find((at) => at <= now);
-  const ending = ({ d, mo }) => [0, 1].map((y) => athensTime(year + y, mo, d, 23, 59, 59)).find((at) => at >= now);
-  if (dm.length >= 2) return { validFrom: starting(dm[0]), validUntil: ending(dm[1]) };
-  return /από/i.test(text)
-    ? { validFrom: starting(dm[0]), validUntil: null }
-    : { validFrom: null, validUntil: ending(dm[0]) };
-}
-
-// null = not a current offer; else { offerType, originalPrice, validFrom, validUntil }.
-export function classifyOffer(p, now = new Date()) {
-  const price = p.price || {};
-  if (!(price.price > 0)) return null;
-  const hasStrike = price.oldPrice > 0 && price.oldPrice > price.price;
-  const hasMono = !!(price.discount && price.discount.discountText);
-  const activeBadge = collectBadges(p).find((b) => b &&
-    (b.type === 'IN_STORE_TODAY_DATE_RANGE' || b.type === 'IN_STORE_FROM_DATE_TODAY'));
-  if (!hasStrike && !hasMono && !activeBadge) return null;
-  const dates = activeBadge ? parseBadgeDates(activeBadge.text || activeBadge.label, now) : null;
-  return {
-    offerType: hasStrike ? 'strikethrough' : 'mono',
-    originalPrice: hasStrike ? Number(price.oldPrice) : null,
-    validFrom: dates?.validFrom || now,
-    validUntil: dates?.validUntil || null, // no date from Lidl: none is made up
-  };
-}
-
-// Walk every category to completion, returning a Map(productId → product) of all
-// unique products. Empty categories are skipped. onProduct(p) is called once per
-// unique product (handy to classify/collect without buffering twice).
+/**
+ * Walk every category to completion, returning a Map(productId → product) of all
+ * unique products. Empty categories are skipped. onProduct(p) is called once per
+ * unique product (handy to classify/collect without buffering twice).
+ * @param {{ cats: string[], pace?: number, maxOffset?: number, onProduct?: (p: any) => void }} options
+ */
 export async function scrapeAllProducts({ cats, pace = 800, maxOffset = 3000, onProduct } = {}) {
   const byId = new Map();
   let catsWithProducts = 0;
@@ -228,7 +178,8 @@ export async function scrapeAllProducts({ cats, pace = 800, maxOffset = 3000, on
       const r = offset === 0 ? r0 : await fetchSearchPage(num, offset);
       if (!r.ok) { incompleteCats++; break; } // throttle mid-category — don't pretend it's done
       const prods = productsFromResponse(r.json);
-      if (prods.length === 0) break;
+      // Nothing, long before the end it told: blocked, not finished.
+      if (prods.length === 0) { if (offset < numFound * 0.9) incompleteCats++; break; }
       for (const p of prods) {
         views++;
         const id = productId(p);
@@ -251,3 +202,7 @@ export async function scrapeAllProducts({ cats, pace = 800, maxOffset = 3000, on
 export function cleanLidlTitle(title) {
   return String(title ?? '').replace(/\bdummymarke\b/gi, ' ').replace(/\s+/g, ' ').trim();
 }
+
+/** A product's whole name, and its photo (null without one). */
+export const productTitle = (p) => cleanLidlTitle(p.fullTitle || p.keyfacts?.fullTitle || p.title);
+export const productPhoto = (p) => (typeof p.image === 'string' && p.image) || (Array.isArray(p.imageList) && p.imageList[0]) || null;

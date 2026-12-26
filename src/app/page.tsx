@@ -13,6 +13,9 @@ import HomeClient from "@/components/HomeClient";
 // worst-case staleness.
 export const revalidate = 300;
 
+// One address for the home page, whatever ?utm_… or ?fbclid it was opened with.
+export const metadata = { alternates: { canonical: "/" } };
+
 export default async function Home() {
   const [counts, essentials, topDeals, endingSoon] = await Promise.all([
     getDealCounts(),
@@ -20,6 +23,14 @@ export default async function Home() {
     getTopDeals(20), // two-row carousel needs the doubled pool
     getEndingSoonDeals(10),
   ]);
+
+  // The actions answer a failed read with nothing. Kept as the page, every visitor
+  // saw «0 προσφορές» for five minutes; an error here makes Next keep the previous
+  // page and try again within 30 seconds. A build has no previous page, and must
+  // pass on a computer without the database.
+  if ((counts.total === 0 || topDeals.length === 0) && process.env.NEXT_PHASE !== "phase-production-build") {
+    throw new Error("Home page: the offers could not be read");
+  }
 
   const initial = {
     total: counts.total,

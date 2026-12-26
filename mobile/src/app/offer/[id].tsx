@@ -8,7 +8,7 @@ import { Image } from 'expo-image';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import Svg, { Path } from 'react-native-svg';
-import { expiryInfo, formatFullDate } from '@shared/expiry-label';
+import { expiryInfo, formatFullDate, isEnded } from '@shared/expiry-label';
 import { atChain } from '@shared/list-basket';
 import { api, ApiError, type OfferResponse } from '@/lib/api';
 import { track } from '@/lib/analytics';
@@ -28,6 +28,7 @@ import { OfferSkeleton } from '@/components/offer/offer-skeleton';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { DealCardView } from '@/components/deal-card';
 import { ComparisonSection } from '@/components/offer/comparison-section';
+import { usualPriceOf } from '@/components/deal-card-model';
 import { useSettings } from '@/lib/settings';
 import { verdictAgrees } from '@/components/offer/price-timeline-model';
 import { PriceHistory } from '@/components/offer/price-history-chart';
@@ -133,8 +134,11 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       }),
     [offer.validFrom, offer.validUntil, offer.updatedAt, offer.datesFromSource],
   );
-  const muted = !offer.active;
+  // Also by the date itself: without a connection the page comes from the phone's
+  // memory, and yesterday's offer still said active.
+  const muted = isEnded({ isActive: offer.active, validUntil: offer.validUntil });
   const struck = offer.originalPrice != null;
+  const usual = usualPriceOf(offer);
   // Same badge rule as the card: «−N%», else the chain's own sticker, else ΜΟΝΟ.
   const badge = offer.percent
     ? `−${offer.percent}%`
@@ -197,8 +201,8 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
           Προσφορά πόντων για μέλη της κάρτας, η τιμή δεν αλλάζει{offer.sticker ? `: «${offer.sticker}»` : ''}.
         </Text>
       ) : null}
-      {!struck && !offer.points && offer.baseline ? (
-        <Text style={styles.baseline}>συνήθως {formatPrice(offer.baseline.price)}</Text>
+      {usual !== null ? (
+        <Text style={styles.baseline}>συνήθως {formatPrice(usual)}</Text>
       ) : null}
       {offer.unit ? (
         <View style={styles.unitBox}>
@@ -240,7 +244,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
 
       <View style={styles.section}>
         <Text style={styles.h2}>Σε άλλα καταστήματα</Text>
-        <ComparisonSection current={offer} comparison={comparison} />
+        <ComparisonSection current={offer} comparison={comparison} ended={muted} />
       </View>
 
       {timeline && timeline.quality !== 'none' ? (

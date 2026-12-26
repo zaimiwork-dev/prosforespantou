@@ -27,14 +27,13 @@ export async function setFeatured(input: unknown) {
         ? new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000)
         : null;
 
-      await prisma.discount.update({
-        where: { id: discountId },
-        data: {
-          isFeatured: featured,
-          featuredUntil,
-          featuredLabel: featured ? (label ?? null) : null,
-        },
-      });
+      // Raw SQL: Prisma's update() would also move updated_at, which means «the
+      // store still had this offer» (scripts/lib/update-offers.mjs).
+      const found = await prisma.$executeRaw`
+        UPDATE discounts
+        SET is_featured = ${featured}, featured_until = ${featuredUntil?.toISOString() ?? null}::text::timestamp, featured_label = ${featured ? (label ?? null) : null}
+        WHERE id = ${discountId}::uuid`;
+      if (!found) return { success: false, error: 'Offer not found' };
 
       revalidateTag(`offer:${discountId}`, 'max');
       revalidateTag('deals:default', 'max');

@@ -2,6 +2,8 @@
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
+import { headers } from 'next/headers';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { listWatches, removeWatch } from '@/lib/product-watches';
 
 // The manage page is opened from two links: the confirmation email carries the
@@ -14,6 +16,9 @@ const byToken = (token: string) => prisma.subscriber.findFirst({
 
 const MAX_ALERTS_PER_USER = 50;
 
+const tooMany = async () => !checkRateLimit(`alerts:${(await headers()).get('x-forwarded-for') || 'unknown'}`, 60, 60_000);
+const TOO_MANY = 'Πολλές προσπάθειες. Δοκίμασε σε λίγο.';
+
 const alertSchema = z.object({
   token: z.string().uuid(),
   keyword: z.string().trim().min(2).max(64),
@@ -23,8 +28,9 @@ const alertSchema = z.object({
 });
 
 export async function getAlerts(token: string) {
-  return await Sentry.withServerActionInstrumentation('getAlerts', { recordResponse: true }, async () => {
+  return await Sentry.withServerActionInstrumentation('getAlerts', { recordResponse: false }, async () => {
     try {
+      if (await tooMany()) return { success: false, error: TOO_MANY };
       if (!z.string().uuid().safeParse(token).success) return { success: false, error: 'Unauthorized' };
       const found = await byToken(token);
       const sub = found && await prisma.subscriber.findUnique({
@@ -51,8 +57,9 @@ export async function getAlerts(token: string) {
 }
 
 export async function createAlert(input: unknown) {
-  return await Sentry.withServerActionInstrumentation('createAlert', { recordResponse: true }, async () => {
+  return await Sentry.withServerActionInstrumentation('createAlert', { recordResponse: false }, async () => {
     try {
+      if (await tooMany()) return { success: false, error: TOO_MANY };
       const parsed = alertSchema.safeParse(input);
       if (!parsed.success) return { success: false, error: 'Invalid input' };
 
@@ -83,13 +90,16 @@ export async function createAlert(input: unknown) {
 }
 
 export async function deleteAlert(token: string, alertId: string) {
-  return await Sentry.withServerActionInstrumentation('deleteAlert', { recordResponse: true }, async () => {
+  return await Sentry.withServerActionInstrumentation('deleteAlert', { recordResponse: false }, async () => {
     try {
-      if (!z.string().uuid().safeParse(token).success) return { success: false, error: 'Unauthorized' };
+      if (await tooMany()) return { success: false, error: TOO_MANY };
+      const ids = z.object({ token: z.string().uuid(), alertId: z.string().uuid() }).safeParse({ token, alertId });
+      if (!ids.success) return { success: false, error: 'Unauthorized' };
       const sub = await byToken(token);
       if (!sub) return { success: false, error: 'Unauthorized' };
 
-      await prisma.alert.delete({
+      // Already gone (two taps) is not an error.
+      await prisma.alert.deleteMany({
         where: { id: alertId, subscriberId: sub.id }
       });
 
@@ -104,6 +114,7 @@ export async function deleteAlert(token: string, alertId: string) {
 export async function deleteWatch(token: string, watchId: string) {
   return await Sentry.withServerActionInstrumentation('deleteWatch', { recordResponse: false }, async () => {
     try {
+      if (await tooMany()) return { success: false, error: TOO_MANY };
       const ids = z.object({ token: z.string().uuid(), watchId: z.string().uuid() }).safeParse({ token, watchId });
       if (!ids.success) return { success: false, error: 'Invalid input' };
       const sub = await byToken(token);

@@ -31,7 +31,7 @@ async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
   const { attachByName, barcodePairs } = await import('../lib/barcode-links.ts');
   const { pairKeyOf } = await import('../lib/comparison-verdict.ts');
-  const { sameSize } = await import('../lib/packaging.ts');
+  const { sameSize, sameSizeByName } = await import('../lib/packaging.ts');
   const { isUniversalGtin } = await import('../lib/gtin.ts');
   const { CUT_MODEL, printedBarcode, usableBarcodes } = await import('../lib/link-truth.ts');
 
@@ -142,7 +142,7 @@ async function run() {
   // pairs like «C.POPS» / «Coco Pops»). Lower agreement → a candidate for the
   // AI judge (PRODUCT_CANDIDATES file), never an automatic link.
   const AUTO = 0.8;
-  const basicAgree = (a, b) => sameSize(a, b) && !variantConflict(a, b) && !quantityConflict(a, b) && !numberConflict(a, b)
+  const basicAgree = (a, b) => sameSizeByName(a, b) && !variantConflict(a, b) && !quantityConflict(a, b) && !numberConflict(a, b)
     && nameSimilarity(a, b) >= COMPARISON_SIMILARITY_FLOOR;
   const agree = (a, b) => basicAgree(a, b) && nameSimilarity(a, b) >= AUTO;
   const productCandidates = [];

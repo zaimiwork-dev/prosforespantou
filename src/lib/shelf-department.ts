@@ -23,7 +23,7 @@ const SHELF_DEPARTMENTS: Record<string, { dept: string; subs?: Record<string, st
 };
 
 /** The department of a shelf; `label` (the offer's own) for a product without one. */
-export function departmentOf(cat: string | null | undefined, sub: string | null | undefined, label: string): string {
+export function departmentOf<L extends string | null | undefined>(cat: string | null | undefined, sub: string | null | undefined, label: L): string | L {
   const d = cat ? SHELF_DEPARTMENTS[cat] : undefined;
   return d ? (d.subs?.[sub ?? ''] ?? d.dept) : label;
 }

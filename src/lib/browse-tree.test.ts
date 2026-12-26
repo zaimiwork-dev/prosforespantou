@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BROWSE_TREE, browsePlace, browseType, isBrowsePath, browseLabels, isFace } from './browse-tree';
+import { categorizeForChain } from './categories';
+import { BROWSE_TREE, browsePlace, browseType, isBrowsePath, browseLabels, isFace, KNOWN_KINDS } from './browse-tree';
 
 const at = (name: string, dept: string | null) => {
   const p = browsePlace(name, dept);
@@ -7,6 +8,12 @@ const at = (name: string, dept: string | null) => {
 };
 
 const HOME = 'Είδη Καθαρισμού & Σπιτιού';
+
+/** What Lidl's nightly read does with a name alone. */
+const lidl = (name: string) => {
+  const p = browsePlace(name, categorizeForChain('lidl', name).dept);
+  return p ? `${p.cat}/${p.sub}` : null;
+};
 
 describe('browsePlace', () => {
   it('puts fresh produce in fruit or vegetables, not flavoured goods', () => {
@@ -41,6 +48,7 @@ describe('browsePlace', () => {
   it('splits hair and body care to the third level', () => {
     expect(at('Pantene Σαμπουάν Repair 400ml', 'Προσωπική Φροντίδα')).toBe('care/hair/shampoo');
     expect(at('Garnier Nutrisse Βαφή Μαλλιών 6.0', 'Προσωπική Φροντίδα')).toBe('care/hair/colour');
+    expect(at("L'oreal Elvive Hydra Hyaluronic Pure Conditioner Για Αφυδατωμένα Μαλλιά & Λιπαρές Ρίζες 300ml", 'Προσωπική Φροντίδα')).toBe('care/hair/conditioner');
     expect(at('Rexona Αποσμητικό Spray 150ml', 'Προσωπική Φροντίδα')).toBe('care/body/deo');
   });
 
@@ -66,7 +74,7 @@ describe('browsePlace', () => {
     expect(at('ION Break Σοκολάτα Γάλακτος με γέμιση Μπισκότο Speculoos 100g', SNACKS)).toBe('snacks/chocolate');
     expect(at('Kinder Bueno 43g', SNACKS)).toBe('snacks/wafers');
     expect(at('Φαράσι Πλαστικό με Λάστιχο', 'Άλλο')).toBe('home/clean');
-    expect(at('Μανταλάκια Πλαστικά 24 Τεμάχια', 'Άλλο')).toBe('home/laundry');
+    expect(at('Μανταλάκια Πλαστικά 24 Τεμάχια', 'Άλλο')).toBe('home/laundry/drying');
     expect(at('Νέκταρ Καρέκλα Πλαστική Απλή Χωρίς Μπράτσα Μπεζ Πράσινη', 'Πρωινό & Ροφήματα')).toBeNull();
     expect(at('Κυκλωψ Παγοθήκη Πλαστική Giga', 'Κατεψυγμένα')).toBeNull();
     expect(at('Saltseties Αλμυρά Sticks 250gr', SNACKS)).toBe('snacks/salty');
@@ -85,7 +93,7 @@ describe('browsePlace', () => {
     expect(at('Όλυμπος Χαλβάς Αμύγδαλο Χωρίς Γλουτένη 350γρ.', SNACKS)).toBe('snacks/candy');
     expect(at('Γιώτης Φαρίνα Πορτοκάλι 500gr', 'Είδη Παντοπωλείου')).toBe('cooking/flour');
     expect(at('Gecchele Kεικ Λεμόνι 400gr', SNACKS)).toBe('bakery/pastry');
-    expect(at('ON Αμινοξέα Gold Standard BCAA Strawberry & Kiwi 266g', 'Άλλο')).toBeNull();
+    expect(at('ON Αμινοξέα Gold Standard BCAA Strawberry & Kiwi 266g', 'Άλλο')).toBe('drinks/energy');
     expect(at('Elite Crackers Μεσογειακά Πατάτα & Θυμάρι 105gr', 'Φρούτα & Λαχανικά')).toBe('snacks/crackers');
     expect(at('ELITE Κράκερς Μεσογειακά Ρίγανη και Φέτα 3x105g', 'Τυριά & Αλλαντικά')).toBe('snacks/crackers');
     expect(at('Delser Crackers Αλατισμένα 500gr', 'Είδη Παντοπωλείου')).toBe('snacks/crackers');
@@ -111,7 +119,7 @@ describe('browsePlace', () => {
     expect(at('Πιπεριές Φλωρίνης Εγχώριες', 'Φρούτα & Λαχανικά')).toBe('fresh/veg');
     expect(at('Μάνγκο ARDO 450g', 'Κατεψυγμένα')).not.toMatch(/^fresh/);
     expect(at('Κουλτουράκι Λεμόνι 180gr', 'Σνακ & Γλυκά')).not.toMatch(/^fresh/);
-    expect(at('Myprotein Clear Whey Orange & Mango 260γρ.', 'Άλλο')).toBeNull();
+    expect(at('Myprotein Clear Whey Orange & Mango 260γρ.', 'Άλλο')).toBe('drinks/energy');
   });
 
   it('reads Latin look-alike letters inside Greek words', () => {
@@ -296,7 +304,7 @@ describe('milk and cheese kinds', () => {
     expect(at('Σκόρδο Τριμμένο 50g', 'Είδη Παντοπωλείου')).toBe('cooking/spices');
     expect(at('Ifantis Σκορδαλιά 250gr', 'Σαλάτες & Αλοιφές')).toBe('cheese/dips');
     expect(at('MCCORMICK Κόλιανδρο τριμμένο 24g', 'Είδη Παντοπωλείου')).toBe('cooking/spices');
-    expect(at('KARDIS Μπουγάτσα Θεσσαλονίκης με φέτα', 'Τυριά & Αλλαντικά')).toBe('bakery/pies');
+    expect(at('Μπουγάτσα Θεσσαλονίκης με φέτα', 'Τυριά & Αλλαντικά')).toBe('bakery/pies');
     expect(at('ΡΙΓΑΤΟΝΙ ΗΛΙΟΣ 500ΓΡ', 'Είδη Παντοπωλείου')).toBe('pasta/pasta');
     expect(at('Vegifresh Κρεμμύδι Λευκό Κομμένο Πλυμένο 170γρ.', 'Φρούτα & Λαχανικά')).toBe('fresh/veg');
     expect(at('Πανάκια Πατώματος Λεβάντα 50 Τεμάχια', 'Άλλο')).toBe('home/clean');
@@ -312,7 +320,8 @@ describe('milk and cheese kinds', () => {
     expect(at('Papadimitriou Kalamata Κρέμα Balsamico 500ml', 'Είδη Παντοπωλείου')).toBe('cooking/oil');
     expect(at('Farmer Κρέμα Κακάο Φουντουκόπαστα 400gr', 'Πρωινό & Ροφήματα')).toBe('bakery/spreads');
     expect(at('Κρουασάν Κρέμα Κακάο 70g', 'Σνακ & Γλυκά')).toBe('bakery/pastry');
-    expect(at('Κρέμα Ημέρας Ενυδατική 50ml', 'Προσωπική Φροντίδα')).toBe('care/body/moist');
+    expect(at('Κρέμα Χεριών Ενυδατική 75ml', 'Προσωπική Φροντίδα')).toBe('care/body/moist');
+    expect(at('Κρέμα Ημέρας Ενυδατική 50ml', 'Προσωπική Φροντίδα')).toBe('care/women'); // for the face
     expect(at("L'oreal Garnier Κρέμα Sorbet Hyaluron 85ml.", 'Προσωπική Φροντίδα')).toBe('care/women');
   });
 
@@ -335,7 +344,7 @@ describe('milk and cheese kinds', () => {
     // The same words where they are not the product.
     expect(at('Κατσίκι Μπούτι Ελληνικό Νωπό', 'Κρέας & Ψάρι')).toBe('meat/meat');
     expect(at('Κύβοι Νεαρού Μοσχαριού Ολλανδίας 700g', 'Κρέας & Ψάρι')).toBe('meat/meat');
-    expect(at('Noodles Κοτόπουλο High Protein Meals 350g', 'Κατεψυγμένα')).toBe('frozen/meat');
+    expect(at('Noodles Κοτόπουλο High Protein Meals 350g', 'Κατεψυγμένα')).toBe('frozen/veg'); // «Λαχανικά & γεύματα»: a cooked dish
   });
 
   it('keeps fruit in the name of other things out of the fruit (12-22)', () => {
@@ -358,7 +367,7 @@ describe('milk and cheese kinds', () => {
   it('keeps household things and food with the same words apart (12-22)', () => {
     expect(at('Γκαζόζα ΕΨΑ 330ml', 'Κάβα')).toBe('drinks/soft');
     expect(at('Φέτα ΠΟΠ Δοχείο 1kg', 'Τυριά & Αλλαντικά')).toBe('cheese/white/feta');
-    expect(at('Χάρτινα Καλαμάκια 50τεμ', HOME)).toBe('home/kitchen');
+    expect(at('Χάρτινα Καλαμάκια 50τεμ', HOME)).toBe('home/kitchen/party');
     expect(at('Καλαμάκια Κοτόπουλο Νωπά 500g', 'Κρέας & Ψάρι')).toMatch(/^meat\//);
   });
 
@@ -403,9 +412,242 @@ describe('milk and cheese kinds', () => {
     for (const g of BROWSE_TREE) if (g.face) expect(g.subs.map((s) => s.id)).toContain(g.face.sub);
   });
 
-  it('leaves out what has no shelf instead of filing protein powder under make-up', () => {
-    expect(at('Biotechusa Πρωτεΐνη 100% Ορού Γάλακτος Φράουλα 400gr', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBeNull();
+  // Every shelf was read name by name on 2026-12-24: 1,500 products stood with the wrong neighbours.
+  describe('one kind, one shelf (12-24)', () => {
+    const SNACKS = 'Σνακ & Γλυκά', LARDER = 'Είδη Παντοπωλείου', CARE = 'Προσωπική Φροντίδα', MORNING = 'Πρωινό & Ροφήματα';
+    const FROZEN = 'Κατεψυγμένα', CHEESE = 'Τυριά & Αλλαντικά', BAKERY = 'Αρτοποιία', MEAT = 'Κρέας & Ψάρι', FRIDGE = 'Γαλακτοκομικά & Είδη Ψυγείου';
+    const cases: Record<string, [string, string | null, string | null][]> = {
+      'bars, rice cakes and chocolates': [
+        ['Nature Valley Μπάρες Βρώμης & Μέλι 5x42g', MORNING, 'bakery/bars'],
+        ['KELLOGG’S EXTRA GRANOLA BARISTA EDITION 400g', MORNING, 'bakery/cereal'], // no «granola bar»
+        ['ROSHEN Μπάρα Μαύρης Σοκολάτας 43g', SNACKS, 'snacks/chocolate'],
+        ['Rice Up! Rolls Τυρί & Ελαιόλαδο 50gr', CHEESE, 'snacks/crackers'],
+        ['Rice Up! Chips Ρυζιού με Γεύση Pizza 60gr', SNACKS, 'snacks/salty'],
+        ['LACTA Λευκή Σοκολάτα Cheesecake 85g', SNACKS, 'snacks/chocolate'],
+        ['GU Cheesecake Φράουλα 2x90g', FRIDGE, 'dairy/desserts'],
+      ],
+      'fish, cheese and the larder': [
+        ['Σολομός Καπνιστός 100g', MEAT, 'meat/fish'],
+        ['Τόνος σε Νερό 3x80g', LARDER, 'canned/fish'],
+        ['Φαγκρί Καθαρισμένο Ελληνικής Εκτροφής 600g', null, 'meat/fish'], // stood with the cleaners
+        ['Καλαμάρι Κομμένο Καθαρισμένο Κατεψυγμένο 400g', FROZEN, 'frozen/fish'],
+        ['Χαλλούμι 200g', CHEESE, 'cheese/white/halloumi'],
+        ['Πίτα με Χαλλούμι 150g', BAKERY, 'bakery/bread'],
+        ['Λιαστή Ντομάτα σε Λάδι 280g', LARDER, 'cooking/olives'],
+        ['Σάλτσα με Λιαστή Ντομάτα 400g', LARDER, 'cooking/sauces'],
+        ['Παπαρουνόσπορος 48g', LARDER, 'cooking/spices'],
+        ['Κουλούρι με Παπαρουνόσπορο 100g', BAKERY, 'bakery/pastry'],
+        ['Αντικολλητικό Spray Μαγειρικής 200ml', LARDER, 'cooking/baking'],
+        ['Αντικολλητικό Χαρτί Ψησίματος 8m', HOME, 'home/kitchen/wrap'],
+      ],
+      'for one use and for a party': [
+        ['Ποτήρια Χάρτινα 10τεμ', HOME, 'home/kitchen/party'],
+        ['Πιάτα Ζαχαροκάλαμο 8τεμ', HOME, 'home/kitchen/party'],
+        ['Πιρούνια Ξύλινα Μιας Χρήσης 20τεμ', HOME, 'home/kitchen/party'],
+        ['Κεράκια Γενεθλίων 24τεμ', HOME, 'home/kitchen/party'],
+        ['Οδοντογλυφίδες Bamboo 200τεμ', HOME, 'home/kitchen/party'],
+        ['Σκεύος Αλουμινίου με Καπάκι 4 Τεμάχια', null, 'home/kitchen/wrap'],
+        ['Tabletop Ποτήρι Κρυστάλλινο 300ml', HOME, null], // a glass to keep is homeware
+        ['Astir Γκοφρέτα Ποτήρι 30g', SNACKS, 'snacks/wafers'],
+        ['Oral-B Οδοντικό Νήμα 50m', CARE, 'care/oral'],
+        ['TePe Μεσοδόντια Βουρτσάκια 6τεμ', CARE, 'care/oral'],
+      ],
+      'candles, coals and insoles': [
+        ['Αγγέλων Θυμίαμα Καρβουνάκι 35mm 6τεμ', HOME, 'home/clean'],
+        ['Λουμίνια Κασετίνα', HOME, 'home/clean'],
+        ['Ξυλοκάρβουνα 5kg', HOME, null],
+        ['Πάτοι Παπουτσιών Νο 42', HOME, 'home/clean'],
+        ['Αγκινάρα Πάτοι Κατεψυγμένοι 450g', FROZEN, 'frozen/veg'],
+      ],
+      'washing, scrubbing, hanging out': [
+        ['Σφουγγαρίστρα Μικροϊνών 1τεμ', HOME, 'home/clean'],
+        ['Σφουγγαράκι Κουζίνας 3τεμ', HOME, 'home/kitchen/sponges'],
+        ['Σφουγγάρι Μπάνιου', CARE, 'care/body/sponge'],
+        ['Βούρτσα Φιαλών', HOME, 'home/kitchen/sponges'],
+        ['Φίλτρο Απορροφητήρα 45x75cm', HOME, 'home/kitchen/clean'],
+        ['Klinex Χλωρίνη Classic 1,25lt', HOME, 'home/clean'],
+        ['Klinex Ultra Λευκαντικό Ρούχων 1lt', HOME, 'home/laundry/stains'],
+        ['SKIP Σκόνη Πλυντηρίου με Άρωμα Cajoline 50μεζ', HOME, 'home/laundry/powder'],
+        ['LENOR Beads Ενισχυτικό Αρώματος Ρούχων 195g', HOME, 'home/laundry/softener'],
+        ['OMINO BIANCO Υγρό Πλυντηρίου Sensitive 47μεζ', CARE, 'home/laundry/liquid'],
+        ['Planet Υγρό Πλυντηρίου Πιάτων 450ml', HOME, 'home/kitchen/dishwasher'],
+        ['Σχοινί Απλώματος 20m', HOME, 'home/laundry/drying'],
+        ['Τυρί Σχοινί Καπνιστό 200g', CHEESE, 'cheese/yellow'],
+        ['Σακούλες Αποθήκευσης Ρούχων Κενό Αέρος 2τεμ', HOME, 'home/laundry/drying'],
+        ['Σακούλες Τροφίμων Μεσαίες 40τεμ', HOME, 'home/kitchen/wrap'],
+        ['Vanish Σαμπουάν Χαλιών 500ml', HOME, 'home/clean'],
+        ['Νερό Απιονισμένο 4lt', 'Κάβα', 'home/clean'], // not to drink
+      ],
+      'care': [
+        ['TENA Lady Σερβιέτες Ακράτειας 20τεμ', CARE, 'care/other'],
+        ["L'oreal Men Expert Αποσμητικό Roll-On 50ml", CARE, 'care/body/deo'],
+        ["L'oreal Men Expert Κρέμα Προσώπου 50ml", CARE, 'care/shave'],
+        ['STR8 Original Eau De Toilette 100ml', CARE, 'care/shave'],
+        ['STR8 Original Αφρόλουτρο 400ml', CARE, 'care/body/wash'],
+        ['Κολώνια Λεμόνι 200ml', CARE, 'care/women'],
+        ['Clinofar Φυσιολογικός Ορός 30x5ml', CARE, 'care/other'], // no serum for the face
+        ['Μάσκα Προσώπου Μιας Χρήσης 10τεμ', CARE, 'care/other'],
+        ['Garnier Υφασμάτινη Μάσκα Ενυδάτωσης', CARE, 'care/women'],
+        ["L'oreal Θεραπεία Μαλλιών 4 in 1 Λάδι", LARDER, 'care/hair/treatment'],
+        ['Disney Frozen Σαμπουάν 400ml', FROZEN, 'baby/care'], // the film, not the freezer
+        ['ORAL-B Kids Frozen Οδοντόβουρτσα', CARE, 'care/oral'],
+      ],
+    };
+    for (const [kind, list] of Object.entries(cases)) it(kind, () => {
+      expect(list.map(([name, dept]) => `${name}: ${at(name, dept)}`)).toEqual(list.map(([name, , place]) => `${name}: ${place}`));
+    });
+  });
+
+  it('is not misled where the name is all there is (Lidl and the leaflets, 12-24)', () => {
+    const at = lidl;
+    expect(at('Ποντίκι βόειο χωρίς κόκαλο')).toBe('meat/meat');
+    expect(at('Raid Ποντικοπαγίδα')).not.toBe('meat/meat');
+    expect(at('Mπριζόλα βόεια νωπή')).toBe('meat/meat');
+    expect(at('DELUXE Ribs BBQ με Bourbon Whiskey')).toBe('meat/meat');
+    expect(at('Lay\'s Chips BBQ Ribs 120g')).toBe('snacks/salty');
+    expect(at('DUNDALGAN Λικέρ σοκολάτα 17% Vol.')).toBe('drinks/spirits');
+    expect(at('Σοκολατάκια με γέμιση λικέρ κεράσι 200g')).not.toBe('drinks/spirits');
+    expect(at('Τομάτες σε τσαμπί')).toBe('fresh/veg');
+    expect(at('DELUXE Νωπά Girasoli με πέστο φιστικιού')).toBe('pasta/pasta');
+    expect(at('NIKOLAS BAKERY Καριόκα')).toBe('snacks/candy');
+    expect(at('LACTA Πραλίνα')).toBe('snacks/wafers');
+    for (const n of ['Bic Mibas Καλτσάκι 15D Γραφίτης', 'BIC Είδη γραφικής ύλης', 'CRELANDO Μπλοκ με χρωματιστά χαρτιά']) expect(at(n), n).toBeNull();
+    expect(at('CONFISERIE FIRENZE Kωκ')).toBe('dairy/desserts');
+    expect(at('CONFISERIE FIRENZE Πάστες')).toBe('dairy/desserts');
+    expect(at('Barilla Πάστες Penne Rigate 500g')).toBe('pasta/pasta');
+    expect(at('CHEF SELECT Κηπουρού')).toBe('cheese/dips');
+    expect(at('Becel Pro Activ Γάλα 1,8% Λιπαρά 1lt')).toBe('dairy/milk');
+    expect(at('Becel Pro Activ Μαργαρίνη 250g')).toBe('dairy/butter');
+    expect(at('Chutney Καραμελωμένο Κρεμμύδι 220g')).toBe('cooking/sauces');
+  });
+
+  it('knows Lidl\'s frozen makers', () => {
+    const at = lidl;
+    for (const n of ['KARDIS Μπουγάτσα Θεσσαλονίκης με φέτα', 'ΚΑΡΔIΣ Καλτσόνε XXL', 'ΚΑΡΔΙΣ Πίτσα σπέσιαλ', 'ΚΑΡΔΙΣ Στριφτόπιτα σπανάκι τυρί XXL', 'ΚΑΡΔΙΣ Καλτσόνε XXL', 'ΚΑΡΔΙΣ Τυροπιτάκια κουρού']) expect(at(n), n).toBe('frozen/pies');
+    for (const n of ['VEGETERRA Σπανάκι σε φύλλα XXL', 'VEGETERRA Αρακάς λαδερός', 'CULINEA Paella']) expect(at(n), n).toBe('frozen/veg');
+    expect(browsePlace('Ben\'s Favourites Paella 250gr', 'Είδη Παντοπωλείου')?.cat).not.toBe('frozen');
+    expect(at('Κανάκι Φύλλο Κρούστας Κατεψυγμένο 450g')).toBe('frozen/pies');
+  });
+
+  it('files protein powder with the sports drinks and leaves out what has no shelf', () => {
+    expect(at('Biotechusa Πρωτεΐνη 100% Ορού Γάλακτος Φράουλα 400gr', 'Γαλακτοκομικά & Είδη Ψυγείου')).toBe('drinks/energy');
     expect(at('Bianco Καφετιέρα Μαύρη', HOME)).toBeNull();
     expect(at('JACQMOTTE Φίλτρα Καφετιέρας Νο4 40τεμ', 'Πρωινό & Ροφήματα')).toBe('drinks/coffee/filter');
+  });
+
+  // Every product on sale read by eye, the shelf-less, the small shelves and the ones placed by habit (2026-12-25).
+  it('gives brooms, spices, grains and brandy the shelf their name tells', () => {
+    const cases: [string, string | null, string | null][] = [
+      ['Σκούπα Μαλακή Με Κοντάρι', HOME, 'home/clean'],
+      ['Σκούπα Βεντάλια Ξυλοπλάστ', null, 'home/clean'], // «κούπα» stands inside the word
+      ['Κούπα Κεραμική Μπλε', HOME, null],
+      ['Κουβάς Πλαστικός 10lt', HOME, 'home/clean'],
+      ['Ηλεκτρική Σκούπα Stick 400W', HOME, null], // an appliance
+      ['Δεντρολίβανο Τριμμένο 20g', 'Είδη Παντοπωλείου', 'cooking/spices'],
+      ['Μαχλέπι Φακελάκι 5g', null, 'cooking/spices'],
+      ['Bucatini No5 500g', null, 'pasta/pasta'],
+      ['Πληγούρι Μέτριο 500 γρ.', null, 'pasta/pasta'],
+      ['MrGrand Λευκή Κινόα 500γρ.', 'Πρωινό & Ροφήματα', 'pasta/pasta'],
+      ['Τονοσαλάτα με Κινόα 160g', 'Κονσέρβες', 'canned/fish'],
+      ['Μπράντυ 7 Αστέρων 700ml', 'Κάβα', 'drinks/spirits'],
+      ['Palse Spicy Remix Μπουκιές Από Αρακά, Κουκιά & Καλαμπόκι 85γρ.', 'Σνακ & Γλυκά', 'snacks/salty'],
+      ['Φαίδων Μουστοκούλουρα Αγαπημένα 400gr', 'Σνακ & Γλυκά', 'bakery/pastry'],
+      ['Βανίλια Υποβρύχιο 400g', 'Είδη Παντοπωλείου', 'snacks/candy'],
+      ['VICI Σουρίμι Στικς 250g', 'Κατεψυγμένα', 'frozen/fish'],
+      ['ΦΛΩΡΙΔΗΣ Κοκορέτσι Ρουμελιώτικο ΚΤΨ το Κιλό', null, 'frozen/meat'],
+      ['Purina Dentalife Medium 12-25kg 115gr', 'Είδη Κατοικιδίων', 'pets/dog'],
+      ['Purina One Sterilcat Φιλετάκια Σε Σάλτσα', 'Είδη Κατοικιδίων', 'pets/cat'],
+      ['ECONOMY Υγρομάντηλα Υγιεινής Ενηλίκων 64τεμ.', 'Προσωπική Φροντίδα', 'care/other'],
+    ];
+    expect(cases.map(([name, dept]) => `${name}: ${at(name, dept)}`)).toEqual(cases.map(([name, , place]) => `${name}: ${place}`));
+  });
+
+  it('gives each cheese, milk and hair product its own small shelf', () => {
+    const cases: [string, string | null, string | null][] = [
+      ['Μπέλας Ημίσκληρο Τυρί Φραντζόλα', CHEESE, 'cheese/yellow/semihard'], // «σκληρό» stands inside the word
+      ['Ημίσκληρο Τυρί Μακεδονικό σε φέτες 350g', CHEESE, 'cheese/yellow/sliced'],
+      ['Λευκό Τυρί Κατσικίσιο 400g', CHEESE, 'cheese/white/goat'],
+      ['Καλαθάκι Λήμνου ΠΟΠ 400g', CHEESE, 'cheese/white/feta'],
+      ['Violife Φέτες Cheddar Vegan 200g', CHEESE, 'cheese/plant'],
+      ['Kolios Νηστίσιμο Λευκό Σε Φέτες 400gr', CHEESE, 'cheese/plant'],
+      ['Freevia Γλυκαντικό Στέβια 100g', 'Είδη Παντοπωλείου', 'cooking/sugar'], // the cheese maker's namesake
+      ['ΜΕΒΓΑΛ Αριάνι 500ml', DAIRY, 'dairy/milk/ariani'],
+      ['Garnier Fructis Conditioner Για Βαμμένα Μαλλιά 200ml', 'Προσωπική Φροντίδα', 'care/hair/conditioner'],
+      ['Koleston Βαφή Μαλλιών Καστανό 60ml', 'Προσωπική Φροντίδα', 'care/hair/colour'],
+    ];
+    expect(cases.map(([name, dept]) => `${name}: ${at(name, dept)}`)).toEqual(cases.map(([name, , place]) => `${name}: ${place}`));
+  });
+
+  it('reads what a product is, not a word it happens to carry (two cross-checks, 12-25)', () => {
+    const PANTRY = 'Είδη Παντοπωλείου', FROZEN = 'Κατεψυγμένα', PETS = 'Είδη Κατοικιδίων';
+    const cases: [string, string | null, string | null][] = [
+      ['COFFEE WAY Καφές Φίλτρου Σοκολάτα Φράουλα 250g', 'Σνακ & Γλυκά', 'drinks/coffee/filter'],
+      ['Τσάι Μαύρο Βανίλια Καραμέλα 20x1.7gr', 'Σνακ & Γλυκά', 'drinks/tea'],
+      ['ΒΙΚΟΣ Cool Tea Πράσινο Τσάι Λεμόνι Μηδέν Ζάχαρη 4x330ml', null, 'drinks/soft'], // a bottle, no tea bags
+      ['ΓΑΛΑΞΙΑΣ ΦΕΤΑ ΤΥΡΙ ΕΛΑΣΣΟΝ. ΔΟΧΕΙΟ Π.Ο.Π', CHEESE, 'cheese/white/feta'], // its tin is no kitchen thing
+      ['ΚΟΡΦΗ Ταβερνάκι έδεσμα 1κιλ', CHEESE, 'dairy/yogurt'],
+      ['Purina Friskies Active Ξηρά Σκυλοτροφή Με Βοδινό 1,5kg', PETS, 'pets/dog'],
+      ['ΓΑΛΑΞΙΑΣ Ρ.Υ. 8ΑΡΙ ΧΑΜΟΜΗΛΙ', null, 'home/paper'],
+      ['Buono Πιπεριές Κόκκινες Ψητές 450g', PANTRY, 'cooking/olives'],
+      ['Πιπεριές Κόκκινες Εγχώριες', 'Φρούτα & Λαχανικά', 'fresh/veg'],
+      ['Gingerbread House Kit 700g', 'Σνακ & Γλυκά', 'snacks/biscuits'],
+      ['Soyum Good Κώνοι Παγωτού 132gr 12τμχ', null, 'frozen/icecream'], // no soya sauce
+      ['Soyum Good Κουπάκια Βάφλας Παγωτού 16τμχ', null, 'frozen/icecream'],
+      ['ΖΑΝΑΕ ΚΡΕΑΣ ΑΡΑΚΑΣ 280ΓΡ.', 'Κρέας & Ψάρι', 'canned/meals'],
+      ['Ζαναε Κρεμμύδια Στιφάδο 2kg', null, 'canned/veg'],
+      ['LOFT αντικολλητικό χαρτί 10 μέτρα', HOME, 'home/kitchen/wrap'],
+      ['Always Discreet Boutique Large Pants 8τεμ', 'Προσωπική Φροντίδα', 'care/other'],
+      ['KIMPA Πέλλετ Ξύλου Σακούλα 15kg', HOME, null],
+      ['Playmobil Γοργόνα Με Χταπόδι', null, null],
+      ['OSCAR ΑΥΓΟ ΓΑΛΑΚΤ.PLAYMOBIL 60ΓΡ', null, 'snacks/chocolate'],
+      // The freezer: «Σπίτι» hides a «πίτα», a burger of vegetables is no meat, pastry «για γλυκά» no ice cream.
+      ['Alterra Σεφ Στο Σπίτι Αρακάς Μαγειρεμένος Κατεψυγμένος 1kg', FROZEN, 'frozen/veg'],
+      ['Mc Cain Burger Λαχανικών Κατεψυγμένο 400g', FROZEN, 'frozen/veg'],
+      ['Κολιός Πίτες Κλασσικές Για Σουβλάκια Κατεψυγμένες 10 Τεμάχια 850g', FROZEN, 'frozen/pies'],
+      ['Χρυσή Ζύμη Φύλλο Κρούστας Γλυκά Κατεψυγμένο 450g', FROZEN, 'frozen/pies'],
+    ];
+    expect(cases.map(([name, dept]) => `${name}: ${at(name, dept)}`)).toEqual(cases.map(([name, , place]) => `${name}: ${place}`));
+  });
+
+  it('is not led by a word that stands inside a longer one, or that comes before the right one (12-25)', () => {
+    const PANTRY = 'Είδη Παντοπωλείου', DRINKS = 'Κάβα';
+    const cases: [string, string | null, string | null][] = [
+      ['Χυλοπίτες με Αυγά 500γρ', 'Αρτοποιία', 'pasta/pasta'], // «πίτες»
+      ['Τυρόπιτες Κουρού 4τεμ', 'Αρτοποιία', 'bakery/pies'],
+      ['Βουτυρόγαλα 500ml', DAIRY, 'dairy/milk/ariani'], // «βούτυρο»
+      ['Βούτυρο Αγελάδος 250g', DAIRY, 'dairy/butter'],
+      ['ΚΟΛΙΟΣ Σπιτικό 400γρ', CHEESE, 'cheese/white'], // «σπιτικό» holds «πιτ», which its own rule refused
+      ['Ισοτονική Σκόνη Λεμόνι 500γρ', DRINKS, 'drinks/energy'], // «τονικ»
+      ['Tuborg Τονικό 330ml', DRINKS, 'drinks/soft'],
+      ['Schweppes Indian Tonic Water 1L', DRINKS, 'drinks/soft'], // «water»
+      ['Πορτοκαλάδα Ανθρακούχα 1,5λτ', DRINKS, 'drinks/soft'],
+      ['Σουρωτή Ανθρακούχο Νερό 330ml', DRINKS, 'drinks/water'],
+      ['Σόδα Μαγειρική 350γρ', DRINKS, 'cooking/baking'],
+      ['Σόδα 6x330ml', DRINKS, 'drinks/water'],
+      ['Οδοντόκρεμα Μαγειρική Σόδα 75ml', 'Προσωπική Φροντίδα', 'care/oral'],
+      ['Alpro Ρόφημα Ρυζιού 1L', PANTRY, 'dairy/milk/plant'], // «ρύζι»
+      ['Alpro Ρόφημα Βρώμης 1L', PANTRY, 'dairy/milk/plant'],
+      ['Ρύζι Καρολίνα 500g', PANTRY, 'pasta/rice'],
+      ['Ψαρονέφρι Χοιρινό Καπνιστό 200γρ', 'Κρέας & Ψάρι', 'cheese/deli'], // «ψαρ», with the fish
+      ['Ψαρονέφρι Χοιρινό Νωπό', 'Κρέας & Ψάρι', 'meat/meat'],
+      ['Μαϊντανός Ματσάκι', null, 'fresh/veg'],
+      ['Μαϊντανός Αποξηραμένος 10γρ', null, 'cooking/spices'], // not with the dried fruit
+      ['Βασιλικός Αποξηραμένος 10γρ', 'Σνακ & Γλυκά', 'cooking/spices'],
+      ['Βερίκοκα Αποξηραμένα 200γρ', 'Σνακ & Γλυκά', 'snacks/nuts'],
+    ];
+    expect(cases.map(([name, dept]) => `${name}: ${at(name, dept)}`)).toEqual(cases.map(([name, , place]) => `${name}: ${place}`));
+  });
+
+  it('knows «1 λίτρο» for a volume: nothing sold by the litre is a snack', () => {
+    expect(at('Σοκολάτα Παγωμένη 1 λίτρο', 'Σνακ & Γλυκά')).toBe(at('Σοκολάτα Παγωμένη 1lt', 'Σνακ & Γλυκά'));
+  });
+
+  it('has no kind that an earlier one contradicts, or whose own «not» refuses it', () => {
+    const plain = (t: string) => t.replace(/^[~@?=]+/, '').replace(/=$/, '');
+    const dead = KNOWN_KINDS.filter((k) => !k.terms.some((term) => ['', ...(k.and ?? [])].some((and) => {
+      const p = browsePlace(`${k.cat === 'cheese' ? 'Τυρί ' : ''}${plain(term)} ${plain(and)} 500g`, null);
+      return p?.cat === k.cat && p.sub === k.sub;
+    })));
+    expect(dead.map((k) => `${k.cat}/${k.sub}: ${k.terms[0]}`)).toEqual([]);
   });
 });

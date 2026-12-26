@@ -39,6 +39,15 @@ export type ItemPrices = {
   elsewhere: ChainPrice[];
 };
 
+/**
+ * What a list item costs today. The list keeps the price of the day it was added,
+ * and a store changes the price of a running offer; the server sends the new one.
+ * No answer (no signal) or an ended offer: the price it was added at.
+ */
+export function priceNow(added: number, now: Pick<ItemPrices, 'price' | 'live'> | undefined): number {
+  return now?.live && now.price > 0 ? now.price : added;
+}
+
 export type ChainBasket = {
   chain: string;
   // List items with a known price at this chain (its own items included).
@@ -57,6 +66,9 @@ export type ChainBasket = {
 export type BasketComparison = {
   // Items compared (still on offer, priced).
   items: number;
+  // Items on the list that no number here holds: the offer has ended, or no
+  // price came for it. While there is one, nothing is «όλη η λίστα».
+  left: number;
   // Of those, how many have a price at another chain.
   compared: number;
   listTotal: number;
@@ -139,7 +151,7 @@ export function compareBasket(items: BasketItem[], prices: Record<string, ItemPr
   const complete = all.filter((b) => b.found === n).sort((a, b) => a.cost - b.cost);
   const whole = n > 0 && complete.some((b) => b.moved > 0) ? complete[0] : null;
 
-  return { items: n, compared, listTotal: round2(listTotal), chains, whole, complete: n > 0 ? complete : [] };
+  return { items: n, left: items.length - n, compared, listTotal: round2(listTotal), chains, whole, complete: n > 0 ? complete : [] };
 }
 
 export type CheaperElsewhere = {
@@ -203,20 +215,23 @@ export function basketText(
   const note = 'Συγκρίνουμε μόνο τα προϊόντα που βρήκαμε σε κάθε κατάστημα, με τις ίδιες ποσότητες.';
   if (c.compared === 0 || c.chains.length === 0) return { lead: null, rows: [], note };
 
+  // An item left out is still on the shopper's list: a store with all the
+  // others has «τα 2 από τα 3», not «όλη τη λίστα σου».
+  const n = c.items + c.left;
   let lead: string;
-  const w = c.whole;
+  const w = c.left === 0 ? c.whole : null;
   if (w && w.moved > 0 && w.cost <= c.listTotal - MIN_LIST_SAVING + CENT) {
     lead = `${without} λίστα κοστίζει λιγότερο ${atChain(w.chain, nameOf(w.chain))}: ${fmt(w.cost)} αντί ${fmt(c.listTotal)}.`;
-  } else if (w && w.moved === 0 && c.chains.filter((b) => b.found === c.items).every((b) => b.cost > w.cost + CENT)) {
+  } else if (w && w.moved === 0 && c.chains.filter((b) => b.found === n).every((b) => b.cost > w.cost + CENT)) {
     // Strictly cheaper than every other chain with the whole list — a tie is
     // not «the cheapest».
     lead = `${without} λίστα σου είναι ήδη στο φθηνότερο κατάστημα.`;
-  } else if (c.compared === c.items) {
-    lead = c.items === 1
+  } else if (c.compared === n) {
+    lead = n === 1
       ? 'Βρήκαμε το προϊόν σου και σε άλλα καταστήματα.'
-      : `Βρήκαμε και τα ${c.items} προϊόντα σου σε άλλα καταστήματα.`;
+      : `Βρήκαμε και τα ${n} προϊόντα σου σε άλλα καταστήματα.`;
   } else {
-    lead = `Βρήκαμε ${c.compared} από τα ${c.items} προϊόντα σου και σε άλλα καταστήματα.`;
+    lead = `Βρήκαμε ${c.compared} από τα ${n} προϊόντα σου και σε άλλα καταστήματα.`;
   }
 
   const rows = c.chains.map((b) => {
@@ -226,10 +241,10 @@ export function basketText(
     // 1,96 € περισσότερα από τώρα» made three shoppers work out what was
     // compared with what). Label = what the store has; detail = those items
     // there vs on the list as it is now.
-    const what = b.found === c.items
-      ? (c.items === 1 ? 'Έχει το προϊόν σου' : unpriced > 0 ? 'Έχει όλα τα προϊόντα σου με τιμή' : 'Έχει όλη τη λίστα σου')
-      : `Έχει ${b.found === 1 ? 'το' : 'τα'} ${b.found} από τα ${c.items} προϊόντα σου`;
-    const those = b.found === c.items ? '' : ' αυτά';
+    const what = b.found === n
+      ? (n === 1 ? 'Έχει το προϊόν σου' : unpriced > 0 ? 'Έχει όλα τα προϊόντα σου με τιμή' : 'Έχει όλη τη λίστα σου')
+      : `Έχει ${b.found === 1 ? 'το' : 'τα'} ${b.found} από τα ${n} προϊόντα σου`;
+    const those = b.found === n ? '' : ' αυτά';
     const detail = tone === 'cheaper'
       ? `Εκεί${those} κάνουν ${fmt(b.cost)} αντί ${fmt(b.listCost)}: ${fmt(-diff)} λιγότερα`
       : tone === 'dearer'
@@ -254,7 +269,7 @@ export function cheapestLine(
   fmt: (n: number) => string,
   nameOf: (chain: string) => string,
 ): string | null {
-  if (unpriced > 0 || c.items === 0 || c.complete.length < 2) return null;
+  if (unpriced > 0 || c.left > 0 || c.items === 0 || c.complete.length < 2) return null;
   const [best, next] = c.complete;
   if (next.cost - best.cost <= 0.01 + 1e-9) return null;
   return `Όλη η λίστα φθηνότερα: ${nameOf(best.chain)}${approx ? ', περίπου' : ''} ${fmt(best.cost)}`;

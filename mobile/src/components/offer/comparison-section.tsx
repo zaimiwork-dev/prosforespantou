@@ -14,7 +14,7 @@ import type { ComparisonRow, DealCard } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { useSettings } from '@/lib/settings';
-import { scopeComparison } from './comparison-scope';
+import { claimsOf, scopeComparison } from './comparison-scope';
 import { prettySize, splitNameAndSize } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
@@ -34,7 +34,7 @@ type Row = {
   size: string | null;
 };
 
-export function ComparisonSection({ current, comparison }: { current: DealCard; comparison: ComparisonRow[] }) {
+export function ComparisonSection({ current, comparison, ended }: { current: DealCard; comparison: ComparisonRow[]; ended: boolean }) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -59,9 +59,8 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
           },
     ),
   ] as Row[]).sort((a, b) => a.price - b.price);
-  const { shown: rows, hidden } = scopeComparison(allRows, onlyMine ? myChains : null, showAll);
-  const cheapest = rows[0];
-  const lead = rows[0].kind === 'current' && rows.length > 1 ? rows[1].price - rows[0].price : 0;
+  const { shown: rows, hidden } = scopeComparison(allRows, onlyMine ? myChains : null, showAll, ended);
+  const { cheapest, lead } = claimsOf(rows, ended);
 
   if (comparison.length === 0) {
     return (
@@ -86,8 +85,8 @@ export function ComparisonSection({ current, comparison }: { current: DealCard; 
         const name = chain?.name ?? row.chain ?? '';
         // Ties share the tag: 8,32 € at two chains are both the cheapest, and
         // naming only one would send the shopper to it for no reason.
-        const best = row.price - cheapest.price < 0.005;
-        const diff = row.price - cheapest.price;
+        const best = !(ended && row.kind === 'current') && row.price - cheapest < 0.005;
+        const diff = row.price - cheapest;
         // The store's product name runs the row's full width under the store
         // and price (beside the price it wrapped to 9 lines in large text).
         const body = (

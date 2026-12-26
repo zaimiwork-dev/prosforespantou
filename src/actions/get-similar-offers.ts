@@ -3,6 +3,8 @@
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
+import { CARD_COLUMNS } from '@/lib/api/deal-card';
+import { offerCategory } from '@/lib/display-category';
 import { nameSimilarity } from '@/lib/offer-similarity';
 import { dedupeDeals } from '@/lib/dedupe-deals';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
@@ -26,9 +28,13 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
       try {
         const source = await prisma.discount.findUnique({
           where: { id: parsed.data },
-          select: { id: true, productName: true, category: true, productId: true },
+          select: { id: true, productName: true, category: true, productId: true, product: { select: { browseCat: true, browseSub: true } } },
         });
-        if (!source?.category) return [];
+        if (!source) return [];
+        // The pool is filed by shelf. By the store's label Lidl's croissants
+        // got chocolates under them, not other breads (2026-12-24).
+        const aisle = offerCategory(source);
+        if (!aisle) return [];
 
         const pool = await similarPool();
         const others = (list: SimilarCandidate[] = []) =>
@@ -37,8 +43,8 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
         // lactose-free one (live check 12-07), and plant milks may be filed in
         // another aisle («Σνακ & γλυκά»): both are added.
         const candidates = new Map([
-          ...others(pool.aisle[source.category]).slice(0, 120),
-          ...(isLactoseFree(source.productName) ? others(pool.lactoseFree[source.category]) : []),
+          ...others(pool.aisle[aisle]).slice(0, 120),
+          ...(isLactoseFree(source.productName) ? others(pool.lactoseFree[aisle]) : []),
           ...(wantsPlantDrinks(source.productName) ? others(pool.plant) : []),
         ].map((c) => [c.id, c]));
 
@@ -50,33 +56,7 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
         // A few more than shown: an offer may have ended since the list was built.
         const ids = ranked.slice(0, limit + 4).map((c) => c.id);
 
-        const select = {
-            id: true,
-            productName: true,
-            supermarket: true,
-            category: true,
-            discountedPrice: true,
-            originalPrice: true,
-            discountPercent: true,
-            description: true,
-            imageUrl: true,
-            productId: true,
-            source: true,
-            hotScore: true,
-            validFrom: true,
-            validUntil: true,
-            // Everything a card needs to render the same as anywhere else:
-            // honest dates, the «κανονικά» baseline, verdict, comparison chip.
-            updatedAt: true,
-            datesFromSource: true,
-            priceVerdict: true,
-            baselinePrice: true,
-            baselineAt: true,
-            impliedPercent: true,
-            comparisonCount: true,
-            isCheapestInCluster: true,
-        } as const;
-        const rows = await prisma.discount.findMany({ where: activePublicDealWhere(new Date(), { id: { in: ids } }), select });
+        const rows = await prisma.discount.findMany({ where: activePublicDealWhere(new Date(), { id: { in: ids } }), select: CARD_COLUMNS });
         const byId = new Map(rows.map((r) => [r.id, r]));
         return ids.flatMap((id) => byId.get(id) ?? []).slice(0, limit).map((d) => ({
           ...d,

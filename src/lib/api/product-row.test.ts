@@ -40,4 +40,11 @@ describe('toProductRow', () => {
     expect(toProductRow({ ...base, offer })!.price).toEqual({ value: 5.02, chain: 'galaxias', kind: 'shelf', offerId: null, originalPrice: null, recordedAt: null });
     expect(toProductRow(base)!.price).toBeNull();
   });
+
+  // Potatoes at Lidl: 0,59 € only with the app, 0,88 € without it.
+  it('a price only members pay is not the product’s price: the one without the card is', () => {
+    const offer = { id: 'o3', supermarket: 'lidl', discountedPrice: 0.59, originalPrice: 0.88, productName: 'Ελληνικές πατάτες', imageUrl: null, offerType: 'member' };
+    expect(toProductRow({ ...base, offer })!.price).toEqual({ value: 0.88, chain: 'lidl', kind: 'shelf', offerId: null, originalPrice: null, recordedAt: null });
+    expect(toProductRow({ ...base, offer: { ...offer, originalPrice: null } })!.price).toBeNull();
+  });
 });

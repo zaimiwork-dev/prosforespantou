@@ -5,6 +5,7 @@ import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { headers } from 'next/headers';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { EVENTS_UP_TO, eventRoom, IMPRESSIONS_UP_TO } from '@/lib/event-room';
 import { CLICK_WEIGHT } from '@/lib/hotness';
 
 // Behavioural events. All of them land in ClickEvent: `supermarket` defaults to
@@ -97,6 +98,7 @@ export async function trackEvent(input: unknown) {
         const key = `${d.sessionId}:${d.eventType}:${target}`;
         if (isDuplicate(key)) return { success: true, deduped: true };
       }
+      if (!await eventRoom(1, EVENTS_UP_TO)) return { success: true, dropped: true };
 
       await prisma.clickEvent.create({
         data: {
@@ -173,6 +175,7 @@ export async function trackImpressions(input: unknown) {
       }
 
       const { sessionId, items } = parsed.data;
+      if (!await eventRoom(items.length, IMPRESSIONS_UP_TO)) return { success: true, written: 0 };
       const day = new Date().toISOString().slice(0, 10);
 
       const result = await prisma.clickEvent.createMany({

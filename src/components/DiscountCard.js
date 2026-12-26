@@ -11,9 +11,9 @@ import { observeImpression } from '@/lib/impressions';
 import { useShoppingListStore } from '@/lib/store';
 import { surfaceFromPath } from '@/lib/impression-queue';
 import { isPositiveVerdict } from '@/lib/price-verdict';
-import { displayCategoryForProduct } from '@/lib/display-category';
-import { expiryInfo } from '@/lib/expiry-label';
-import { cardLines, offerPiecePrice, offerUnitPrice, withoutPackDiscount } from '@/lib/offer-unit';
+import { offerCategory } from '@/lib/display-category';
+import { expiryInfo, formatFullDate } from '@/lib/expiry-label';
+import { cardLines, offerPiecePrice, offerUnitPrice, recordSize, withoutPackDiscount } from '@/lib/offer-unit';
 import { baselineForCard } from '@/lib/baseline-price';
 import { stickerText } from '@/lib/sticker';
 
@@ -51,22 +51,22 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
   // Sources are attached by lib/group-deals.js when the same product has
   // active rows in multiple pipelines (web + leaflet). Falls back to the
   // single-row source when the helper hasn't been run.
-  // We only chip the user-facing sources — 'wolt' is an internal
-  // collection-method label (rows scraped from Wolt's strikethrough pricing)
-  // and shouldn't leak into the UI as a tag.
-  const USER_FACING_SOURCES = new Set(['web', 'leaflet', 'manual']);
+  // We only chip where the store published it — 'wolt' (rows scraped from
+  // Wolt's strikethrough pricing) and 'manual' (typed in by the admin) say how
+  // the row reached us and shouldn't leak into the UI as a tag.
+  const USER_FACING_SOURCES = new Set(['web', 'leaflet']);
   const rawSources = d.sources && d.sources.length > 0 ? d.sources : (d.source ? [d.source] : []);
   const sources = rawSources.filter((s) => USER_FACING_SOURCES.has(s));
-  const sourceLabel = (s) => (s === 'web' ? 'Εβδομαδιαία' : s === 'leaflet' ? 'Φυλλάδιο' : s === 'manual' ? 'Manual' : s);
+  const sourceLabel = (s) => (s === 'web' ? 'Εβδομαδιαία' : 'Φυλλάδιο');
 
   // Raw offer name first: it matches this offer's price/pack ("9+3 Δώρο");
   // the canonical product.name can be a single-unit variant.
   const displayName = d.productName || d.product_name || d.product?.name;
-  const category = displayCategoryForProduct(displayName, d.category);
+  const category = offerCategory(d);
   // Pack size on its own line (the 2-line clamp used to eat it) and the
   // shelf-label unit price a Greek shopper actually compares (€/κιλό, €/λίτρο).
   const nameParts = cardLines(displayName, d.description);
-  const priced = { name: displayName, price: discountedPrice, description: d.description, unitInfo: d.product?.unitInfo };
+  const priced = { name: displayName, price: discountedPrice, description: d.description, unitInfo: recordSize(d.product) };
   const unit = offerUnitPrice(priced);
   // A pack: one piece in the same small letters (owner 2026-12-03).
   const piece = offerPiecePrice(priced, unit);
@@ -106,7 +106,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
   // derived it from that chain's own catalogue.
   const baseline = baselineForCard(d);
   const baselineTitle = baseline
-    ? `Η τιμή που χρεώνει συνήθως το ίδιο κατάστημα για το ίδιο προϊόν${baseline.checkedAt ? `, όπως την είδαμε στις ${baseline.checkedAt.toLocaleDateString('el-GR')}` : ''}. Δική μας εκτίμηση από τον κατάλογο του καταστήματος, όχι προσφορά που ανακοίνωσε η αλυσίδα.`
+    ? `Η τιμή που χρεώνει συνήθως το ίδιο κατάστημα για το ίδιο προϊόν${baseline.checkedAt ? `, όπως την είδαμε στις ${formatFullDate(baseline.checkedAt)}` : ''}. Δική μας εκτίμηση από τον κατάλογο του καταστήματος, όχι προσφορά που ανακοίνωσε η αλυσίδα.`
     : undefined;
 
   const page = () => list || surfaceFromPath(typeof window !== 'undefined' ? window.location.pathname : '/');
@@ -151,7 +151,12 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
         });
         onSelect(d);
       }}
-      onKeyDown={(e) => { if (e.key === 'Enter') onSelect(d); }}
+      onKeyDown={(e) => {
+        // Not the «+» inside the card, which has its own action.
+        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        onSelect(d);
+      }}
     >
       <div className="card-img">
         {/* One flex strip instead of absolute corners — long chain names

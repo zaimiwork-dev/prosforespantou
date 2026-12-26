@@ -16,6 +16,7 @@
 // Explicit .ts extension: the .mjs ingestion scripts import categories.ts
 // straight into Node (strip-types), where extensionless ESM imports fail.
 import { CHAIN_NATIVE_MAPS } from './native-category-maps.ts';
+import { oneAlphabet } from './one-alphabet.ts';
 
 // Department ids — MUST match the icon keys in components/CategoryIcon.js and
 // the ids in lib/constants.js CATEGORIES.
@@ -58,8 +59,15 @@ function normalize(s: string | null | undefined): string {
   return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
+/** A product's name, with «Mπριζόλα» (Latin M) read as «Μπριζόλα». Only for
+ *  names: a store's label is a key of our maps and stays as the store typed it
+ *  (My Market's «Eνηλίκων» with a Latin E is another aisle than «Ενηλίκων»). */
+function normalizeName(s: string | null | undefined): string {
+  return normalize(oneAlphabet(s || ''));
+}
+
 function nameFirstOverride(name: string | null | undefined): string | null {
-  const n = normalize(name);
+  const n = normalizeName(name);
   if (PERSONAL_CARE_NAME_MARKERS.some((marker) => n.includes(marker))) {
     return PERSONAL_CARE_DEPT;
   }
@@ -79,7 +87,7 @@ const RULES: { dept: string; terms: string[] }[] = [
   // Παντελόνι τζιν» landed in Ποτά & κάβα via '=τζιν' (gin) — persona round 4.
   { dept: 'Άλλο', terms: [
     'παντελον', 'esmara', 'livergy', 'lupilu', 'pepperts', 'crivit', 'parkside', 'silvercrest',
-    'μπλουζα', 'πουκαμισ', 'φουτερ', 'πιτζαμ', 'καλτσ', 'κολαν ', 'φορεμα', 'μπουφαν',
+    'μπλουζα', 'πουκαμισ', 'φουτερ', 'πιτζαμ', 'καλτσα', 'καλτσε', 'καλτσον ', 'κολαν ', 'φορεμα', 'μπουφαν',
   ] },
   { dept: 'Είδη Καθαρισμού & Σπιτιού', terms: [
     // 'μαλακτικο' masculine = fabric softener; hair conditioner is feminine
@@ -105,7 +113,8 @@ const RULES: { dept: string; terms: string[] }[] = [
     // 'pet' removed — matched "PETit"/"risPET" and the "PET" bottle plastic.
     // Rely on Greek pet words + brands instead.
     // 'γατ' (cat) tightened to declensions — bare 'γατ' matched "μπουΓΑΤσάκια".
-    'σκυλ', 'γατα', 'γατε', 'γατο', 'γατω', 'κατοικιδ', 'κροκετ', 'ζωοτροφ', 'σκυλου',
+    // '=γατο*' starts a word: the bare 'γατο' put «Ριγατόνι» with the pets.
+    'σκυλ', 'γατα', 'γατε', '=γατο*', 'γατω', 'κατοικιδ', 'κροκετ', 'ζωοτροφ', 'σκυλου',
     'τροφη σκυλ', 'τροφη γατ', 'αμμος γατ',
     'whiskas', 'friskies', 'pedigree', 'felix', 'sheba', 'catisfactions',
     'dreamies', 'kitekat', 'royal canin', 'perfect fit', 'purina', 'vitakraft',
@@ -151,7 +160,7 @@ const RULES: { dept: string; terms: string[] }[] = [
     // Φέτες", "Babybel Mini Rolls", "Ήπειρος Τριγωνάκια"). NOT 'adoro' — the
     // brand also sells butter/cream which belong to Γαλακτοκομικά.
     'dirollo', 'babybel', 'milner', 'la vache', 'ηπειρος',
-    'γαλοπουλα καπνιστ', 'γαλοπουλα βραστ',
+    'γαλοπουλα καπνιστ', 'γαλοπουλα βραστ', 'ψητη γαλοπουλα',
   ] },
   { dept: 'Κρέας & Ψάρι', terms: [
     'κρεας', 'κιμα', 'κοτοπουλο', 'κοτομπουκ', 'χοιριν', 'μοσχαρ', 'αρνι', '=κατσικι',
@@ -225,13 +234,19 @@ const RULES: { dept: string; terms: string[] }[] = [
     // bare 'milk' removed — it ate "Body Milk" lotions; 'γαλα' covers Greek.
     'γαλα', 'γιαουρτ', 'yogurt', '=βουτυρο', 'μαργαριν', 'αυγα', 'κρεμα γαλακτος',
     'επιδορπ', 'ρυζογαλο', 'κρεμ καραμελ', 'ζυμη πιτσας', 'φυλλο κρουστας', 'σφολιατ',
-    'ανθος αραβοσιτου', 'κρεμα φρεσκια', 'ροφημα βρωμης', 'ροφημα σογιας',
+    'ανθος αραβοσιτου', 'κρεμα φρεσκια', 'δελτα advance', 'ροφημα βρωμης', 'ροφημα σογιας',
     'πουτιγκ', 'danette', 'στραγγιστ', 'lurpak', 'κεφιρ',
   ] },
+  // «Χυλοπίτες» end like the pies below.
+  { dept: 'Είδη Παντοπωλείου', terms: ['χυλοπιτ'] },
   { dept: 'Αρτοποιία', terms: [
     'ψωμι', 'αρτος', 'τοστ', 'φρυγανι', 'κριτσιν', 'παξιμαδ', 'τσουρεκ', 'σταρενι',
     'πιτα ', 'πιτες', 'λαγανα', 'ντακος', 'ζυμαρι πιτας', 'αρτιδια', 'ψωμακ', 'σκορδοψωμ', 'τορτιγ',
   ] },
+  // A cleaner «με μαγειρική σόδα» is a cleaner.
+  { dept: 'Είδη Καθαρισμού & Σπιτιού', terms: ['υγρο πιατων', 'υγρο καθαριστικο boost', 'καθαριστικο πατωμ'] },
+  // Baking soda, before 'σοδα' (soda water) below.
+  { dept: 'Είδη Παντοπωλείου', terms: ['σοδα μαγειρ', 'μαγειρικη σοδα', 'σοδα φαγητ'] },
   // Κάβα + Πρωινό run BEFORE Φρούτα so fruit-flavoured drinks land as drinks —
   // "Χυμός Πορτοκάλι" used to hit 'πορτοκαλ' (Φρούτα) before 'χυμο' got a shot.
   { dept: 'Κάβα', terms: [
@@ -272,7 +287,7 @@ const RULES: { dept: string; terms: string[] }[] = [
     'χαρτι υγειας', 'χαρτικα', 'αλουμινοχαρτ', 'μεμβραν', 'σακουλες απορ', 'σακουλα σκουπιδ',
     'γαντια', 'εντομοκτον', 'απολυμαντικ', 'γυαλιστικ', 'καθαριστης τζαμιων',
     'λιποκαθαριστ', 'χλωριο', 'topine',
-    'υγρα δαπεδου', 'σκουπα', 'αρωματικο χωρου', 'κεριά ', 'λαμπες',
+    'υγρα δαπεδου', 'σκουπα', 'αρωματικο χωρου', '=κερια', 'λαμπες',
     // brands + abbreviations seen in the data
     'bref', 'sani ', 'zewa', 'χ.υγειας', 'χ. υγειας', 'χ/υγειας', 'ariel', 'skip ',
     'dixan', 'vanish', 'klinex', 'finish', 'calgon', 'ajax', 'cif ', 'wc ', 'pods',
@@ -283,7 +298,8 @@ const RULES: { dept: string; terms: string[] }[] = [
     'beckmann', 'fairy', 'k2r', 'softex', 'sanitas',
   ] },
   { dept: 'Είδη Παντοπωλείου', terms: [
-    'ελαιολαδο', 'λαδι', 'ηλιελαιο', 'ζυμαρικ', 'μακαρον', 'σπαγγετ', 'πεννες', 'πενες', 'κοφτο',
+    // '=λαδι*' starts a word: the bare 'λαδι' stands inside «αχλάδια».
+    'ελαιολαδο', '=λαδι*', 'ηλιελαιο', 'ζυμαρικ', 'μακαρον', 'σπαγγετ', 'ριγατον', 'πεννες', 'πενες', 'κοφτο',
     'ρυζι', 'αλευρι', 'ζαχαρη', 'αλατι', 'ξυδι', 'σαλτσα', 'κετσαπ', 'μαγιονεζ',
     'μουσταρδα', 'μπαχαρικ', 'οσπρια', 'φακες', 'φασολια', 'ρεβυθ', 'φαβα', 'κους κους',
     'πληγουρι', 'κορν φλαουρ', 'μαγειρικ', 'ζωμος', 'κυβος', 'σος', 'μπεικιν', 'γλυκαντικ',
@@ -296,10 +312,11 @@ const RULES: { dept: string; terms: string[] }[] = [
   // "σαμπουάν Πράσινο Μήλο", "σάλτσα ντομάτας"). Only a name that matched NO
   // other department reads as actual produce. Chains with native taxonomies
   // never reach this rule for produce — their labels map directly.
+  { dept: 'Κάβα', terms: ['smoothie'] },
   { dept: 'Φρούτα & Λαχανικά', terms: [
     'φρουτ', 'λαχανικ', 'μηλο', 'μηλα', 'μπαναν', 'πορτοκαλ', 'λεμον', 'μανταριν',
     'ντοματ', 'πατατ', 'κρεμμυδ', 'σκορδ', 'μαρουλ', 'αγγουρ', 'καροτ', 'μπροκολ',
-    'κουνουπιδ', 'πιπερι', 'μελιτζαν', 'κολοκυθ', 'σπανακ', 'μαϊνταν', 'ανηθ', 'σελιν',
+    'κουνουπιδ', 'πιπερι', 'μελιτζαν', 'κολοκυθ', 'σπανακ', 'μαιντανος ματσ', 'μαιντανος φρεσκ', 'φρεσκος μαινταν', 'ανηθ', 'σελιν',
     'φραουλ', 'σταφυλ', 'αχλαδ', 'ροδακιν', 'νεκταριν', 'βερικοκ', 'πεπον', 'καρπουζ', 'ακτινιδ',
     'αβοκαντο', 'μανιταρ', 'ραπανακ', 'παντζαρ', 'κερασ', 'τοματιν',
   ] },
@@ -320,11 +337,13 @@ const RULES: { dept: string; terms: string[] }[] = [
 // A '=' prefix forces whole-word matching for a GREEK token too — for short
 // words that are also substrings of unrelated words: '=λακ' (hairspray) must
 // not fire inside "μαΛΑΚτικό"/"ανταΛΑΚτικό"; '=μελι' (honey) not inside
-// "ΜΕΛΙτζάνα".
+// "ΜΕΛΙτζάνα". With a '*' at the end it only has to START a word: '=γατο*' is
+// «γάτος» and «γατοτροφή», not «ριγατόνι».
 function buildMatcher(term: string): (text: string) => boolean {
   const t = term.trim();
   if (t.startsWith('=')) {
-    const re = new RegExp(`(^|[^a-z0-9α-ω])${t.slice(1)}([^a-z0-9α-ω]|$)`);
+    const open = t.endsWith('*');
+    const re = new RegExp(`(^|[^a-z0-9α-ω])${open ? t.slice(1, -1) : t.slice(1)}${open ? '' : '([^a-z0-9α-ω]|$)'}`);
     return (text) => re.test(text);
   }
   if (/^[a-z0-9]+$/.test(t)) {
@@ -504,7 +523,8 @@ const NOT_PRODUCE = [
   'μπουκιτσ', 'κερασμ', 'λικερ', 'βοτκα', 'μπυρα', 'ταμπλετ', 'καθαριστ', 'μπαρα', 'nuggets',
   'τορτιγ', 'σε αλμη', 'αλεσμεν', 'τριμμεν', 'τηγανητ', 'κατεψ', 'ρολα',
   // Fruit and vegetables are never sold by the millilitre or litre.
-  '\\d\\s*(ml|lt|l|λιτ)\\b',
+  // (No \b after λιτ: in JavaScript it never holds between two Greek letters.)
+  '\\d\\s*((ml|lt|l)\\b|λιτ)',
 ].map((t) => new RegExp(t));
 const PRODUCE = 'Φρούτα & Λαχανικά';
 const INGREDIENT_SPLIT = /\s+(?:με|γεμιστ\S*)\s+/;
@@ -533,7 +553,7 @@ export function categorizeTrace(name: string | null | undefined, nativeHint?: st
     const n = normalize(nativeHint);
     for (const r of COMPILED) { const tt = r.terms.find((x) => x.test(n)); if (tt) return { dept: r.dept, via: 'native-kw', term: tt.term }; }
   }
-  const nm = normalize(name);
+  const nm = normalizeName(name);
   for (const r of COMPILED) { const tt = r.terms.find((x) => x.test(nm)); if (tt) return { dept: r.dept, via: 'name', term: tt.term }; }
   return { dept: 'Άλλο', via: 'none', term: null as string | null };
 }
@@ -602,7 +622,7 @@ export function categorize(name: string | null | undefined, nativeHint?: string 
   //    a cleaner signal than the product name, where scent/flavour words mislead
   //    ("ΜΕΛΙ ΓΑΛΑ" soap is not dairy). Match it first when present.
   if (nativeHint && nativeHint !== 'Άλλο') {
-    const byNative = matchRules(normalize(nativeHint), normalize(name));
+    const byNative = matchRules(normalize(nativeHint), normalizeName(name));
     if (byNative) return byNative;
   }
 
@@ -610,7 +630,7 @@ export function categorize(name: string | null | undefined, nativeHint?: string 
   //    ingredient: «Μπιφτέκι με γραβιέρα» is meat, «Ραβιόλι γεμιστά με τυρί»
   //    pasta (owner 2026-12-10: the cheese aisle was full of «με τυρί»). The
   //    words before decide when they name a known product; else the whole name.
-  const n = normalize(name);
+  const n = normalizeName(name);
   const head = n.split(INGREDIENT_SPLIT)[0];
   if (head !== n) {
     const byHead = matchRules(`${head} `, n);

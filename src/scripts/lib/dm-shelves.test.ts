@@ -29,6 +29,19 @@ describe('shelvesOf', () => {
     expect(shelf(item('Πίτσα 190γρ', { baked: true }))).toMatch(/^bakery\//);
   });
 
+  it('puts nothing without an amount on a food shelf', () => {
+    const book = 'ΔΙΟΠΤΡΑ Ένας γίγαντας στο σχολείο';
+    expect(shelf(item(book))).toMatch(/^(pasta|canned)\//);
+    expect(shelf(item(book, { noAmount: true })) ?? NO_SHELF).toBe(NO_SHELF);
+    expect(shelf(item('COLGATE Οδοντόβουρτσα', { noAmount: true }))).toBe('care/oral');
+  });
+
+  it('leaves in the freezer what its name puts there', () => {
+    const rice = similarDepartments([...shop, { name: "BEN'S Paella 250γρ", department: 'pasta/rice' }, { name: 'Ρύζι για Paella', department: 'pasta/rice' }]);
+    expect(shelvesOf([item('Paella 750γρ')], { own: [], similar: rice })[0]).toBe('pasta/rice');
+    expect(shelvesOf([item('CULINEA Paella 750γρ', { brand: 'CULINEA' })], { own: [], similar: rice })[0]).toBe('frozen/veg');
+  });
+
   it('has no shelf for slippers and toys', () => {
     expect(shelf(item('Παντόφλες ανδρικές puffer με γούνα'))).toBe(NO_SHELF);
   });

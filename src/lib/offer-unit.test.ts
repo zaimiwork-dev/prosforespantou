@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UNCLEAR_PACK_NOTE, unitPrice } from './pack-info';
-import { cardLines, giftOffer, isPerKilo, isUnclearPack, nameByKilo, offerPiecePrice, offerUnitPrice, packFromStorePrice, PER_KILO_NOTE, sizeTextOf, statesSize, withoutPackDiscount, withUnitNote } from './offer-unit';
+import { cardLines, giftOffer, isPerKilo, isUnclearPack, nameByKilo, offerPiecePrice, offerUnitPrice, packFromStorePrice, PER_KILO_NOTE, recordSize, sizeTextOf, statesSize, withoutPackDiscount, withUnitNote } from './offer-unit';
 
 describe('what the price is for', () => {
   it('the store\'s «το κιλό» wins over a size in the name (Μασούτης, 12-22)', () => {
@@ -36,6 +36,11 @@ describe('what the price is for', () => {
     for (const n of ['Μπρόκολο Εισαγωγής Τιμή Κιλού', 'Μπρόκολο Εισαγωγής (Τιμή Κιλού)', 'Μπρόκολο Εισαγωγής - ΤΙΜΗ ΚΙΛΟΥ', 'Μπρόκολο Εισαγωγής (το κιλό)', 'Μπρόκολο Εισαγωγής το Κιλό']) expect(cardLines(n), n).toEqual({ title: 'Μπρόκολο Εισαγωγής', size: 'Το κιλό' });
     expect(cardLines('Τομάτες Ποιότητα Α΄Τιμή Κιλού', 'SUPER ΤΙΜΗ · Το κιλό').title).toBe('Τομάτες Ποιότητα Α΄');
     expect(cardLines('Γάλα Φρέσκο ΔΕΛΤΑ 1lt', 'SUPER ΤΙΜΗ')).toEqual({ title: 'Γάλα Φρέσκο ΔΕΛΤΑ', size: '1lt' });
+    // A price only members pay: those words first, on every card (Lidl Plus).
+    expect(cardLines('Ελληνικές πατάτες', 'Με Lidl Plus, έως 7 Kg · Το κιλό')).toEqual({ title: 'Ελληνικές πατάτες', size: 'Με Lidl Plus · Το κιλό' });
+    expect(cardLines('GOLDEN SUN Ρύζι Thai Jasmine', 'Με Lidl Plus, έως 3 συσκευασίες · 1 Kg').size).toBe('Με Lidl Plus · 1kg');
+    expect(cardLines('AROMATA Αλουμινόχαρτο 30cm x 30m', 'Με Lidl Plus, έως 3 συσκευασίες · 30cm x 30m').size).toBe('Με Lidl Plus');
+    expect(offerUnitPrice({ name: 'Ελληνικές πατάτες', price: 0.59, description: 'Με Lidl Plus, έως 7 Kg · Το κιλό' })).toEqual({ per: 'κιλό', value: 0.59 });
     expect(cardLines('Κιμάς βόειος', '650 g')).toEqual({ title: 'Κιμάς βόειος', size: '650g' });
     expect(cardLines('Παντελόνι', 'Κάθε συσκευασία')).toEqual({ title: 'Παντελόνι', size: null });
   });
@@ -101,10 +106,14 @@ describe('what the price is for', () => {
     expect(packFromStorePrice('Kyknos Τομάτα Ψιλοκομμένη 400gr', 1.16, kilo(4.83))).toBeNull();
     // The name counts them too.
     expect(packFromStorePrice('Mokate Cappuccino 10 Φακέλων 14gr', 2.09, kilo(14.93))).toBe('10x14gr');
-    expect(packFromStorePrice('Βεργίνα Μπύρα Κουτί 330ml (5+1)', 3.01, litre(1.52))).toBe('6x330ml');
-    expect(packFromStorePrice('Colgate Οδοντόκρεμα 2 Pack 100ml', 3.49, litre(17.45))).toBe('2x100ml');
-    expect(packFromStorePrice('Maggi Zωμός Κότας 12τεμ 6lt', 1.9, litre(0.32))).toBe('6lt');
-    expect(packFromStorePrice('Pantene Σαμπουάν 400+100 ml', 3.59, litre(7.18))).toBe('500ml');
+    expect(packFromStorePrice('Κρουασάν Πραλίνα 70gr Six Pack', 4.2, kilo(10))).toBe('6x70gr');
+    // «2 Pack» of a volume is read by itself since 2026-12-24, «(5+1)» since 12-25.
+    expect(packFromStorePrice('Βεργίνα Μπύρα Κουτί 330ml (5+1)', 3.01, litre(1.52))).toBeNull();
+    expect(packFromStorePrice('Colgate Οδοντόκρεμα 2 Pack 100ml', 3.49, litre(17.45))).toBeNull();
+    // Both say 6 litres of soup: agreed, nothing to add.
+    expect(packFromStorePrice('Maggi Zωμός Κότας 12τεμ 6lt', 1.9, litre(0.32))).toBeNull();
+    // The name is read as 500 ml by itself: nothing to add.
+    expect(packFromStorePrice('Pantene Σαμπουάν 400+100 ml', 3.59, litre(7.18))).toBeNull();
     // Compared by the wash: the weight does not matter.
     expect(packFromStorePrice('Skip Σκόνη 45 μεζούρες 2,5kg', 10, kilo(40))).toBeNull();
   });
@@ -121,7 +130,27 @@ describe('what the price is for', () => {
   });
   it('nameByKilo', () => {
     expect(nameByKilo('Τομάτες Ποιότητα Α΄Τιμή Κιλού')).toBe('Τομάτες Ποιότητα Α΄');
-    for (const n of ['Τομάτες', 'Πατάτες 3kg', 'Κρέας με το κιλό', 'Τιμή Κιλού Τομάτες']) expect(nameByKilo(n), n).toBeNull();
+    for (const n of ['Τομάτες', 'Πατάτες 3kg', 'Κρέας με το κιλό', 'Τιμή Κιλού Τομάτες', 'Πατάτες 3 κιλά', 'Πατάτες 3κιλά', 'Ψωμί μισό κιλό', 'Ψωμί μισού κιλού']) expect(nameByKilo(n), n).toBeNull();
+    // Γαλαξίας' loose goods: its own data states no unit, a few names do (2026-12-24).
+    expect(nameByKilo('Αισμπεργκ Εγχωρια Κιλ')).toBe('Αισμπεργκ Εγχωρια');
+    expect(nameByKilo('Γαλοπούλα Οβαλ Μισό Tιμή Κιλού')).toBe('Γαλοπούλα Οβαλ Μισό'); // My Market, a Latin T
+    expect(nameByKilo('NIKAS Χ.ΓΛ.ΜΠΕΪΚΟΝ GRILL ΦΕΤΕΣ ΚΙΛΟΥ')).toBe('NIKAS Χ.ΓΛ.ΜΠΕΪΚΟΝ GRILL ΦΕΤΕΣ');
+    expect(nameByKilo('7 ΘΑΛΑΣΣΕΣ - Κοκκινόψαρο Α/Κ 3/5 δίχτυ (κιλό)')).toBe('7 ΘΑΛΑΣΣΕΣ - Κοκκινόψαρο Α/Κ 3/5 δίχτυ');
+    expect(offerUnitPrice({ name: 'Αγγουρακια Εγχωρια Κιλα', price: 3.21 })).toEqual({ per: 'κιλό', value: 3.21 });
+    expect(cardLines('Αγγουρακια Εγχωρια Κιλα')).toEqual({ title: 'Αγγουρακια Εγχωρια', size: 'Το κιλό' });
+  });
+  it('a product record that contradicts its own name: the name is right', () => {
+    const dye = { name: 'Garnier Color Sensation Βαφή Μαλλιών No6.35 Ζεστό Καφέ 40ml.', unitInfo: '1 l' };
+    expect(offerUnitPrice({ name: 'COLOR SENSATION 6.35 ΖΕΣΤΟ ΚΑΦΕ', price: 4.31, unitInfo: recordSize(dye) })).toEqual({ per: 'λίτρο', value: 107.75 });
+    expect(recordSize({ name: 'Φέτα Δωδώνη 400g', unitInfo: '400 γρ' })).toBe('400 γρ');
+    expect(recordSize({ name: 'Φέτα Δωδώνη', unitInfo: '400 γρ' })).toBe('400 γρ');
+    expect(recordSize({ name: 'Φέτα Δωδώνη 400g', unitInfo: null })).toBeNull(); // the name guess may be another size
+    expect(recordSize(null)).toBeNull();
+    expect(recordSize({ name: "Hellmann's Ketchupito Κέτσαπ Top Down 430ml", unitInfo: '460γρ.' })).toBe('460γρ.');
+    expect(recordSize({ name: 'Nirvana Παγωτό Pralines & Cream 310γρ./420ml.', unitInfo: '420 ml' })).toBe('420 ml');
+    expect(recordSize({ name: 'Absolut Vodka 1lt', unitInfo: '1 kg' })).toBe('1lt');
+    expect(recordSize({ name: 'Heinz Seriously Good Μαγιονέζα 480γρ.', unitInfo: '1 l' })).toBe('480γρ');
+    expect(recordSize({ name: 'COFFEE ISLAND Κάψουλες Καφέ Espresso Affection 10x5.2g', unitInfo: '700 ml' })).toBe('10x5.2g');
   });
   it('statesSize', () => {
     expect(statesSize('Γάλα 1lt')).toBe(true);
@@ -137,5 +166,14 @@ describe('a discount printed on the pack beside the store\'s own (ΑΒ, 2026-12-
   });
   it('never touches fat, strength or alcohol', () => {
     for (const t of ['ΔΕΛΤΑ Γάλα 3,5%', 'Κύκνος Τοματοπολτός 28% -30%', 'FIX Μπύρα 5% Vol.', 'NUTRI VALLEY GRAN.-30%ΛΙΓ.Ζ.']) expect(withoutPackDiscount(t, 25)).toBe(t);
+  });
+});
+
+describe('a name with many sizes', () => {
+  it('is read at once: the time doubled with every size', () => {
+    const start = performance.now();
+    cardLines(`${'10g '.repeat(40)}!`, '650 g');
+    expect(performance.now() - start).toBeLessThan(200);
+    expect(cardLines('Φαρίνα Κόκκινη (500gr) 3τεμ', '3x500gr')).toEqual({ title: 'Φαρίνα Κόκκινη', size: '3×500g' });
   });
 });

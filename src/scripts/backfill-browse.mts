@@ -3,7 +3,7 @@
 // product's newest offer (its category was set with the store's own labels),
 // else from the name (lib/categories); the stores' own aisles then correct what
 // the name says (lib/shelf-aisles). Only products a store sells NOW are
-// placed — a price seen in the last 30 days (lib/shelf-comparison) or a current
+// placed — a price seen lately (lib/shelf-comparison) or a current
 // offer; the rest get NULL, so the browse screen never lists dead items. Dry run by default: prints the counts and
 // samples; APPLY=1 writes. Only changed rows are written. Safe to re-run; the
 // daily catalogue workflow runs it with APPLY=1.
@@ -29,9 +29,9 @@ const APPLY = process.env.APPLY === '1';
 const SAMPLE = process.env.SAMPLE ?? '';
 const MAX_MOVED = 0.05;
 
-type Row = { id: string; name: string; dept: string | null; cat: string | null; sub: string | null; leaf: string | null; live: boolean };
+type Row = { id: string; name: string; maker: string | null; dept: string | null; cat: string | null; sub: string | null; leaf: string | null; live: boolean };
 const rows = await prisma.$queryRaw<Row[]>`
-  SELECT p.id, p.name, p.browse_cat AS cat, p.browse_sub AS sub, p.browse_leaf AS leaf,
+  SELECT p.id, p.name, p.brand AS maker, p.browse_cat AS cat, p.browse_sub AS sub, p.browse_leaf AS leaf,
     (SELECT d.category FROM discounts d WHERE d.product_id = p.id ORDER BY d.updated_at DESC LIMIT 1) AS dept,
     (EXISTS (SELECT 1 FROM price_snapshots s WHERE s.product_id = p.id AND s.supermarket <> ALL (${[...RETIRED_SUPERMARKET_IDS]}::text[])
         AND COALESCE(s.last_seen_at, s.recorded_at) > now() - make_interval(days => ${SHELF_LAST_SEEN_MAX_AGE_DAYS}))
@@ -64,7 +64,7 @@ for (const l of labels) {
 
 const live = rows.filter((r) => r.live);
 const deptOf = (r: Row) => (r.dept && r.dept !== 'Άλλο' ? r.dept : categorize(r.name.replace(/γαλαξ[ιί]α[σς]?/gi, ' ')));
-const placed = placeAll(live.map((r) => ({ name: r.name, dept: deptOf(r), aisles: aislesOf.get(r.id) ?? [] })));
+const placed = placeAll(live.map((r) => ({ name: r.name, maker: r.maker, dept: deptOf(r), aisles: aislesOf.get(r.id) ?? [] })));
 const placeOf = new Map(live.map((r, i) => [r.id, placed[i]]));
 console.log(`on sale now ${live.length}, with a store's aisle ${live.filter((r) => aislesOf.has(r.id)).length}`);
 

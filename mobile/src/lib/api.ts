@@ -44,9 +44,16 @@ export type MetaResponse = {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  // reason: the server's own words ('unknown device'); '' when the answer was
+  // not ours (a deployment's or a proxy's HTML page).
+  constructor(public status: number, message: string, public reason = '') {
     super(message);
   }
+}
+
+async function failure(res: Response, path: string): Promise<ApiError> {
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  return new ApiError(res.status, `${path} → HTTP ${res.status}`, typeof body?.error === 'string' ? body.error : '');
 }
 
 // Bad signal in a shop: a request that hangs must end as an error the screen can
@@ -59,7 +66,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
     const res = await fetch(`${API_BASE}/api/v1${path}`, { signal: combined, headers: { Accept: 'application/json' } });
-    if (!res.ok) throw new ApiError(res.status, `${path} → HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, path);
     return (await res.json()) as T;
   } catch (e) {
     // The caller's own cancellation stays an abort; only our timer is an ApiError.
@@ -83,7 +90,7 @@ async function send<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?:
       headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!res.ok) throw new ApiError(res.status, `${path} → HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, path);
     return (await res.json()) as T;
   } catch (e) {
     if (!(e instanceof ApiError) && timeout.aborted) throw new ApiError(0, `${path} → timeout`);

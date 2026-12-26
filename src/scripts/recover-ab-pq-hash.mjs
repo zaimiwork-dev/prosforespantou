@@ -19,7 +19,10 @@
 //
 // So let AB's own frontend compute it and watch what it sends. That is how the
 // original hash was captured, it cannot drift from whatever the site actually
-// uses, and Playwright is already a dependency.
+// uses.
+//
+// A plain headless browser, no disguise (AGENTS.md rule 7). If ΑΒ refuses it, this
+// fails and says so; the adapter keeps its last working hash.
 //
 // Read-only against ab.gr. The single write is the verified hash into
 // ScraperState, which the adapter prefers over its compiled-in fallback.
@@ -33,8 +36,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 
-import { chromium } from 'playwright-extra';
-import stealth from 'puppeteer-extra-plugin-stealth';
+import { chromium } from 'playwright';
 import {
   AB_ORIGIN,
   AB_PROMOTIONS_PAGE,
@@ -43,8 +45,6 @@ import {
   buildProductListUrl,
   AB_API_HEADERS,
 } from './lib/ab-persisted-query.mjs';
-
-chromium.use(stealth());
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const OPERATION = process.env.OPERATION || 'ProductList';

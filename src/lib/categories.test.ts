@@ -270,6 +270,10 @@ describe('categorize — native aliases', () => {
     expect(categorize('Gaea Πράσινες Ελιές Χωρίς Κουκούτσι Σακούλα 150gr', 'Ελιές')).toBe('Είδη Παντοπωλείου');
   });
 
+  it('reads a name typed in two alphabets (Latin M in «Mπριζόλα»)', () => {
+    expect(categorize('Mπριζόλα βόεια μαριναρισμένη')).toBe(categorize('Μπριζόλα βόεια μαριναρισμένη'));
+    expect(categorize('Kοτόπουλο τεμαχισμένο Ελλάδας')).toBe(categorize('Κοτόπουλο τεμαχισμένο Ελλάδας'));
+  });
   it('Latin-E Eνηλίκων (mymarket suncare) ≠ Greek-Ε Ενηλίκων (kritikos desserts)', () => {
     expect(categorize('Carroten Αντηλιακό Dry Mist Σπρέυ SPF50 200ML', 'Eνηλίκων')).toBe('Προσωπική Φροντίδα');
     expect(categorize('ΜΕΒΓΑΛ HIGH PROTEIN ΠΟΥΤΙΓΚΑ ΚΑΚΑΟ 200ΓΡ', 'Ενηλίκων')).toBe('Γαλακτοκομικά & Είδη Ψυγείου');
@@ -286,4 +290,27 @@ describe('clothing is not gin (persona round 4)', () => {
 it('anti-dandruff shampoo is not cheese («αντιπιΤΥΡΙδικό»)', () => {
   expect(categorize('HEAD & SHOULDERS αντιπιτυριδικό σαμπουάν 330ml')).toBe('Προσωπική Φροντίδα');
   expect(categorize('Τυρί Ημίσκληρο 400g')).toBe('Τυριά & Αλλαντικά');
+});
+
+it('a word inside a longer one does not decide the department (12-25)', () => {
+  expect(categorize('ΡΙΓΑΤΟΝΙ ΗΛΙΟΣ 500ΓΡ')).toBe('Είδη Παντοπωλείου'); // «γατο»
+  expect(categorize('Γιαούρτι Απλά Στραγγάτο 2% 1kg')).toBe('Γαλακτοκομικά & Είδη Ψυγείου');
+  expect(categorize('Γατοτροφή με Κοτόπουλο 400g')).toBe('Είδη Κατοικιδίων');
+  expect(categorize('Άμμος για Γάτους 5kg')).toBe('Είδη Κατοικιδίων');
+  expect(categorize('Αχλάδια Κρυστάλλια Ζαγοράς Τιμή Κιλού')).toBe('Φρούτα & Λαχανικά'); // «λαδι»
+  expect(categorize('Λάδι Καρύδας 200ml')).not.toBe('Φρούτα & Λαχανικά');
+  expect(categorize('Χυλοπίτες με Αυγά 500γρ')).toBe('Είδη Παντοπωλείου'); // «πιτες»
+  expect(categorize('Σόδα Μαγειρική 350γρ')).toBe('Είδη Παντοπωλείου');
+  expect(categorize('Σόδα 6x330ml')).toBe('Κάβα');
+});
+
+it('words that carried an accent, and so never matched, now do (12-25)', () => {
+  expect(categorize('Κεριά Ρεσώ 50τεμ')).toBe('Είδη Καθαρισμού & Σπιτιού');
+  expect(categorize('Μαϊντανός Ματσάκι')).toBe('Φρούτα & Λαχανικά');
+  expect(categorize('Μαϊντανός Αποξηραμένος 10γρ')).toBe('Άλλο'); // a spice, no fresh herb
+});
+
+it('«1 λίτρο» is a volume: a drink with a fruit in its name is no fruit (12-25)', () => {
+  expect(categorize('Freshland Φράουλα Ακτινίδιο 1lt')).toBe('Άλλο');
+  expect(categorize('Freshland Φράουλα Ακτινίδιο 1 λίτρο')).toBe('Άλλο');
 });

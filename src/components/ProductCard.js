@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { SUPERMARKETS } from '@/lib/constants';
 import { formatShortDate } from '@/lib/expiry-label';
-import { stickerText } from '@/lib/sticker';
+import { nameWithNote, stickerText } from '@/lib/sticker';
 
 function normalize(value) {
   return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
@@ -39,7 +39,7 @@ export function ProductCard({ p, onSelect }) {
   const [imgFailed, setImgFailed] = useState(false);
   const [imgIndex, setImgIndex] = useState(0);
   const offer = p.offer;
-  const displayName = offer?.productName || p.name;
+  const displayName = nameWithNote(offer?.productName || p.name, offer?.description);
   // Chain pill follows the price being shown: the offer's chain, else the
   // chain whose shelf price we display, else the product's first-seen chain.
   const supermarketId = offer?.supermarket || p.shelf?.supermarket || p.supermarket;

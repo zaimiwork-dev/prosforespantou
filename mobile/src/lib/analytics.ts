@@ -47,14 +47,26 @@ export async function sessionId(): Promise<string | null> {
   // Never read or create the id without consent.
   if (getSettings().consent !== 'accepted') return null;
   if (sid) return sid;
+  // «Ναι» asks twice at once (the event, the install profile): one id for both.
+  sidPromise ??= readOrCreateSid().finally(() => {
+    sidPromise = null;
+  });
+  return sidPromise;
+}
+
+let sidPromise: Promise<string | null> | null = null;
+async function readOrCreateSid(): Promise<string | null> {
+  // «Όχι» can come between two steps: then nothing is created or kept.
+  const agreed = () => getSettings().consent === 'accepted';
   try {
     let v = await AsyncStorage.getItem(SID_KEY);
+    if (!agreed()) return null;
     if (!v) {
       v = uuid();
       await AsyncStorage.setItem(SID_KEY, v);
+      if (!agreed()) return null; // forgetSession has removed it after this write
     }
-    sid = v;
-    return v;
+    return (sid = v);
   } catch {
     return null;
   }

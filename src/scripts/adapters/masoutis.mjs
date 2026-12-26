@@ -4,7 +4,7 @@
 // hands them to the shared ingest pipeline. See ./CONTRACT.md.
 //
 // Usage:
-//   node src/scripts/adapters/masoutis.mjs              # web offers (Προσφορές Εβδομάδας)
+//   node src/scripts/adapters/masoutis.mjs              # web offers (Προσφορές Εβδομάδας, Συνδυαστικές Προσφορές)
 //   SOURCE=leaflet node src/scripts/adapters/masoutis.mjs   # leaflet offers (Φυλλαδίου)
 //   DRY_RUN=1 node src/scripts/adapters/masoutis.mjs    # fetch + match, no DB writes
 //
@@ -16,7 +16,13 @@
 //   1. GET /api/eshop/GetCred → { Uid, Usl, Key } (anonymous credential).
 //   2. POST /api/eshop/GetPromoItemWith... once per page. The body field
 //      `IfWeight` is the page number; 50 items/page; stop when a page is short.
-//      `Itemcode` "0,1" = weekly web offers, "0,2" = leaflet offers.
+//      `Itemcode` is the list (LISTS below).
+//
+// No end date is given, on purpose (2026-12-24). The store does publish its leaflet's
+// days (POST /api/masoutis/GetAllPromoWithImages: 10/12–31/12, and the leaflet's list
+// changed on exactly that first day), but the list shows today's price: Pepsi 1,5 lt
+// stood there at 0,98 € while the paper says 1,53 € until 31/12. Of 117 prices read
+// from the paper 22 were lower in the shop, at a price nobody promises until then.
 
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
@@ -24,6 +30,12 @@ import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 import { PER_KILO_NOTE, withUnitNote } from '../../lib/offer-unit.ts';
 
 const BASE = 'https://www.masoutis.gr/api/eshop';
+// The shop's own offer lists, from its menu «Προσφορές». The combinations («1+1 Δώρο»)
+// are a list apart: 29 of its 80 stood in no other on 2026-12-24.
+const LISTS = {
+  web: ['0,1', '0,3'], // Προσφορές Εβδομάδας, Συνδυαστικές Προσφορές
+  leaflet: ['0,2'],    // Προσφορές Φυλλαδίου
+};
 const PAGE_SIZE = 50;
 const MAX_PAGES = envInt('MAX_PAGES', 120); // safety cap (6,000 rows)
 const PACE_MS = envInt('PACE_MS', 650);
@@ -38,7 +50,7 @@ const HEADERS = {
   Referer: 'https://www.masoutis.gr/categories/index/prosfores',
 };
 
-async function getCred() {
+export async function getCred() {
   const res = await fetchWithBackoff(`${BASE}/GetCred`, {
     headers: { ...HEADERS, authorization: 'Bearer null' },
   }, { label: 'Masoutis GetCred' });
@@ -48,10 +60,10 @@ async function getCred() {
   return { uid: c.Uid, usl: c.Usl, key: c.Key };
 }
 
-async function fetchPage(cred, page, itemcodeFilter) {
+async function fetchPage(cred, page, list) {
   const body = {
     PassKey: 'Sc@NnSh0p',
-    Itemcode: itemcodeFilter,
+    Itemcode: list,
     ItemDescr: '0',
     IfWeight: String(page),
     ServiceResponse: '', Token: '', Zip: '', BrandName: '', TeamId: '', ExtraFilter: '',
@@ -63,7 +75,28 @@ async function fetchPage(cred, page, itemcodeFilter) {
   }, { label: `Masoutis promo page ${page}` });
   if (!res.ok) throw new Error(`promo page ${page} failed — HTTP ${res.status}`);
   const data = await res.json();
-  return Array.isArray(data) ? data : (data.items || data.Items || []);
+  // An empty list is an answer; anything else that is no list is a failure.
+  if (data != null && !Array.isArray(data)) throw new Error(`promo page ${page}: no list but ${JSON.stringify(data).slice(0, 200)}`);
+  return data ?? [];
+}
+
+// One list: { rows by item code, total the site states (null when it states none), whole }.
+export async function readList(cred, list, { limit, log }) {
+  const rows = new Map();
+  let total = null;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const got = await fetchPage(cred, page, list);
+    // The site's own pager reads the list's size from `PassKey` on the first row
+    // (masoutis.gr main.js: maxItems = r[0].PassKey; pages = max/50+1). A run that
+    // ends early on a short page is caught by it.
+    if (page === 1) total = got.length ? (Number(got[0].PassKey) || null) : 0;
+    for (const r of got) if (r.Itemcode != null) rows.set(String(r.Itemcode), r);
+    log(`   list ${list}, page ${page} — ${got.length} rows — unique items: ${rows.size} / site reports ${total}`);
+    if (got.length < PAGE_SIZE || (total != null && rows.size >= total)) return { rows, total, whole: rows.size >= (total ?? 0) };
+    if (rows.size >= limit) break;
+    await pace(PACE_MS, JITTER_MS);
+  }
+  return { rows, total, whole: false };
 }
 
 // Sold by weight, by the store's own two statements: `IfWeight` is true and its
@@ -94,7 +127,8 @@ export function toOfferItem(raw) {
   if (!price || price <= 0) return null; // unpriced row — skip
   const offerDescr = (raw.OfferDescr || raw.Discount || '').trim();
   const originalPrice = start > price ? start : null;
-  const sticker = buyMoreSticker(raw.Discount);
+  const points = String(raw.Point ?? '').match(/\+\s*(\d+)/)?.[1]; // «+50 ΄πόντοι»
+  const sticker = buyMoreSticker(raw.Discount) ?? (points ? `+${points} πόντοι` : null);
   return {
     name: (raw.ItemDescr || '').trim(),
     price,
@@ -112,51 +146,31 @@ export function toOfferItem(raw) {
 
 // Programmatic entry — return the ingest report instead of exiting.
 export async function collectMasoutisOffers({ source = 'web', limit = Infinity, log = console.log } = {}) {
-  const itemcodeFilter = source === 'leaflet' ? '0,2' : '0,1';
   const cred = await getCred();
   log(`   credential ok (usl=${cred.usl})`);
 
-  const byItemcode = new Map();
-  let stoppedOnShortPage = false;
-  // The site's own pager reads the list size from `PassKey` on the first row of
-  // every page (masoutis.gr main.js: maxItems = r[0].PassKey; pages = max/50+1).
-  // Record it so a mid-run failure that still ends on a short page is caught.
-  let reportedTotal = null;
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const rows = await fetchPage(cred, page, itemcodeFilter);
-    if (page === 1 && rows[0] && Number.isFinite(Number(rows[0].PassKey))) {
-      reportedTotal = Number(rows[0].PassKey);
-    }
-    for (const r of rows) {
-      if (r.Itemcode != null) byItemcode.set(String(r.Itemcode), r);
-    }
-    log(`   page ${page} — ${rows.length} rows — unique items: ${byItemcode.size}${reportedTotal != null ? ` / site reports ${reportedTotal}` : ''}`);
-    if (rows.length < PAGE_SIZE) {
-      stoppedOnShortPage = true;
-      break;
-    }
-    if (byItemcode.size >= limit) break;
-    await pace(PACE_MS, JITTER_MS);
+  const lists = [];
+  for (const list of LISTS[source]) {
+    if (lists.length) await pace(PACE_MS, JITTER_MS);
+    lists.push(await readList(cred, list, { limit, log }));
   }
+  // Without this a silent weekly list would leave the combinations looking like all
+  // there is, and the week's offers would end.
+  if (!lists[0].rows.size) throw new Error(`list ${LISTS[source][0]} is empty`);
+  // An item of two lists once; the combination's row says how to get the offer.
+  const byItemcode = new Map(lists.flatMap((l) => [...l.rows]));
 
   let items = [...byItemcode.values()].map(toOfferItem).filter((it) => it && it.name);
   if (items.length > limit) items = items.slice(0, limit);
   log(`   ${items.length} offers ready to ingest`);
 
-  // Masoutis promo URLs ROTATE weekly (root cause of the 06-12 image
-  // regression) — mirror to Supabase so the copy we show never dies. This
-  // adapter runs inside the Vercel cron's 300s budget, so cap fresh downloads
-  // per run: HEAD-reuses are free, and the backlog drains across a few runs.
-  // No-op (originals kept + report warning) without SUPABASE creds in Vercel.
-  // A full final page at MAX_PAGES means the feed may continue beyond our
-  // safety cap. Mark the run partial so stale deactivation is forbidden.
-  // Likewise, any finite LIMIT is an intentional partial run.
-  // Also partial if we collected fewer unique items than the site says the
-  // list holds (a page came back short/empty mid-run).
-  const shortOfSiteTotal = reportedTotal != null && byItemcode.size < reportedTotal && !Number.isFinite(limit);
-  if (shortOfSiteTotal) log(`   WARNING: collected ${byItemcode.size} of the ${reportedTotal} items the site reports — marking run partial`);
-  const partial = Number.isFinite(limit) || !stoppedOnShortPage || shortOfSiteTotal;
-  return { items, partial, reportedTotal };
+  // Partial (nothing ends): a list with fewer items than the site states or longer
+  // than MAX_PAGES, and every run with a LIMIT.
+  const short = lists.flatMap((l, i) => (l.whole ? [] : [`list ${LISTS[source][i]}: ${l.rows.size} of ${l.total ?? 'an unknown number'}`]));
+  if (short.length && !Number.isFinite(limit)) log(`   WARNING: ${short.join(', ')} — marking run partial`);
+  const partial = Number.isFinite(limit) || short.length > 0;
+  const stated = !partial && lists.every((l) => l.total != null);
+  return { items, partial, reportedTotal: stated ? byItemcode.size : null };
 }
 
 // Programmatic entry — return the ingest report instead of exiting.
@@ -164,15 +178,15 @@ export async function runMasoutisAdapter({ source = 'web', dryRun = false, limit
   log(`🛒 Masoutis adapter — source=${source}${dryRun ? ' (DRY_RUN)' : ''}`);
   const { items, partial, reportedTotal } = await collectMasoutisOffers({ source, limit, log });
 
-  // Mirror rotating promo images only during a real ingest. The read-only
-  // coverage audit deliberately skips this write-side work.
+  // The store's photo addresses change (2026-06-12: a week of dead pictures), so the
+  // copy we show is our own. A new leaflet brings hundreds at once; the job has an hour.
   let mirrorWarnings = [];
   if (!dryRun) {
     const mirror = await mirrorImages({
       chain: 'masoutis',
       items,
       match: (u) => u.includes('masoutisimagesneu.blob.core.windows.net'),
-      maxNew: 120,
+      maxNew: 1500,
       paceMs: 60,
     });
     mirrorWarnings = mirror.warnings;

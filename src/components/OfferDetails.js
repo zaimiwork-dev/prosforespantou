@@ -12,12 +12,12 @@ import { SUPERMARKETS, categoryFullName } from '@/lib/constants';
 import { track } from '@/lib/track';
 import { hiResImage } from '@/lib/images';
 import { parsePack, perUnitPrice } from '@/lib/pack-info';
-import { isPerKilo, isUnclearPack, offerUnitPrice } from '@/lib/offer-unit';
+import { isPerKilo, isUnclearPack, offerUnitPrice, recordSize } from '@/lib/offer-unit';
 import { useShoppingListStore, favoriteKeyFor } from '@/lib/store';
 import { recordInterest, WEIGHT } from '@/lib/interest-profile';
-import { displayCategoryForProduct } from '@/lib/display-category';
-import { expiryInfo } from '@/lib/expiry-label';
-import { stickerText } from '@/lib/sticker';
+import { offerCategory } from '@/lib/display-category';
+import { expiryInfo, isEnded } from '@/lib/expiry-label';
+import { nameWithNote, stickerText } from '@/lib/sticker';
 
 // A small linked tile in the "Παρόμοιες προσφορές" strip. Plain <img> on
 // purpose: these are tiny, and skipping the optimizer avoids the
@@ -32,10 +32,10 @@ function SimilarCard({ d }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={d.imageUrl} alt="" loading="lazy" onError={() => setImgFailed(true)} />
         ) : (
-          <CategoryIcon id={d.category} size={32} />
+          <CategoryIcon id={offerCategory(d)} size={32} />
         )}
       </div>
-      <div className="similar-name">{d.productName}</div>
+      <div className="similar-name">{nameWithNote(d.productName, d.description)}</div>
       <div className="similar-foot">
         <span className="similar-price">{formatPrice(d.discountedPrice)}</span>
         {sm && <span className="similar-chain" style={{ color: sm.color }}>{sm.short}</span>}
@@ -70,7 +70,7 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
   const displayName = offer.productName || offer.product_name || offer.product?.name;
   const description = offer.product?.description || offer.description;
   const supermarketId = offer.supermarket || offer.supermarket_id;
-  const category = displayCategoryForProduct(displayName, offer.category);
+  const category = offerCategory(offer);
 
   // Offer-own image first — see DiscountCard: the catalog product's image can
   // be another chain's rotated/dead URL; the offer's own is always current.
@@ -93,6 +93,10 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
     updatedAt: offer.updatedAt ?? offer.updated_at,
     datesFromSource: offer.datesFromSource ?? offer.dates_from_source,
   }, nowMs);
+  // Shared links and old results still open an offer after its end: say so, in the app's words.
+  const ended = isEnded({ isActive: offer.isActive, validUntil: offer.validUntil ?? offer.valid_until }, nowMs);
+  // The page's own title on /offer/[id]; one of many in the sheet.
+  const Title = compact ? 'h2' : 'h1';
 
   const handleAdd = () => {
     track({
@@ -142,9 +146,10 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
 
       <div className="od-body">
         {category && <div className="od-category">{categoryFullName(category)}</div>}
-        <h2 className="od-title">{displayName}</h2>
+        <Title className="od-title">{nameWithNote(displayName, offer.description)}</Title>
         {description && <p className="od-desc">{description}</p>}
 
+        {ended && <div className="od-upcoming">Η προσφορά έχει λήξει</div>}
         <div className="od-price-row">
           <div>
             {/* A points offer (AB Plus) is at the regular price: never call it an offer price. */}
@@ -169,7 +174,7 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
         {(() => {
           const pack = isPerKilo(offer.description) || isUnclearPack(offer.description) ? null : parsePack(displayName);
           const perPiece = pack ? perUnitPrice(discountedPrice, pack.units) : null;
-          const unit = offerUnitPrice({ name: displayName, price: discountedPrice, description: offer.description, unitInfo: offer.product?.unitInfo });
+          const unit = offerUnitPrice({ name: displayName, price: discountedPrice, description: offer.description, unitInfo: recordSize(offer.product) });
           if (!perPiece && !unit) return null;
           const parts = [];
           if (perPiece) parts.push(`Η τιμή αφορά ${pack.units} τεμάχια — περίπου ${formatUnitPrice(perPiece, 'τεμ.')}`);
@@ -183,7 +188,7 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
   );
         })()}
 
-        {exp.upcoming && exp.startFull && (
+        {!ended && exp.upcoming && exp.startFull && (
           <div className="od-upcoming">Η προσφορά ξεκινά στις {exp.startFull}</div>
         )}
 
@@ -193,7 +198,7 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
             validFrom is usually our ingest timestamp — showing it as a promo
             start would be fabricated. (Lidl's real validFrom still powers the
             «ξεκινά» notice above.) */}
-        {exp.real && (
+        {exp.real && (!ended || exp.daysLeft < 0) && (
           <div className="od-dates">
             <div className="od-date-box">
               <div className="od-date-label">Λήξη προσφοράς</div>
@@ -256,7 +261,7 @@ export function OfferDetails({ offer, comparison = [], timeline = null, similar 
           </section>
         )}
 
-        {!exp.real && exp.statusSub && (
+        {!ended && !exp.real && exp.statusSub && (
           <div className="od-checked-note">Η προσφορά είναι σε ισχύ · {exp.statusSub}</div>
         )}
       </div>

@@ -12,6 +12,8 @@
 //     parameters from the device; no profile is read or written here.
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
+import { CARD_COLUMNS } from '@/lib/api/deal-card';
+import { filed } from '@/lib/display-category';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { DEPARTMENTS } from '@/lib/categories';
 import { CATEGORIES } from '@/lib/constants';
@@ -21,7 +23,7 @@ import { POPULAR_MIN_STORES, rankPopular, type PopularCandidate } from '@/lib/po
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { capPerFamily } from '@/lib/deal-family';
 import { dedupeDeals } from '@/lib/dedupe-deals';
-import { byHot, loadLiveOffers, type LiveOffer } from '@/lib/live-offers';
+import { byEnd, byHot, endsSoon, loadLiveOffers, type LiveOffer } from '@/lib/live-offers';
 import { sharedList } from '@/lib/shared-list';
 import {
   aisleOrder,
@@ -44,26 +46,20 @@ import {
 // id for the few that are shown.
 type PopularRow = PopularCandidate & RailRow & { category: string | null };
 
-// Exactly the columns toDealCard reads (lib/api/deal-card Row) — about a third
-// of a full row.
-const CARD_SELECT = {
-  id: true, productId: true, supermarket: true, productName: true, category: true,
-  discountedPrice: true, originalPrice: true, discountPercent: true, description: true,
-  priceVerdict: true, baselinePrice: true, baselineAt: true, impliedPercent: true,
-  comparisonCount: true, isCheapestInCluster: true, imageUrl: true,
-  validFrom: true, validUntil: true, datesFromSource: true, updatedAt: true,
-  source: true, isFeatured: true, featuredLabel: true, hotScore: true,
-  product: { select: { name: true, imageUrl: true, unitInfo: true } },
-} as const;
 const HOT: any = [{ hotScore: 'desc' }, { validUntil: 'asc' }, { id: 'asc' }];
 
 const RAIL = 12; // cards per rail
+const POPULAR_PER_AISLE = 2; // «Τα πιο δημοφιλή» is a weekly shop, not one aisle
 const ESSENTIALS_RAIL = 12; // «Τα βασικά»: kinds in the rail; the full page has them all
 const ESSENTIALS_MIN_KINDS = 4;
-// Department pools: the hottest 150, then each chain's best 8 (balanceByChain).
-const DEPT_FETCH = 150;
-const DEPT_PER_CHAIN = 8;
+// Every pool holds each store's own best: a full rail and two to spare, for what
+// the rails above already showed. With «Μόνο τα καταστήματά μου» a rail has nothing
+// else to draw from: until 2026-12-24 the pools were the hottest 150 of all stores
+// together, and ΑΒ's 1.200 offers gave its shoppers one aisle of sixteen, Lidl's two.
+const PER_STORE = RAIL + 2;
+const PER_BRAND = 2;
 const MIN_SAVING_PERCENT = 15;
+const MAX_SAVING_PERCENT = 75;
 const MIN_SAVING_EUROS = 0.3; // «−20 %» on a 0,40 € item is not a headline
 // «Αξίζει και αλλού»: only an exceptional deal earns a place outside the
 // shopper's own stores.
@@ -77,42 +73,44 @@ const DEPT_IDS = DEPARTMENTS.filter((d) => d !== 'Άλλο');
 
 type Row = RailRow & Record<string, any>;
 
-const findCards = (now: Date, extra: Record<string, any>, orderBy: any = HOT, take = 80) =>
-  prisma.discount.findMany({ where: activePublicDealWhere(now, extra), select: CARD_SELECT, orderBy, take });
+const findCards = async (now: Date, extra: Record<string, any>, orderBy: any = HOT, take = 80) =>
+  filed(await prisma.discount.findMany({ where: activePublicDealWhere(now, extra), select: CARD_COLUMNS, orderBy, take }));
 
-const desc = (a: number | null, b: number | null) => (b ?? 0) - (a ?? 0);
+// The saving the card prints is worth a headline.
+const saves = (r: LiveOffer) => {
+  const s = displayedSaving(r);
+  return s != null && s.percent >= MIN_SAVING_PERCENT && s.percent <= MAX_SAVING_PERCENT && s.euros >= MIN_SAVING_EUROS;
+};
+const savingScore = (r: LiveOffer) => savingRank(displayedSaving(r)?.percent ?? 0, r.category);
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // Every rail's candidates as ids, and each card once: an offer that is hot, new
 // and ending soon is stored once, not three times.
 const getFeedPools = sharedList(
-  'feed-pools:v4',
+  'feed-pools:v6',
   async () => {
     const now = Date.now();
     const live = [...(await loadLiveOffers())].sort(byHot);
-    const best = (keep: (r: LiveOffer) => boolean, take: number, order?: (a: LiveOffer, b: LiveOffer) => number) => {
+    const best = (keep: (r: LiveOffer) => boolean, order?: (a: LiveOffer, b: LiveOffer) => number, perStore = PER_STORE) => {
       const rows = live.filter(keep);
-      return (order ? rows.sort(order) : rows).slice(0, take);
+      return balanceByChain(order ? rows.sort(order) : rows, perStore, PER_BRAND);
     };
+    const bySavingScore = (a: LiveOffer, b: LiveOffer) => savingScore(b) - savingScore(a) || byId(a, b);
 
     const rails: Record<string, LiveOffer[]> = {
       // «Τα πιο δημοφιλή», only if the popular ranking finds too few: the hottest staples.
-      hot: balanceByChain(live.slice(0, 1200).filter(staple), 20),
-      // Savings the card can actually print: a chain-published was-price …
-      published: best((r) => r.originalPrice != null && r.discountPercent != null && r.discountPercent >= MIN_SAVING_PERCENT && r.discountPercent <= 75,
-        150, (a, b) => desc(a.discountPercent, b.discountPercent) || byId(a, b)),
-      // … or the guarded «κανονικά ~X €» baseline (lib/baseline-price).
-      implied: best((r) => r.originalPrice == null && r.baselinePrice != null && r.impliedPercent != null && r.impliedPercent >= MIN_SAVING_PERCENT,
-        150, (a, b) => desc(a.impliedPercent, b.impliedPercent) || byId(a, b)),
+      hot: best(staple, undefined, 20),
+      // Savings the card can actually print: a was-price the store published or the
+      // guarded «κανονικά ~X €» (lib/baseline-price). The everyday products apart:
+      // the first savings rail is theirs alone.
+      savings: best(saves, bySavingScore),
+      stapleSavings: best((r) => saves(r) && staple(r), bySavingScore),
       // Cheapest of at least two OTHER chains: a claim worth a rail.
-      cheapest: balanceByChain(best((r) => r.isCheapestInCluster && r.comparisonCount >= 2, 200), 12),
-      fresh: balanceByChain(best((r) => r.createdAt >= now - NEW_DAYS * 86_400_000, 250), 15),
-      // Only end dates the chain itself published — our ingest default (+14
-      // days) is not a deadline and must not be sold as one.
-      ending: best((r) => r.datesFromSource && r.validUntil <= now + 7 * 86_400_000,
-        60, (a, b) => a.validUntil - b.validUntil || byHot(a, b)),
+      cheapest: best((r) => r.isCheapestInCluster && r.comparisonCount >= 2),
+      fresh: best((r) => r.createdAt >= now - NEW_DAYS * 86_400_000),
+      ending: best((r) => endsSoon(r, now), byEnd),
     };
-    for (const d of DEPT_IDS) rails[`dept:${d}`] = balanceByChain(best((r) => r.category === d, DEPT_FETCH), DEPT_PER_CHAIN);
+    for (const d of DEPT_IDS) rails[`dept:${d}`] = best((r) => r.category === d);
 
     const byChain: Record<string, number> = {};
     for (const r of live) if (r.supermarket) byChain[r.supermarket] = (byChain[r.supermarket] ?? 0) + 1;
@@ -131,8 +129,12 @@ const getFeedPools = sharedList(
 // the stores we follow sell, how many stores sell each, and — once enough
 // different shoppers used the app (popularIsMeaningful) — how many of them
 // clicked or listed each product. Shared by every shopper; ~5k light rows.
+//
+// With the cards of the first of each aisle, for all stores and for each one:
+// what a home rail shows. Opening the app must not need the database: after a
+// quiet hour two such reads alone took seconds (measured 2026-12-24).
 const getPopularPool = sharedList(
-  'feed-popular:v2',
+  'feed-popular:v4',
   async () => {
     const now = new Date();
     const retired = [...RETIRED_SUPERMARKET_IDS];
@@ -142,7 +144,7 @@ const getPopularPool = sharedList(
       prisma.$queryRaw<{ id: string; n: number }[]>`
         select product_id::text as id, count(distinct supermarket)::int as n from chain_product_mappings
         where not (supermarket = any(${retired}))
-        group by 1 having count(distinct supermarket) >= ${POPULAR_MIN_STORES}`,
+        group by product_id having count(distinct supermarket) >= ${POPULAR_MIN_STORES}`,
       prisma.$queryRaw<{ sessions: number }[]>`
         select count(distinct "sessionId")::int as sessions from click_events
         where "eventType" in ('deal_click', 'list_add') and "sessionId" is not null and "createdAt" > ${since}`,
@@ -164,11 +166,14 @@ const getPopularPool = sharedList(
         productName: r.productName, hotScore: r.hotScore, category: r.category,
       }));
     const counts = new Set(rows.map((r) => r.productId));
-    return {
-      rows,
-      stores: counted.filter((r) => counts.has(r.id)).map((r) => [r.id, r.n] as [string, number]),
-      picks: picks.map((r) => [r.id, r.n] as [string, number]),
-    };
+    const stores = counted.filter((r) => counts.has(r.id)).map((r) => [r.id, r.n] as [string, number]);
+    const picked = picks.map((r) => [r.id, r.n] as [string, number]);
+    const first = new Set<string>();
+    for (const store of [null, ...new Set(rows.map((r) => r.supermarket))]) {
+      const own = store === null ? rows : rows.filter((r) => r.supermarket === store);
+      for (const r of capPerCategory(rankPopular(own, new Map(stores), new Map(picked)), POPULAR_PER_AISLE)) first.add(r.id);
+    }
+    return { rows, stores, picks: picked, cards: (await findCards(now, { id: { in: [...first] } }, { id: 'asc' }, first.size)) as Row[] };
   },
   { warmed: true, inMemory: true },
 );
@@ -180,11 +185,12 @@ async function popularRanked(allow: Set<string> | null): Promise<PopularRow[]> {
   return rankPopular(rows, new Map(pool.stores), new Map(pool.picks));
 }
 
-// Full cards for the chosen rows, in their order.
-async function cardsFor(picked: { id: string }[]): Promise<Row[]> {
-  if (picked.length === 0) return [];
-  const rows = (await findCards(new Date(), { id: { in: picked.map((r) => r.id) } }, HOT, picked.length)) as Row[];
-  const byId = new Map(rows.map((r) => [r.id, r]));
+// Full cards for the chosen rows, in their order: from the list, and from the
+// database only those it does not hold.
+async function popularCards(picked: { id: string }[]): Promise<Row[]> {
+  const byId = new Map((await getPopularPool()).cards.map((r) => [r.id, r]));
+  const missing = picked.filter((r) => !byId.has(r.id)).map((r) => r.id);
+  if (missing.length > 0) for (const r of await findCards(new Date(), { id: { in: missing } }, HOT, missing.length)) byId.set(r.id, r as Row);
   return picked.map((r) => byId.get(r.id)).filter((r): r is Row => r != null);
 }
 
@@ -205,7 +211,7 @@ export async function getPopular(input: { chains?: string[]; limit?: number } = 
         byAisle.set(k, [...(byAisle.get(k) ?? []), r]);
       }
       const picked = interleave([...byAisle.values()]).slice(0, input.limit ?? 60);
-      return await cardsFor(picked);
+      return await popularCards(picked);
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error building popular:', error);
@@ -244,7 +250,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       const card = new Map(shared.cards.map((r) => [r.id, r]));
       const rail = (name: string): Row[] => (shared.rails[name] ?? []).map((id) => card.get(id)).filter((r): r is Row => r != null);
       const pools = {
-        hot: rail('hot'), published: rail('published'), implied: rail('implied'),
+        hot: rail('hot'), savings: [...new Set([...rail('savings'), ...rail('stapleSavings')])],
         cheapest: rail('cheapest'), fresh: rail('fresh'), ending: rail('ending'),
       };
       const byDept: Record<string, Row[]> = Object.fromEntries(DEPT_IDS.map((d) => [d, keep(rail(`dept:${d}`))]));
@@ -259,8 +265,8 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       // brand (pickRail); the old staples-by-hot-score rail only if the
       // ranking finds too few (it should not: thousands qualify).
       const popularRail = async () => {
-        const rows = await cardsFor(pickRail(capPerCategory(ranked, 2), { limit: RAIL, seen }));
-        return rows.length >= RAIL_MIN ? rows : pickRail(capPerCategory<Row>(keep(pools.hot), 2), { limit: RAIL, seen });
+        const rows = await popularCards(pickRail(capPerCategory(ranked, POPULAR_PER_AISLE), { limit: RAIL, seen }));
+        return rows.length >= RAIL_MIN ? rows : pickRail(capPerCategory<Row>(keep(pools.hot), POPULAR_PER_AISLE), { limit: RAIL, seen });
       };
 
       const deptRail = (id: string) =>
@@ -275,7 +281,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
           savingRank(b.saving!.percent, b.row.category) - savingRank(a.saving!.percent, a.row.category)
           || a.row.id.localeCompare(b.row.id))
         .map((x) => x.row);
-      const savings = [...pools.published, ...pools.implied];
+      const { savings } = pools;
       // The headline count: only their stores' offers when that is all they see.
       const total = allow ? [...allow].reduce((n, c) => n + (shared.byChain[c] ?? 0), 0) : shared.total;
 

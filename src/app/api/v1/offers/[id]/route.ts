@@ -17,6 +17,7 @@ import { getPriceTimeline } from '@/actions/get-price-timeline';
 import { getSimilarOffers } from '@/actions/get-similar-offers';
 import { SUPERMARKETS } from '@/lib/constants';
 import { splitNote } from '@/lib/sticker';
+import { isPriceForAll } from '@/lib/offer-kinds';
 import { toDealCard } from '@/lib/api/deal-card';
 import { ok, fail } from '@/lib/api/respond';
 import { browseLabels } from '@/lib/browse-tree';
@@ -57,7 +58,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         // which only understates how long the offer has run - never overstates).
         // A loyalty-points offer is at the regular price: it is no offer period
         // on the chart and no «Σε προσφορά N φορές» (persona round 6, Νίκος).
-        offer: offer.offerType === 'points' ? null : { price: Number(offer.discountedPrice), firstSeenAt: offer.validFrom, active },
+        // Nor is a price only members pay (Lidl Plus).
+        offer: !isPriceForAll(offer.offerType) ? null : { price: Number(offer.discountedPrice), firstSeenAt: offer.validFrom, active },
       }),
       getSimilarOffers(id),
     ]);
@@ -94,7 +96,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         .map((r) =>
         r.rowType === 'shelf'
           ? { type: 'shelf', chain: r.supermarket, price: r.price, recordedAt: r.recordedAt, checkedAt: r.checkedAt, name: r.name ?? null, code: r.code ?? null }
-          : { type: 'offer', deal: toDealCard(r as never) },
+          : { type: 'offer', deal: { ...toDealCard(r as never), ...(r.otherWeight ? { unit: null } : {}), ...(r.sizeNote ? { size: r.sizeNote } : {}) } },
       ),
       history,
       timeline,

@@ -25,7 +25,7 @@ const APPLY = process.env.APPLY === '1';
 const MAX_CHANGES = Number(process.env.MAX_CHANGES ?? 250);
 
 const { default: prisma } = await import('../lib/prisma.ts');
-const { beforeCut, contradictedLinks, CUT_MODEL, cutReason, usableBarcodes, WALL_MODELS } = await import('../lib/link-truth.ts');
+const { beforeCut, contradictedLinks, CUT_MODEL, cutReason, MAKER_FIRST, usableBarcodes, WALL_MODELS } = await import('../lib/link-truth.ts');
 
 try {
   const walls = [...WALL_MODELS];
@@ -38,15 +38,20 @@ try {
   const [rows, items, barcodes] = await Promise.all([
     prisma.$queryRawUnsafe(`SELECT pair_key AS key, chain_a || '#' || code_a AS a, chain_b || '#' || code_b AS b, verdict, model,
         CASE WHEN model = '${CUT_MODEL}' THEN reason END AS reason FROM comparison_verdicts WHERE ${USED}`, walls),
-    // The store's own name today, else its product's, else the one judged.
-    prisma.$queryRawUnsafe(`${ITEMS} SELECT i.chain || '#' || i.code AS item, COALESCE(NULLIF(m.item_name, ''), p.name, i.name) AS name,
-        CASE WHEN m.matched_via = 'barcode' THEN p.barcode END AS barcode
-      FROM items i LEFT JOIN chain_product_mappings m ON m.supermarket = i.chain AND m.chain_itemcode = i.code LEFT JOIN products p ON p.id = m.product_id`, walls),
+    // The store's own name today, else the one judged. Not its product's: an item no
+    // catalogue lists any more may sit on a wrong guess.
+    prisma.$queryRawUnsafe(`${ITEMS} SELECT i.chain || '#' || i.code AS item, COALESCE(NULLIF(m.item_name, ''), NULLIF(i.name, ''), p.name) AS name,
+        p.brand, p.supermarket AS home, CASE WHEN m.matched_via = 'barcode' THEN p.barcode END AS barcode, l.code IS NOT NULL AS listed
+      FROM items i LEFT JOIN chain_product_mappings m ON m.supermarket = i.chain AND m.chain_itemcode = i.code LEFT JOIN products p ON p.id = m.product_id
+      LEFT JOIN (SELECT supermarket AS chain, chain_itemcode AS code FROM discounts WHERE is_active AND valid_until > now()
+        UNION SELECT supermarket, chain_itemcode FROM price_snapshots WHERE kind = 'normal' AND last_seen_at > now() - interval '10 days') l ON l.chain = i.chain AND l.code = i.code`, walls),
     // A deduced barcode ('inferred') came FROM these links: never proof.
     prisma.$queryRawUnsafe(`${ITEMS} SELECT DISTINCT i.chain || '#' || i.code AS item, b.barcode
       FROM items i JOIN item_barcodes b ON b.chain = i.chain AND b.chain_itemcode = i.code WHERE b.source <> 'inferred'`, walls),
   ]);
   const nameOf = new Map(items.map((i) => [i.item, i.name]));
+  // A record made from a MAKER_FIRST store's own item only repeats that store.
+  const brandOf = new Map(items.filter((i) => i.brand && !MAKER_FIRST.has(i.home)).map((i) => [i.item, i.brand]));
   const barcodesOf = usableBarcodes([...barcodes, ...items.filter((i) => i.barcode)]);
 
   const links = [];
@@ -57,7 +62,8 @@ try {
     if (was || r.verdict === 'same') links.push({ pairKey: r.key, a: r.a, b: r.b, model: was?.model ?? r.model });
   }
   const apart = rows.filter((r) => r.verdict === 'different' && WALL_MODELS.has(r.model)).map((r) => [r.a, r.b]);
-  const cuts = contradictedLinks({ links, apart, barcodesOf, nameOf: (item) => nameOf.get(item) });
+  const listed = new Set(items.filter((i) => i.listed).map((i) => i.item));
+  const cuts = contradictedLinks({ links, apart, barcodesOf, nameOf: (item) => nameOf.get(item), brandOf: (item) => brandOf.get(item), listed: (item) => listed.has(item) });
 
   const rowOf = new Map(rows.map((r) => [r.key, r]));
   const cutKeys = new Set(cuts.map((c) => c.pairKey));

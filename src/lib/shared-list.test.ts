@@ -107,4 +107,23 @@ describe('sharedList', () => {
     await list(); await list();
     expect(cache.reads).toBe(after);
   });
+
+  it('memory: a list in parts, opened by several visitors at once, is read and written once per part', async () => {
+    const build = vi.fn(async (part: number) => { await new Promise((r) => setTimeout(r, 2)); return part; });
+    const list = sharedList(name(), build, { warmed: true, inMemory: true });
+    const parts = Array.from({ length: 18 }, (_, i) => i);
+    const before = cache.reads;
+    const visitors = Promise.all([1, 2, 3].map(() => Promise.all(parts.map((p) => list(p)))));
+    await settle();
+    expect(await visitors).toEqual([parts, parts, parts]);
+    expect(cache.reads - before).toBe(18 + 1); // one more: when the lists were last refreshed
+    expect(build).toHaveBeenCalledTimes(18);
+  });
+
+  it('memory: a read that failed is not remembered', async () => {
+    const build = vi.fn(async () => 'ok').mockRejectedValueOnce(new Error('no connection'));
+    const list = sharedList(name(), build, { warmed: true, inMemory: true });
+    await expect(list()).rejects.toThrow('no connection');
+    expect(await list()).toBe('ok');
+  });
 });

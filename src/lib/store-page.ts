@@ -9,37 +9,15 @@
 // Server-only (database).
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
+import { LIST_COLUMNS } from '@/lib/api/deal-card';
 import { representativeCatalogCount } from '@/lib/catalog-run-count';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
+import { filed } from '@/lib/display-category';
 import { sharedList } from '@/lib/shared-list';
 import { buildSupermarketCategoryTree } from '@/lib/supermarket-category-browser';
 
-/** Everything DiscountCard, ProductSheet, the shopping list and the sorting read from an offer. */
-export const CARD_FIELDS = {
-  id: true,
-  productId: true,
-  productName: true,
-  category: true,
-  supermarket: true,
-  source: true,
-  originalPrice: true,
-  discountedPrice: true,
-  discountPercent: true,
-  offerType: true,
-  description: true,
-  imageUrl: true,
-  validFrom: true,
-  validUntil: true,
-  datesFromSource: true,
-  createdAt: true,
-  updatedAt: true,
-  hotScore: true,
-  priceVerdict: true,
-  comparisonCount: true,
-  isFeatured: true,
-  featuredLabel: true,
-  product: { select: { name: true, description: true, imageUrl: true, unitInfo: true } },
-} satisfies Prisma.DiscountSelect;
+/** Everything DiscountCard, ProductSheet, the shopping list and the sorting read from an offer: the same as on /deals. */
+export const CARD_FIELDS = LIST_COLUMNS satisfies Prisma.DiscountSelect;
 
 type Row = Prisma.DiscountGetPayload<{ select: typeof CARD_FIELDS }>;
 type DateField = 'validFrom' | 'validUntil' | 'createdAt' | 'updatedAt';
@@ -49,7 +27,7 @@ export type CardOffer = Omit<Row, DateField> & Record<DateField, string>;
 /** The page starts with these; the search and «Κατηγορίες» reach all the others. */
 const FIRST_OFFERS = 500;
 
-const load = sharedList('store-page:v1', async (supermarket: string) => {
+const load = sharedList('store-page:v3', async (supermarket: string) => {
   const where = activePublicDealWhere(new Date(), { supermarket });
   const orderBy: Prisma.DiscountOrderByWithRelationInput[] = [{ hotScore: 'desc' }, { validUntil: 'asc' }];
   const [offers, all, catalogRuns] = await Promise.all([
@@ -57,7 +35,7 @@ const load = sharedList('store-page:v1', async (supermarket: string) => {
     prisma.discount.findMany({
       where,
       orderBy,
-      select: { category: true, subcategory: true, productName: true, imageUrl: true },
+      select: { category: true, subcategory: true, productName: true, imageUrl: true, product: { select: { browseCat: true, browseSub: true } } },
     }),
     prisma.ingestRun.findMany({
       where: { chain: supermarket, source: { in: ['catalog', 'baseline'] }, healthOk: true, scrapedItems: { gt: 0 } },
@@ -69,10 +47,10 @@ const load = sharedList('store-page:v1', async (supermarket: string) => {
   return {
     // The product's picture is only a fallback for an offer without its own.
     // (sharedList turns the dates into ISO strings.)
-    offers: offers.map((offer) => (offer.imageUrl && offer.product ? { ...offer, product: { ...offer.product, imageUrl: null } } : offer)) as unknown as CardOffer[],
+    offers: filed(offers).map((offer) => (offer.imageUrl && offer.product ? { ...offer, product: { ...offer.product, imageUrl: null } } : offer)) as unknown as CardOffer[],
     total: all.length,
     catalogCount: representativeCatalogCount(catalogRuns),
-    categoryTree: buildSupermarketCategoryTree(all),
+    categoryTree: buildSupermarketCategoryTree(filed(all)),
   };
 });
 

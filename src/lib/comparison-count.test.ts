@@ -186,3 +186,24 @@ describe('regular prices of another net size are not comparisons (persona test r
     expect(rows.map((r) => r.supermarket)).toEqual(['ab']);
   });
 });
+
+// 2026-12-25: Μασούτης' tuna «2x160γρ.» and ΑΒ's «2X112 gr» carry one barcode.
+describe('one tin, two weights', () => {
+  const tuna = { productName: 'Rio Mare Τόνος σε Νερό 2x160γρ.', supermarket: 'masoutis', chainItemcode: '1' };
+  const drained = 'RIO MARE Τόνος σε Νερό 2X112 gr';
+
+  it('an item of the same-item group is a row, and says its weight', () => {
+    const offer = { id: 'x', productName: drained, supermarket: 'ab', chainItemcode: '2', discountedPrice: 5.2 };
+    expect(comparisonRivals({ source: tuna, clusterOffers: [], linkedOffers: [offer], verdictOf: ALL_SAME, now: NOW }))
+      .toEqual([{ supermarket: 'ab', price: 5.2, rowType: 'offer', offerId: 'x', name: 'RIO MARE Τόνος σε Νερό, 2×112g στραγγισμένο' }]);
+    // On the same product record only, by a name guess: another size.
+    expect(comparisonRivals({ source: tuna, clusterOffers: [offer], verdictOf: ALL_SAME, now: NOW })).toEqual([]);
+  });
+
+  it('so is its regular price', () => {
+    const snap = { supermarket: 'ab', price: 5.9, recordedAt: daysAgo(1), chainItemcode: '2' };
+    const rows = comparisonRivals({ source: tuna, clusterOffers: [], linkedSnapshots: [snap], snapshotName: () => drained, freshChains: FRESH, verdictOf: ALL_SAME, now: NOW });
+    expect(rows.map((r) => [r.supermarket, r.price, r.rowType, r.name])).toEqual([['ab', 5.9, 'shelf', 'RIO MARE Τόνος σε Νερό, 2×112g στραγγισμένο']]);
+    expect(comparisonRivals({ source: tuna, clusterOffers: [], barcodeBacked: true, snapshots: [snap], snapshotName: () => drained, freshChains: FRESH, verdictOf: ALL_SAME, now: NOW })).toEqual([]);
+  });
+});

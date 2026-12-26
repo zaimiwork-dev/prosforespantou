@@ -1,54 +1,61 @@
 # Where the project stands
 
-Last rewritten: 2026-12-24. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. The longer version of 12-23 is `git show 4dee22b:CONTEXT.md`; the one old code comments point to («CONTEXT.md T6 P3», «Home order») is `git show 1ca2fa4:CONTEXT.md`.
+Last rewritten: 2026-12-26. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (17) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** Measured 2026-12-22: 18,229 live offers from 9 stores, 67% with a price from another store.
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (17) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** Christmas Day 2026: 17,592 live offers (Discount Markt has none between two leaflets), 70% with a price from another store.
 
 | Store | How it is read |
 |---|---|
-| ΑΒ, Lidl, Μασούτης, My Market, Bazaar, Γαλαξίας, Market In | GitHub, every night, offers and catalogue; ΑΒ's paper leaflets too (`ab-leaflet.mjs`) |
-| Discount Markt | GitHub, 00:25 and 08:20 Greek time (`dm-leaflet.mjs`): its website shows half of the offers, with the maker and clean photos, its paper leaflet has them all |
-| Σκλαβενίτης | the owner's PC (Windows tasks, laptop asleep on the charger); only Greek connections are let in: GitHub gets a 403, and so does the PC while a VPN is on |
+| ΑΒ, Lidl, Μασούτης, My Market, Γαλαξίας, Market In | GitHub, every night, offers and catalogue; the paper leaflets of ΑΒ (`ab-leaflet.mjs`) and Lidl (`lib/lidl-leaflet.mjs`) too |
+| Bazaar | GitHub, 04:30 and 09:30 Greek time, the whole shop at once: its cards mark what is in the leaflet, the banners of its home page hold the dates (`adapters/bazaar.mjs`) |
+| Discount Markt | GitHub, 00:25 and 08:20 Greek time (`dm-leaflet.mjs`): its website shows half of the offers, with maker and clean photos, its paper leaflet all of them |
+| Σκλαβενίτης | the owner's PC (Windows tasks, laptop asleep on the charger; they run the published version from their own copy, `.local-scratch/published`); only Greek connections are let in: GitHub gets a 403, and so does the PC while a VPN is on |
 
-Paper leaflets are read by an ordinary program: the PDFs hold real text with its place on the page (`lib/pdf-page.mjs`). A leaflet whose own numbers do not hold together is not used (`troublesOf`): expect that when a store changes its design. Then ΑΒ's run is red; Discount Markt's lets Claude read the pages once, on the owner's subscription (until 12-22 every leaflet was only pictures). Κρητικός is retired (owner). Wolt only adds product details.
+Paper leaflets are read by an ordinary program: the PDFs hold real text with its place on the page (`lib/pdf-page.mjs`). A leaflet whose own numbers do not hold together is not used (`troublesOf`): expect that when a store changes its design. Then the run is red (Lidl's keeps the offers of its website); Discount Markt's lets Claude read the pages once, on the owner's subscription. Κρητικός is retired (owner). Wolt only adds product details.
 
-**A normal night (UTC):** imports 22:10–07:30 → product links, then shelves ~05:00 → «N καταστήματα / Φθηνότερο» counts and ranking 08:30 → every failed import runs once more 09:00. Backup to Cloudflare R2 at 12:30, restored each time to prove it works. `data-check.yml` compares our data with the stores and is red when it finds something serious.
+**A normal night (UTC):** imports 22:10–07:30 → product links, then shelves ~05:00 → «N καταστήματα / Φθηνότερο» counts and ranking 08:30 → every failed import runs once more 09:00 → 11:00 `data-check.yml` compares our data with the stores → 12:00 backup to Cloudflare R2, restored each time to prove it works. Vercel starts all of it on time (`lib/job-dispatch.ts`); GitHub's own timer comes hours late or not at all.
+
+**The alarm** (`lib/alarm.ts` holds every limit): one e-mail to the owner when something is really broken, a reminder every three days, one when it is over. What mends itself the next night is never told. It needs `OWNER_EMAIL` at Vercel and GitHub; without it the run turns red instead.
 
 ## Learned the hard way
 
-- **Look at the store before believing an old note.** «Discount Markt has nothing on its website» stood here for a month. The owner asked, and it had names, prices, photos and aisles.
-- **Shelves** (`src/lib/shelf-aisles.ts`): the aisle where each store keeps an item corrects its name; one vote per store, a broad aisle alone decides nothing. For a leaflet the most similar names at the other stores decide (`lib/similar-department.mjs`, `lib/dm-shelves.mjs`). Rehearse a rule change on the recompute's own input (`.local-scratch/aisles/`: `dump-exact.mts`, then `two.mts`). The nightly recompute writes nothing when more than 5% of the products would change category; after a change of the rules run `backfill-browse.mts` once with `APPLY=1 FORCE=1`.
-- **Comparisons:** links form groups, so one wrong name link compares two products at every store. `link-truth.mjs` cuts the ones that barcodes contradict, every night. Names mislead, barcodes do not. Prices far apart are the quickest way to find what is left.
-- **Barcodes from photos:** the reader misreads some small ones the same way every time, so a code no store confirms counts only when a store has given us another barcode of the same maker (`photo-barcode-rules.ts`).
-- **Prices per kilo** are always worked out from today's price and checked against the one the store prints (`pack-info.ts`, `offer-unit.ts`). Food sold by weight had once been saved at the price of 100–250 g.
-- **Photos of leaflet items:** the store's own website, then another store's of the same product and maker, then a whole one out of the leaflet; one with a corner missing only until something better appears (`photoRank`).
-- **The free database** has a small allowance of fast processor time: after heavy work the same query takes 20 times longer until it recovers. So repeated work makes the site slow, not one slow query. Shared lists answer with the previous copy while a new one is built (`shared-list.ts`, `warm-lists.ts`). All web servers and importers share 15 connections: watch the imports for `ECHECKOUTTIMEOUT`.
+- **Look at the store before believing an old note, and count against its own leaflet.** «Discount Markt has nothing on its website» stood here for a month; Bazaar passed as «249 of 249» while 1,500 of its leaflet's prices stood in the app as ordinary ones. A label alone proves nothing: of Bazaar's 105 «Προσφορά» outside its leaflet our price history confirms 59.
+- **An offer's price is not the regular price** (`lib/snapshot-seen.mjs`). **A price with a condition is not everybody's price:** Lidl Plus, ΑΒ Plus and «Μόνο online» are shown with their label and kept out of comparisons, alerts and history (`lib/offer-kinds.ts`).
+- **Every item has its own page unless a barcode or a checked link says otherwise.** The catalogue runs move items an old guess had filed elsewhere, with their history (`lib/item-homes.mjs`, at most 10% of a store at a time).
+- **Comparisons:** links form groups, so one wrong link compares two products at every store. `link-truth.mjs` cuts every night what cannot be: barcodes or sizes that contradict, opposites («0%» and «5%»), two items of one store. Names mislead, barcodes do not. But a code that begins with 2 is a store's own scale number (`gtin.ts`), and one only our photo reader has seen counts when a store has given us another barcode of that maker (`photo-barcode-rules.ts`). Prices far apart are the quickest way to find what is left. A regular price its store has not listed for 10 days leaves the comparison.
+- **Prices per kilo** are worked out from today's price and checked against the one the store prints (`pack-info.ts`, `offer-unit.ts`): total weight, detergents per wash, eggs per egg. A tin may state its weight with or without the water (`sameTin`). Where a product's size field contradicts its name, the name is right (`recordSize`). Γαλαξίας is the hard one: wholesale counts, cut-off names, food by the kilo that does not say so, 1,13 € for «no price» (`lib/galaxias-*.mjs`).
+- **Shelves** (`browse-tree.ts`, `shelf-aisles.ts`): the aisle where each store keeps an item corrects its name; one vote per store, a broad aisle alone decides nothing. An offer stands in the department of its product's shelf on every screen (`shelf-department.ts`). Aisles learn from the products on them, so one new word pulls neighbours along: list everything that moves and read it (`.local-scratch/shelf-diff/`: `places-now.mjs`, `moved-all.mjs`). The nightly run writes nothing when over 5% would change category; after a change of the rules run `backfill-browse.mts` once with `APPLY=1 FORCE=1`.
+- **Photos:** only the item that IS the product gives it a photo: its barcode, the item it was made from, or the very same name and size (`lib/product-photos.mjs`). Leaflet items: the store's own website, another store's photo of the same product and maker, a whole one out of the leaflet, one with a corner missing only until something better appears (`photoRank`).
+- **A site can close or break a page off halfway** (Σκλαβενίτης, My Market, 12-25): the first is told as such, the second is asked for again (`lib/polite-http.mjs`).
+- **The home is filled per store,** or who follows one store sees half-empty rows (`lib/feed-sections.ts`); «Τα βασικά» go by shelf, not by a word in the name (`lib/weekly-essentials.ts`).
+- **The free database** has a small allowance of fast processor time: after heavy work the same query takes 20 times longer until it recovers. Shared lists answer with the previous copy while a new one is built (`shared-list.ts`, `warm-lists.ts`). Web servers and importers share 15 connections: watch the imports for `ECHECKOUTTIMEOUT`.
 
 ## Next, in order
 
 **The app is the top priority (owner).** Website-only work waits unless something is broken; data and API work counts when the app shows it. Agreed on 12-23, one at a time:
 
-1. **Paper leaflets:** ΑΒ and Discount Markt are done. My Market's pages are photographs, but its site has 36 of 42 printed offers. Bazaar's paper leaflet was not checked: look at its site first.
-2. **Σκλαβενίτης without the laptop**, then its other areas: we read the list of one warehouse, ~7,700 products. Until then the VPN has to be off at night.
-3. **One alarm that reaches the owner only when something is really broken**, a vanished aisle included. `data-check.yml` was red on every run since 12-17, so nobody can tell.
-4. **A barcode scanner in the app** for the codes no store publishes.
+1. **Σκλαβενίτης without the laptop**, then its other areas: we read the list of one warehouse, ~7,700 products. Until then: VPN off at night.
+2. **A barcode scanner in the app** is built and tested apart from this code (`.local-scratch/scanner.patch`) and waits for the owner. After it: what a shopper sees for a code no store publishes.
+3. **The leaflets that are pictures:** My Market's (36 of 42 pages), Μασούτης' and Market In's. Their websites list nearly everything in them; at Μασούτης about 150 printed items, one in six, are not sold online and so are missing. An ordinary text reader comes first, checked by the leaflet's own sums; no AI.
+4. **Prices that fall without any label:** on 12-24 about 800 products stood below their lowest price of the month (ΑΒ 377, Market In 226, Μασούτης 132). «Έπεσε η τιμή» in the app is a decision for the owner; first read ΑΒ's «price marks» in the log of its catalogue run.
 
 Smaller things, when they fit:
 
-- **Shelves:** desserts under chocolates and spreads, incontinence products on two shelves, candles under cleaning, cat food read as cereal (whole list: `.local-scratch/shelves-todo.md`). A shelf «Είδη σπιτιού» for batteries, mugs and appliances is a layout question: ask the owner.
-- **Barcodes (the owner's main item).** Items on sale without one, 12-23: My Market 5,648, ΑΒ 4,352, Market In 3,734, Σκλαβενίτης 3,313, Μασούτης 2,288. The stores' searches have answered every code we hold, so only photos of the pack help (Σκλαβενίτης 2,078 kept, My Market running). ~150 real ones wait for one pack per maker to be read by eye. Open Food Facts, loose Wolt names and Market In's photos gave nothing.
-- ~14 ΑΒ items carry the barcodes of two products, and some of Discount Markt's own brands are linked to another maker's product.
-- Remove the unused ΑΒ search code with its stealth plugin (`lib/store-barcode-search.mjs`), empty login tables and unused indexes (judge after 12-29); Zod 3 → 4.
-- Names are cut after three lines on cards two across. A fourth line changes the layout: ask the owner.
+- **Shelves:** big and small ones were read name by name on 12-24 and 12-25. Left: ~2,500 household goods without one (batteries, mugs, appliances, tights) and incontinence products need a shelf of their own, a layout question for the owner; «Γενικό καθάρισμα» (2,050 products), women's care and wine have no third level.
+- **Barcodes (the owner's main item).** On sale without one, 12-23: My Market 5,648, ΑΒ 4,352, Market In 3,734, Σκλαβενίτης 3,313, Μασούτης 2,288. The stores' searches have answered every code we hold; only photos of the pack help now, and Lidl's product pages (`lib/lidl-codes.mjs`). Open Food Facts, loose Wolt names and the photos of Market In and ΑΒ gave nothing. ~14 ΑΒ items carry the barcodes of two products.
+- Remove the empty login tables and unused indexes (judge after 12-29); Zod 3 → 4.
 
 ## Waiting for the owner
 
+- **Σκλαβενίτης was last read on 12-23:** the PC that reads it needs a Greek connection. Its offers run out on 01-06.
+- **The big batch and the review of all the code** go live on 12-27; the corrections of stored data and the imports follow in the order of `.local-scratch/HANDOVER-1224.md`. What was rehearsed and what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`. The scanner patch needs a merge by hand (4 files).
 - Google Play account ($25) and 12 Android testers for 14 days in a row: the longest wait before launch. Drafts: `.local-scratch/play/`.
 - In Supabase: replace the publishable key, or switch the Data API off (nothing of ours uses it).
-- Supabase Pro ($25/month): **not now** (no budget). Bring it up when real users arrive, when the database passes 450 of its 500 MB again after a rebuild (`rebuild-indexes.mjs` measures it), or when Supabase sends a warning.
+- Supabase Pro ($25/month): **not now** (no budget). Bring it up when real users arrive, when the database passes 450 of its 500 MB (394 on 12-24, about 1 MB more a day; the alarm tells; `rebuild-indexes.mjs` wins some back), or when Supabase sends a warning.
 - An always-on small computer at home for Σκλαβενίτης, or keep the laptop.
+- Names are cut after three lines on cards two across; a fourth line changes the layout.
 
 ## Owner decisions that still hold
 
@@ -63,8 +70,8 @@ Smaller things, when they fit:
 ## Known limits, so nobody rediscovers them
 
 - Free plans have monthly limits: Vercel counts reads (1,000,000) and writes (200,000) of ready-made lists in 8 KB pieces, Supabase 5 GB of data read. Only the two «Usage» pages show the real numbers.
-- After a quiet spell the server needs a few seconds to wake; `keep-awake.yml` helps only partly.
-- The robots.txt of My Market and of ΑΒ ask automated visitors not to use their search; nothing of ours does. Product and list pages are allowed.
-- Σκλαβενίτης and Market In print no barcodes on their pages, Discount Markt no barcodes and no item codes. Market In and Lidl have no barcode search.
-- Codes get reused by stores: `link-drift-guard.mjs` checks links daily. My Market's search put one cream cheese on 41 barcodes: an item with more than 8 proves nothing (`usableBarcodes`).
+- After a quiet spell the server needs a few seconds to wake; a timer inside the database prevents it (`ensure-keep-awake.mjs`, `OFF=1` removes it). GitHub's own timer is too late for that.
+- The robots.txt of My Market and of ΑΒ ask automated visitors not to use their search, My Market's also not to sort or filter its lists, Bazaar's not to sort its lists or change their length; nothing of ours does. Product and list pages are allowed.
+- My Market's list of offers can repeat products and leave others out (12-27: 194 of 5,607). Above 2% the run counts as partial and ends no offer that night. If it lasts: its department pages are complete in their own order.
+- Σκλαβενίτης and Market In print no barcodes on their pages, Discount Markt no barcodes and no item codes. Market In and Lidl have no barcode search. My Market's search put one cream cheese on 41 barcodes: an item with more than 8 proves nothing (`usableBarcodes`).
 - Testers: five personas with their own phone (`.local-scratch/testers/`, `BRIEF.md`); their phones block every write to the live database.

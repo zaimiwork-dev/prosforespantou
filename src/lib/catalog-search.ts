@@ -10,6 +10,7 @@ import { after } from 'next/server';
 import { expandSearch, makeScorer, normalizeSearchText, lacksAskedFreeFrom } from '@/lib/search-rank';
 import { INDEX_FILE, openIndex, readIndexRows, type IndexRow } from '@/lib/search-index-file';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
+import { departmentOf } from '@/lib/shelf-department';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 
 export type RecallOptions = {
@@ -202,14 +203,18 @@ export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<
 }
 
 export type RankableCatalogRow = {
+  id: string;
   name: string;
   brand: string | null;
   unitInfo: string | null;
+  /** Its shelf (lib/browse-tree). */
+  browseCat?: string | null;
+  browseSub?: string | null;
   updatedAt: Date | string;
   discounts: { productName?: string | null; description?: string | null; category?: string | null; hotScore?: number | null }[];
 };
 
-/** How well each row matches (rows scoring 0 are dropped), best first; ties: on offer, then newest. */
+/** How well each row matches (rows scoring 0 are dropped), best first; ties: on offer, then newest, then by id (the next page must continue this one). */
 export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[], rows: T[]): { p: T; score: number }[] {
   const scorers = queries.map((q) => makeScorer(q)).filter((f): f is NonNullable<typeof f> => f !== null);
   if (scorers.length === 0) return [];
@@ -227,7 +232,7 @@ export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[],
       const score = scoreOf({
         productName: p.name,
         description: [p.brand, p.unitInfo, offer?.description].filter(Boolean).join(' '),
-        category: offer?.category ?? null,
+        category: departmentOf(p.browseCat, p.browseSub, offer?.category ?? null),
         hotScore: offer?.hotScore ?? 0,
       }, offer?.productName || p.name);
       return { p, score };
@@ -241,6 +246,6 @@ export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[],
       const aOffer = a.p.discounts.length > 0;
       const bOffer = b.p.discounts.length > 0;
       if (aOffer !== bOffer) return aOffer ? -1 : 1;
-      return new Date(b.p.updatedAt).getTime() - new Date(a.p.updatedAt).getTime();
+      return new Date(b.p.updatedAt).getTime() - new Date(a.p.updatedAt).getTime() || (a.p.id < b.p.id ? -1 : 1);
     });
 }

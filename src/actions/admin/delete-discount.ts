@@ -18,7 +18,10 @@ export async function deleteDiscount(id: string) {
         return { success: false, error: 'Invalid id' };
       }
 
-      await prisma.discount.delete({ where: { id: parsed.data } });
+      // Switched off, never deleted: its clicks and its price history stay. Raw SQL:
+      // Prisma's update() would also move updated_at, «the store still had this offer».
+      const found = await prisma.$executeRaw`UPDATE discounts SET is_active = false WHERE id = ${parsed.data}::uuid`;
+      if (!found) return { success: false, error: 'Offer not found' };
       revalidateTag(`offer:${parsed.data}`, 'max');
       revalidateTag('deals:default', 'max');
       return { success: true };

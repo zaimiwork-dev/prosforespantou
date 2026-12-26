@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { page } from './__fixtures__/dm-leaflet-pages';
-import { giftOf, pairUp, perOf, priceFitsSize, readPage, sizesOf, troublesOf, unitLine } from './dm-leaflet-page.mjs';
+import { giftOf, perOf, priceFitsSize, readPage, sizesOf, troublesOf, unitLine } from './dm-leaflet-page.mjs';
 
 type Offer = ReturnType<typeof readPage>['offers'][number];
 const words = (o: Offer) => o.lines.map((l: { text: string }) => l.text).join(' ');
@@ -100,15 +100,6 @@ describe('the small texts', () => {
   });
 });
 
-describe('pairUp', () => {
-  it('finds the pairs that stand closest all together, and leaves one alone rather than force it', () => {
-    const far: Record<string, Record<string, number>> = { a: { x: 1, y: 2 }, b: { x: 2, y: 60 }, c: {} };
-    const pairs = pairUp(['a', 'b', 'c'], ['x', 'y'], (p: string, n: string) => far[p][n] ?? Infinity);
-    expect([...pairs]).toEqual(expect.arrayContaining([['a', 'y'], ['b', 'x']]));
-    expect(pairs.has('c')).toBe(false);
-  });
-});
-
 describe('troublesOf', () => {
   const pages = [page('old', 14), page('old', 22), page('old', 23)];
   it('trusts a leaflet that proves its own prices', () => {
@@ -117,6 +108,13 @@ describe('troublesOf', () => {
   it('sees a leaflet that is nothing but pictures', () => {
     const empty = pages.map((p) => ({ ...p, runs: [] }));
     expect(troublesOf(empty, empty.map(readPage))).toEqual(expect.arrayContaining(['3 of 3 pages have no words', 'only 0 offers', 'no page says on which days it holds']));
+  });
+  it('sees prices that lost their «ΜΟΝΟ», instead of ending their offers', () => {
+    const plain = pages.map((p, i) => (i === 2 ? p : { ...p, runs: p.runs.filter((r) => r.text !== 'ΜΟΝΟ') }));
+    const read = plain.map(readPage);
+    expect(read[0].offers).toEqual([]);
+    expect(read[0].left.filter((l: { why: string }) => l.why === 'a price without «ΜΟΝΟ» was not understood')).toHaveLength(readPage(pages[0]).printed);
+    expect(troublesOf(plain, read).join()).toMatch(/could not be read/);
   });
   it('sees a new design that is read wrongly', () => {
     const wrong = pages.map(readPage).map((r) => ({ ...r, offers: r.offers.map((o: Offer) => ({ ...o, price: o.price + 1 })) }));

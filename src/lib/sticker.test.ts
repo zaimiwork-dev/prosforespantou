@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSizeText, splitNote, stickerText } from './sticker';
+import { isSizeText, priceCondition, nameWithNote, splitNote, stickerText } from './sticker';
 import { netQuantity, unitPrice } from './pack-info';
 
 describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
@@ -22,6 +22,22 @@ describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
   it('real stickers stay', () => {
     for (const t of ['SUPER ΤΙΜΗ', '1+1', '-25%', '2+1 ΔΩΡΟ']) expect(stickerText(t)).toBe(t);
     expect(stickerText('a'.repeat(25))).toBeNull();
+  });
+  it('a price only members pay says so (Lidl Plus, 2026-12-24)', () => {
+    expect(priceCondition('Με Lidl Plus, έως 3 συσκευασίες · 1 Kg')).toBe('Με Lidl Plus');
+    expect(priceCondition('Με Lidl Plus')).toBe('Με Lidl Plus');
+    expect(priceCondition('Με ΑΒ Plus · 1+1 Δώρο')).toBe('Με ΑΒ Plus');
+    expect(stickerText('Με ΑΒ Plus · 1+1 Δώρο')).toBe('Με ΑΒ Plus · 1+1 Δώρο');
+    for (const t of ['1 Kg', 'Με 6€-100 ΑΒ Plus πόντοι', 'Με ΑΒ Plus πόντους', 'Με Lidl Pluses', '', null]) expect(priceCondition(t), String(t)).toBeNull();
+    expect(nameWithNote('Ελληνικές πατάτες', 'Με Lidl Plus, έως 7 Kg · Το κιλό')).toBe('Ελληνικές πατάτες (με Lidl Plus)');
+    expect(nameWithNote('Ελληνικές πατάτες', 'Το κιλό')).toBe('Ελληνικές πατάτες');
+    expect(stickerText('Με Lidl Plus · 1 Kg')).toBe('Με Lidl Plus');
+  });
+  it('a price of the e-shop alone says so (My Market «WEB ONLY», 2026-12-24)', () => {
+    for (const t of ['Μόνο online', 'Μόνο online · 1+1 Δώρο', 'Μόνο online · 4x35gr']) expect(priceCondition(t), t).toBe('Μόνο online');
+    for (const t of ['Μόνο 1,99 €', 'ΜΟΝΟ', 'Μόνο onlinecard', 'SUPER ΤΙΜΗ']) expect(priceCondition(t), t).toBeNull();
+    expect(stickerText('Μόνο online')).toBe('Μόνο online');
+    expect(nameWithNote('Oral-B Pro 2000', 'Μόνο online')).toBe('Oral-B Pro 2000 (μόνο online)');
   });
   it('«1KG+250G ΔΩΡΟ» is 1,25 kg', () => {
     expect(netQuantity('ΝΩΜΑ Ρύζι Καρολίνα 1KG+250G ΔΩΡΟ')).toEqual({ qty: 1250, per: 'κιλό' });

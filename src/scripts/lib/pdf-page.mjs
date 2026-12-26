@@ -9,6 +9,7 @@
 //
 // Coordinates are points, x to the right and y DOWNWARDS from the top left
 // corner. A box is [x0, y0, x1, y1].
+import crypto from 'node:crypto';
 
 const TEXT = 1;
 const PATH = 2;
@@ -25,19 +26,30 @@ const multiply = (m, n) => [
 ];
 const corners = (m, [l, b, r, t]) => [[l, b], [l, t], [r, b], [r, t]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
 
+// A PDF ends with «startxref», the way to its table of contents. PDFium also opens a
+// file cut off on its way here: when the list of pages stands at its beginning (saved
+// «for fast web view»), every page is there and the last ones are empty. That would
+// pass for a leaflet with fewer offers, and the missing ones would be ended.
+const isCutOff = (buffer) => buffer.subarray(0, 1024).includes('%PDF-') && !buffer.subarray(-4096).includes('startxref');
+
 /**
  * Opens a PDF. Always `close()` it.
  *
  * `readPage(no)` (counted from 1) → { no, width, height, runs, shapes, images }
- *   runs:   { text, box, color: 'r,g,b', font }   letters drawn in one go, usually one printed line
+ *   runs:   { text, box, color: 'r,g,b', font, z }   letters drawn in one go, usually one printed line;
+ *           z: what is painted later has a larger one and covers the rest
  *   shapes: { box, color, segments }              filled areas (a card, a price box); color null when not one plain colour
  *   images: { box }
  * `drawPage(no, width)` → { data (RGBA), width, height }, the page as the eye sees it.
  * `drawPictures(no, which, box, scale)` → the same for a part of the page with
  *   nothing on it but these pictures (their numbers in `images`), on white: a
- *   product's photo without the price and the words printed over it.
+ *   product's photo without the price and the words printed over it. `which` null:
+ *   everything on that part; `paper`: another colour under it.
+ * `pictureFiles(no)` → for each of `images` { mark, pixels: [w, h] } of the picture
+ *   itself: the same star on five pages has one mark.
  */
 export async function openPdf(buffer) {
+  if (isCutOff(buffer)) throw new Error('this PDF is cut off, its end is missing');
   const { PDFiumLibrary } = await import('@hyzyla/pdfium');
   const library = await PDFiumLibrary.init();
   const m = library.module;
@@ -67,6 +79,8 @@ export async function openPdf(buffer) {
 
   function readRuns(page, height) {
     const textPage = m._FPDFText_LoadPage(page);
+    const painted = new Map();
+    everyObject(page, (object) => painted.set(object, painted.size));
     const runs = [];
     let run = null;
     const count = m._FPDFText_CountChars(textPage);
@@ -77,7 +91,7 @@ export async function openPdf(buffer) {
       const owner = m._FPDFText_GetTextObject(textPage, i);
       if (!run || run.owner !== owner) {
         m._FPDFText_GetFillColor(textPage, i, tmp, tmp + 4, tmp + 8, tmp + 12);
-        run = { owner, text: '', box: [Infinity, Infinity, -Infinity, -Infinity], color: [u32(0), u32(1), u32(2)].join(','), font: fontName(textPage, i) };
+        run = { owner, z: painted.get(owner) ?? -1, text: '', box: [Infinity, Infinity, -Infinity, -Infinity], color: [u32(0), u32(1), u32(2)].join(','), font: fontName(textPage, i) };
         runs.push(run);
       }
       run.text += letter;
@@ -87,7 +101,7 @@ export async function openPdf(buffer) {
       run.box = [Math.min(run.box[0], x0), Math.min(run.box[1], y0), Math.max(run.box[2], x1), Math.max(run.box[3], y1)];
     }
     m._FPDFText_ClosePage(textPage);
-    return runs.filter((r) => r.text.trim()).map(({ text, box, color, font }) => ({ text: text.replace(/\s+/g, ' ').trim(), box: box.map(round), color, font }));
+    return runs.filter((r) => r.text.trim()).map(({ text, box, color, font, z }) => ({ text: text.replace(/\s+/g, ' ').trim(), box: box.map(round), color, font, z }));
   }
 
   // Every object of a page in the order it is painted, also those inside groups;
@@ -125,14 +139,14 @@ export async function openPdf(buffer) {
   }
 
   // A part of the page (`box`) as pixels, `scale` of them to a point.
-  function draw(page, width, height, box, scale) {
+  function draw(page, width, height, box, scale, paper = 0xffffffff) {
     const w = Math.round((box[2] - box[0]) * scale);
     const h = Math.round((box[3] - box[1]) * scale);
     const size = w * h * 4;
     const ptr = m._malloc(size);
     const bitmap = m._FPDFBitmap_CreateEx(w, h, 4 /* BGRA */, ptr, w * 4);
     try {
-      m._FPDFBitmap_FillRect(bitmap, 0, 0, w, h, 0xffffffff);
+      m._FPDFBitmap_FillRect(bitmap, 0, 0, w, h, paper);
       m._FPDF_RenderPageBitmap(bitmap, page, Math.round(-box[0] * scale), Math.round(-box[1] * scale), Math.round(width * scale), Math.round(height * scale), 0, 0x01 | 0x10); // annotations; RGBA order
       return { data: Buffer.from(m.HEAPU8.slice(ptr, ptr + size)), width: w, height: h };
     } finally {
@@ -155,10 +169,23 @@ export async function openPdf(buffer) {
     pageCount: m._FPDF_GetPageCount(doc),
     readPage: (no) => onPage(no, (page, width, height) => ({ no, width: round(width), height: round(height), runs: readRuns(page, height), ...readObjects(page, height) })),
     drawPage: (no, drawWidth) => onPage(no, (page, width, height) => draw(page, width, height, [0, 0, width, height], drawWidth / width)),
-    drawPictures: (no, which, box, scale) => onPage(no, (page, width, height) => {
+    drawPictures: (no, which, box, scale, paper) => onPage(no, (page, width, height) => {
       let picture = 0;
-      everyObject(page, (object, kind) => m._FPDFPageObj_SetIsActive(object, kind === IMAGE && which.includes(picture++) ? 1 : 0));
-      return draw(page, width, height, box, scale);
+      if (which) everyObject(page, (object, kind) => m._FPDFPageObj_SetIsActive(object, kind === IMAGE && which.includes(picture++) ? 1 : 0));
+      return draw(page, width, height, box, scale, paper);
+    }),
+    pictureFiles: (no) => onPage(no, (page) => {
+      const files = [];
+      everyObject(page, (object, kind) => {
+        if (kind !== IMAGE) return;
+        const size = m._FPDFImageObj_GetImageDataRaw(object, 0, 0);
+        const bytes = m._malloc(size);
+        m._FPDFImageObj_GetImageDataRaw(object, bytes, size);
+        const mark = crypto.createHash('sha1').update(m.HEAPU8.subarray(bytes, bytes + size)).digest('hex').slice(0, 16);
+        m._free(bytes);
+        files.push({ mark, pixels: m._FPDFImageObj_GetImagePixelSize(object, tmp, tmp + 4) ? [u32(0), u32(1)] : [0, 0] });
+      });
+      return files;
     }),
     close() {
       m._free(tmp);

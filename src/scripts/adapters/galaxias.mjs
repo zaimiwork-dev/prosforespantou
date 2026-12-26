@@ -14,11 +14,13 @@
 // Rules tagged «ΦΥΛΛΑΔΙΟ» go to the leaflet feed, the rest to the web feed
 // (like Μασούτης' two feeds). Dates are the shop's own. The item code is the
 // barcode (EAN-13), so offers link to products by barcode.
-import { athensTime } from '../lib/athens-dates.mjs';
+import { athensTime, athensToday } from '../lib/athens-dates.mjs';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
-import { loadProducts, athensToday, topCategory, imageOf } from '../lib/galaxias-api.mjs';
+import { loadProducts, topCategory, imageOf } from '../lib/galaxias-api.mjs';
 import { galaxiasPrice } from '../lib/galaxias-promos.mjs';
-import { dropCaseCount } from '../../lib/chain-names.ts';
+import { shelfNames } from '../lib/galaxias-names.mjs';
+import { realPrice, unitOf } from '../lib/galaxias-units.mjs';
+import { withUnitNote } from '../../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const FEED = process.env.FEED;
@@ -35,14 +37,13 @@ async function run() {
   console.log(`🛒 Γαλαξίας adapter — ${FEED}${DRY_RUN ? ' (DRY_RUN)' : ''}`);
   const { products, partial, total } = await loadProducts({ cachePath: process.env.GALAXIAS_CACHE });
   const today = athensToday();
+  const { default: prisma } = await import('../../lib/prisma.ts');
+  const nameOf = await shelfNames(prisma, products);
   const items = [];
   for (const p of products) {
-    const regular = p.price_range?.minimum_price?.regular_price?.value;
-    const { offer } = galaxiasPrice(regular, p.catalog_rules, today);
+    const { offer } = galaxiasPrice(realPrice(p), p.catalog_rules, today);
     if (!offer || offer.leaflet !== (FEED === 'leaflet')) continue;
-    // «12X550 ΓΡ» on a one-bottle price is a case count — decided by the shop's
-    // own €/κιλό (cost_per_unit), see lib/chain-names.
-    const name = dropCaseCount(String(p.name ?? '').replace(/\s+/g, ' ').trim(), regular, p.cost_per_unit);
+    const name = nameOf(p);
     if (!name || !(offer.price > 0)) continue;
     items.push({
       name,
@@ -54,7 +55,7 @@ async function run() {
       imageUrl: imageOf(p),
       validFrom: startOf(offer.validFrom),
       validUntil: endOf(offer.validUntil),
-      description: offer.label,
+      description: unitOf(p) ? withUnitNote(offer.label, unitOf(p)) : offer.label,
       offerType: offer.kind === 'points' ? 'points' : offer.originalPrice ? 'strikethrough' : 'mono',
     });
   }

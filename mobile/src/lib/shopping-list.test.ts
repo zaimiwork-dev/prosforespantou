@@ -15,7 +15,7 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 vi.mock('./analytics', () => ({ track: () => {} }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addNote, addToList, buildShareText, groupByChain, isExpired, listName, putBack, removeFromList, replaceNoteWithOffer, type ListItem } from './shopping-list';
+import { addNote, addToList, buildShareText, groupByChain, isExpired, listedQuantity, listName, putBack, removeFromList, replaceNoteWithOffer, withPriceNow, type ListItem } from './shopping-list';
 
 const item = (o: Partial<ListItem>): ListItem => ({
   id: 'x', productId: null, name: 'Γάλα', chain: 'ab', price: 2, imageUrl: null,
@@ -46,6 +46,35 @@ describe('groupByChain', () => {
     const { groups, total } = groupByChain([item({ validUntil: '2026-11-01T00:00:00Z', price: 9 })], NOW);
     expect(groups[0].items).toHaveLength(1);
     expect(total).toBe(0);
+  });
+});
+
+describe('withPriceNow', () => {
+  const now = (price: number, live: boolean) => ({ chain: 'ab', price, live, elsewhere: [] });
+
+  it('counts the price of today, not of the day it was added', () => {
+    const milk = withPriceNow(item({ price: 1.99, quantity: 2 }), now(2.49, true));
+    expect(groupByChain([milk], NOW).total).toBeCloseTo(4.98);
+    expect(buildShareText([milk], () => 'ΑΒ')).toContain('Σύνολο: 4,98');
+  });
+
+  it('an offer the store took back early has ended; one it kept longer has not', () => {
+    const gone = withPriceNow(item({ price: 2 }), now(2, false));
+    expect([isExpired(gone, NOW), groupByChain([gone], NOW).total]).toEqual([true, 0]);
+    const longer = withPriceNow(item({ validUntil: '2026-11-01T00:00:00Z' }), now(2, true));
+    expect(isExpired(longer, NOW)).toBe(false);
+  });
+
+  it('without an answer the line stays as it was added', () => {
+    const milk = item({ price: 1.99 });
+    expect(withPriceNow(milk, undefined)).toBe(milk);
+  });
+
+  it('«Αναίρεση» does not save the answer: tomorrow the offer may be running again', async () => {
+    await putBack(withPriceNow(item({ id: 'back' }), now(2, false)), 0);
+    const saved = JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1')) ?? '[]');
+    expect(saved.find((i: ListItem) => i.id === 'back')).not.toHaveProperty('ended');
+    await removeFromList('back');
   });
 });
 
@@ -128,5 +157,19 @@ describe('replaceNoteWithOffer («Διάλεξε προϊόν», owner 2026-12-0
     expect(items.filter((i) => i.id === 'o2')).toHaveLength(1);
     expect(items.find((i) => i.id === 'o2')!.quantity).toBe(2);
     expect(items.some((i) => i.id === note.id)).toBe(false);
+  });
+});
+
+describe('two written lines at the same moment', () => {
+  it('stay two: removing one leaves the other', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_766_700_000_000);
+    await Promise.all([addNote('ψωμί ολικής'), addNote('αυγά βιολογικά')]);
+    vi.restoreAllMocks();
+    const saved = async () => JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1')) ?? '[]') as ListItem[];
+    const bread = (await saved()).find((i) => i.name === 'ψωμί ολικής')!;
+    expect(listedQuantity(bread.id)).toBe(1);
+    await removeFromList(bread.id);
+    expect((await saved()).map((i) => i.name)).toContain('αυγά βιολογικά');
+    expect(listedQuantity(bread.id)).toBe(0);
   });
 });

@@ -4,7 +4,7 @@
 // are ONE request (chain=ab,lidl), so ranking and paging stay correct.
 import { BrowseEntry } from '@/components/browse-entry';
 import { SearchField } from '@/components/search-field';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -22,17 +22,17 @@ import { api, type BrowseBranch, type DealCard, type DealSort, type OfferTreeNod
 import { useMeta } from '@/lib/chains';
 import { nodesFor, placeForDept, placeFromParams, placeKey } from '@/lib/offer-tree';
 import { OfferCategories } from '@/components/filters/offer-categories';
-import { arrangeDeals } from '@/lib/lists';
 import { DealCardView } from '@/components/deal-card';
+import { chainsOf, linkKey } from '@/components/deals/deals-link';
+import { NO_LIST, PAGE, readAgain, requestKey, requestOf, statusOf, withFailure, withFirstPage, withNextPage, withRenewal, withoutFailure } from '@/components/deals/deals-list-model';
+import { isOutdated, keptAfterFailure, shouldRenew } from '@/components/offers-age';
+import { useComingBack } from '@/components/use-coming-back';
+import { StaleBanner } from '@/components/ui/stale-banner';
 import { track } from '@/lib/analytics';
 import { getSettings, useSettings } from '@/lib/settings';
 import { useChainList } from '@/components/filters/use-chain-list';
 import { FilterSheet, NO_FILTERS, SORTS, activeCount, effectiveChains, type Filters } from '@/components/filters/filter-sheet';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
-
-const PAGE = 24;
-
-type Status = 'loading' | 'ready' | 'error';
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
 
@@ -51,7 +51,7 @@ function initialFilters(chain?: string, category?: string, sort?: DealSort): Fil
     // for their stores (persona test r3). A link naming a store shows that store.
     const st = getSettings();
     const mine = !chain && st.onlyMine && st.myChains.length > 0;
-    return { ...NO_FILTERS, chains: chain ? [chain] : [], categories: category ? [category] : [], sort: sort ?? NO_FILTERS.sort, mine };
+    return { ...NO_FILTERS, chains: chainsOf(chain), categories: category ? [category] : [], sort: sort ?? NO_FILTERS.sort, mine };
   }
   // Follows «Όλα / Μόνο τα καταστήματά μου», as a change of it does below.
   const st = getSettings();
@@ -81,7 +81,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const listRef = useRef<FlatList<DealCard>>(null);
   // Tapping «Προσφορές» while it is open goes back to the top.
   useScrollToTop(listRef);
-  const params = useLocalSearchParams<{ chain?: string; category?: string; sort?: string; cat?: string; sub?: string; leaf?: string }>();
+  const params = useLocalSearchParams<{ chain?: string; category?: string; sort?: string; cat?: string; sub?: string; leaf?: string; t?: string }>();
   const pChain = one(params.chain);
   const pCat = one(params.cat);
   const pSub = one(params.sub);
@@ -110,7 +110,10 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   }
   const typed = text.trim();
   const findKey = stores.length > 0 && typed.length >= 2 ? `${storesKey}|${typed}` : '';
-  const [found, setFound] = useState<{ key: string; deals: DealCard[]; failed?: true } | null>(null);
+  const [found, setFound] = useState<{ key: string; deals: DealCard[]; failed?: true; loadedAt: number | null; stale: boolean } | null>(null);
+  // Bumped to ask the same words again.
+  const [findAgain, setFindAgain] = useState(0);
+  const foundFor = useRef('');
   const [sheet, setSheet] = useState<null | 'filters' | 'sort'>(null);
   const mineKey = myChains.join(',');
   const chainKey = useMemo(() => effectiveChains(filters, mineKey ? mineKey.split(',') : []).join(','), [filters, mineKey]);
@@ -119,28 +122,35 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   // Bumped by retry / pull-to-refresh to re-run the load with the same filters.
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [raw, setRaw] = useState<DealCard[]>([]);
-  const [total, setTotal] = useState<number | null>(null);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [status, setStatus] = useState<Status>('loading');
+  // What the list asks the server for. The cards remember which request they
+  // answer, so «loading» is never a flag to set (components/deals/deals-list-model).
+  const key = requestKey(chainKey ? chainKey.split(',') : [], filters.categories, sort, place);
+  const [list, setList] = useState(NO_LIST);
+  const status = statusOf(list, key);
+  const total = list.total;
   const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  // The next page did not come (no signal): say so under the last cards
-  // instead of ending in an empty strip (tester 2026-12-22).
-  const [moreFailed, setMoreFailed] = useState(false);
+  // The next page: on its way, or it did not come (no signal). The second is
+  // said under the last cards instead of ending in an empty strip (tester 2026-12-22).
+  const [more, setMore] = useState<null | 'loading' | 'failed'>(null);
+  // Coming back to a request that failed asks it again.
+  const [seenKey, setSeenKey] = useState(key);
+  if (seenKey !== key) {
+    setSeenKey(key);
+    setList(withoutFailure);
+  }
 
   // The current first-page request's controller; load-more shares its signal
   // so changing a filter cancels both.
   const ctrlRef = useRef<AbortController | null>(null);
+  const firstBusy = useRef(false);
   const moreBusy = useRef(false);
+  const renewBusy = useRef(false);
+  // How many rows the list has asked for so far.
+  const reached = useRef(0);
+  // The first page that is on screen: which request, asked for which time.
+  const answered = useRef('');
 
-  const startReload = useCallback(() => {
-    setStatus('loading');
-    setRaw([]);
-    setNextOffset(null);
-    setLoadingMore(false);
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, []);
+  const toTop = () => listRef.current?.scrollToOffset({ offset: 0, animated: false });
 
   // A new ?chain / ?category / ?sort from the home screen replaces the filters
   // (state adjusted during render, the supported alternative to an effect).
@@ -155,11 +165,13 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     setFilters((f) => ({ ...f, chains: [], mine: onlyMine && myChains.length > 0 }));
   }
 
-  const paramKey = `${pChain ?? ''}|${pCategory ?? ''}|${pSort ?? ''}|${placeKey(linked)}`;
+  const paramKey = linkKey({ chain: pChain, category: pCategory, sort: pSort, place: placeKey(linked), t: one(params.t) });
   const [seenParams, setSeenParams] = useState(paramKey);
+  const [links, setLinks] = useState(0);
   if (seenParams !== paramKey) {
     setSeenParams(paramKey);
     if (pChain || pCategory || pSort || linked) {
+      setLinks((n) => n + 1);
       setPlace(linked);
       // An aisle or sort link keeps the stores already picked here: they were
       // lost on an aisle from Αναζήτηση (Κατερίνα, round 7). A store link wins.
@@ -167,12 +179,16 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         const next = initialFilters(pChain, pCategory, pSort);
         return pChain ? next : { ...next, chains: f.chains, mine: next.mine || f.mine };
       });
-      setStatus('loading');
-      setRaw([]);
-      setNextOffset(null);
-      setLoadingMore(false);
     }
   }
+  // A link can lead to the list that is already here: no answer follows to
+  // bring it to the top. Once per link, never for just coming back to the tab.
+  const toppedFor = useRef(0);
+  useEffect(() => {
+    if (toppedFor.current === links) return;
+    toppedFor.current = links;
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [links]);
 
   // Categories with today's offers for the stores shown. An older server has
   // no tree: the row just does not appear.
@@ -195,53 +211,59 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
       api
         .search(q, where, ctrl.signal)
         .then((res) => {
-          setFound({ key: findKey, deals: res.deals });
+          setFound({ key: findKey, deals: res.deals, loadedAt: Date.now(), stale: false });
+          if (foundFor.current === findKey) return;
+          foundFor.current = findKey;
           track('search', { page: 'deals', query: q, resultCount: res.deals.length, supermarket: where.includes(',') ? undefined : where });
         })
         .catch(() => {
-          if (!ctrl.signal.aborted) setFound({ key: findKey, deals: [], failed: true });
+          if (ctrl.signal.aborted) return;
+          setFound((f) => (f?.key === findKey && !f.failed ? keptAfterFailure(f, Date.now()) : { key: findKey, deals: [], failed: true, loadedAt: null, stale: false }));
         });
     }, 350);
     return () => {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [findKey]);
+  }, [findKey, findAgain]);
   const finding = findKey !== '';
   const results = finding && found?.key === findKey ? found : null;
 
-  // First page for the current filters. State changes only when the request
-  // settles; the handlers put the screen into «loading» beforehand.
+  // First page for the current filters. State changes only when the request settles.
   useEffect(() => {
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     moreBusy.current = false;
+    renewBusy.current = false;
+    const asked = `${key}#${reloadKey}`;
+    // Another filter and back before its answer came: these cards are still here.
+    firstBusy.current = answered.current !== asked;
+    if (!firstBusy.current) return () => ctrl.abort();
+    const request = requestOf(key);
     api
-      .deals(
-        { limit: PAGE, offset: 0, chain: chainKey ? chainKey.split(',') : undefined, categories: catKey ? catKey.split(',') : undefined, sort, place: place ?? undefined },
-        ctrl.signal,
-      )
+      .deals({ limit: PAGE, offset: 0, ...request }, ctrl.signal)
       .then((res) => {
+        if (ctrl.signal.aborted) return;
+        firstBusy.current = false;
+        answered.current = asked;
+        reached.current = res.deals.length;
         // A new aisle, store or sort starts at the top. An aisle opened from
         // Αρχική or Αναζήτηση kept the old scroll position (owner 2026-12-10).
         listRef.current?.scrollToOffset({ offset: 0, animated: false });
-        setRaw(res.deals);
-        setTotal(res.total);
-        setNextOffset(res.nextOffset);
-        setLoadingMore(false);
-        setMoreFailed(false);
-        setStatus('ready');
+        setList(withFirstPage(key, res, request.sort ?? 'hot', Date.now()));
+        setMore(null);
         setRefreshing(false);
       })
       .catch(() => {
         if (ctrl.signal.aborted) return;
-        setStatus('error');
+        firstBusy.current = false;
+        answered.current = '';
+        setList((l) => withFailure(l, key));
+        setMore(null);
         setRefreshing(false);
       });
     return () => ctrl.abort();
-    // place is read through placeK (a new object for the same branch must not reload).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chainKey, catKey, sort, placeK, reloadKey]);
+  }, [key, reloadKey]);
 
   // Apply from the sheet: analytics per changed dimension, with the chosen values.
   const applyFilters = (f: Filters) => {
@@ -255,28 +277,29 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     setSheet(null);
     lastSort = f.sort;
     setFilters(f);
-    if (changed) startReload();
+    if (changed) toTop();
   };
   const pickPlace = (p: BrowseBranch | null) => {
     if (placeKey(p) === placeK) return;
     track('filter', { page: 'deals', category: p ? `tree:${placeKey(p)}` : 'all' });
     setPlace(p);
-    startReload();
+    toTop();
   };
   const clearFilters = () => {
     setFilters({ ...NO_FILTERS });
     setPlace(null);
     setReloadKey((k) => k + 1);
-    startReload();
+    toTop();
   };
   // Back to the screen's default: the shopper's scope, no picked stores or aisles.
   const resetPicks = () => {
     setFilters((f) => ({ ...f, chains: [], categories: [], mine: onlyMine && myChains.length > 0 }));
-    startReload();
+    toTop();
   };
   const retry = () => {
+    setList(withoutFailure);
     setReloadKey((k) => k + 1);
-    startReload();
+    toTop();
   };
   const onRefresh = () => {
     setRefreshing(true);
@@ -285,36 +308,63 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
 
   const loadMore = () => {
     const ctrl = ctrlRef.current;
-    if (!ctrl || status !== 'ready' || nextOffset === null || moreBusy.current) return;
+    const offset = list.nextOffset;
+    // Not while the first page is read again (pull to refresh): the old page 11
+    // landed under the new page 1, and pages 2 to 10 were skipped.
+    if (!ctrl || status !== 'ready' || offset === null || firstBusy.current || moreBusy.current) return;
     moreBusy.current = true;
-    setLoadingMore(true);
-    setMoreFailed(false);
+    setMore('loading');
     api
-      .deals(
-        { limit: PAGE, offset: nextOffset, chain: chainKey ? chainKey.split(',') : undefined, categories: catKey ? catKey.split(',') : undefined, sort, place: place ?? undefined },
-        ctrl.signal,
-      )
+      .deals({ limit: PAGE, offset, ...requestOf(key) }, ctrl.signal)
       .then((res) => {
-        setRaw((prev) => {
-          const seen = new Set(prev.map((d) => d.id));
-          return [...prev, ...res.deals.filter((d) => !seen.has(d.id))];
-        });
-        setNextOffset(res.nextOffset);
-        setTotal(res.total);
         moreBusy.current = false;
-        setLoadingMore(false);
+        reached.current = offset + res.deals.length;
+        setList((l) => withNextPage(l, key, offset, res, sort));
+        setMore(null);
       })
       .catch(() => {
-        if (ctrl.signal.aborted) return;
+        // Another list was asked for: nothing to say about this one.
+        if (ctrl.signal.aborted) return setMore(null);
         // Keep nextOffset: reaching the end again retries this page.
         moreBusy.current = false;
-        setLoadingMore(false);
-        setMoreFailed(true);
+        setMore('failed');
       });
   };
 
+  // Offers of some hours ago, or of yesterday: read again when the shopper comes
+  // back to them. The cards and the place in the list stay meanwhile, and also
+  // when it fails. `asked`: the banner's «Δοκίμασε ξανά».
+  const renew = (asked: boolean) => {
+    const now = Date.now();
+    if (results && (asked || isOutdated(results.loadedAt, now))) setFindAgain((n) => n + 1);
+    const ctrl = ctrlRef.current;
+    if (!ctrl || status !== 'ready' || firstBusy.current) return;
+    if (asked) setRefreshing(true);
+    const busy = moreBusy.current || renewBusy.current;
+    if (asked ? renewBusy.current : !shouldRenew({ shown: true, busy, loadedAt: list.loadedAt }, now)) return;
+    renewBusy.current = true;
+    const request = requestOf(key);
+    readAgain((offset, limit) => api.deals({ limit, offset, ...request }, ctrl.signal), () => reached.current)
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        reached.current = res.deals.length;
+        setList((l) => withRenewal(l, key, res, sort, Date.now()));
+        // The categories count the same offers; the row stays if they do not come.
+        api.dealsTree(chainKey ? chainKey.split(',') : undefined, ctrl.signal).then((t) => setTree(t.groups)).catch(() => {});
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setList((l) => (l.key === key ? keptAfterFailure(l, Date.now()) : l));
+      })
+      .then(() => {
+        // Taken over by a new list or a pull: those have their own spinner.
+        if (ctrl.signal.aborted && !asked) return;
+        if (!ctrl.signal.aborted) renewBusy.current = false;
+        setRefreshing(false);
+      });
+  };
+  useComingBack(() => renew(false));
+  const old = finding ? results : status === 'ready' ? list : null;
 
-  const arranged = useMemo(() => arrangeDeals(raw, sort), [raw, sort]);
   const cardWidth = (width - Space[4] * 2 - Space[3]) / 2;
 
   const nActive = activeCount(filters, myChains);
@@ -464,9 +514,15 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
 
   return (
     <SafeAreaView style={styles.screen} edges={asPage ? [] : ['top']}>
+      {/* Above the list, not in it: the shopper may be far down, on yesterday's cards. */}
+      {old?.stale ? (
+        <View style={styles.old}>
+          <StaleBanner updatedAt={old.loadedAt} onRetry={() => renew(true)} />
+        </View>
+      ) : null}
       <FlatList
         ref={listRef}
-        data={finding ? (results?.deals ?? []) : status === 'ready' ? arranged : []}
+        data={finding ? (results?.deals ?? []) : status === 'ready' ? list.deals : []}
         keyExtractor={(d) => d.id}
         numColumns={2}
         renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
@@ -475,8 +531,8 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         ListEmptyComponent={empty}
         ListFooterComponent={
           <View style={styles.footer}>
-            {loadingMore ? <ActivityIndicator color={C.brandText} /> : null}
-            {moreFailed && !loadingMore && !finding && status === 'ready' ? (
+            {more === 'loading' ? <ActivityIndicator color={C.brandText} /> : null}
+            {more === 'failed' && !finding && status === 'ready' ? (
               <View style={styles.moreFailed}>
                 <Text style={styles.stateText}>Δεν φορτώθηκαν οι υπόλοιπες προσφορές. Έλεγξε τη σύνδεσή σου στο ίντερνετ.</Text>
                 <Pressable style={styles.button} onPress={loadMore} accessibilityRole="button">
@@ -508,6 +564,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: C.bg },
+    old: { paddingHorizontal: Space[4], paddingTop: Space[3] },
     content: { paddingBottom: Space[7] },
     titleBlock: { paddingHorizontal: Space[4], paddingTop: Space[4], paddingBottom: Space[3] },
     h2: { ...T.text.h2, color: C.ink },

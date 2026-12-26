@@ -29,7 +29,11 @@ import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
 import { parseMyMarketCards } from '../lib/mymarket-cards.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
+import { wholeNumber } from '../lib/greek-number.mjs';
+import { whyPartial } from '../lib/whole-list.mjs';
 import { PER_KILO_NOTE, withUnitNote } from '../../lib/offer-unit.ts';
+import { NOTE_SEPARATOR, ONLINE_ONLY } from '../../lib/sticker.ts';
+import { photoSource } from '../../lib/chain-images.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
@@ -49,13 +53,9 @@ const HEADERS = {
   Referer: 'https://www.mymarket.gr/',
 };
 
-function parseGreekInt(s) {
-  if (!s) return null;
-  const m = String(s).match(/([0-9][0-9.]*)/);
-  if (!m) return null;
-  return parseInt(m[1].replace(/\./g, ''), 10);
-}
-
+// In the shop's own order a product can stand on two pages and another on none, the
+// same ones at every reading (2026-12-27: 5,413 of 5,607). Then the run is partial.
+// Never «sort=»: the store's robots.txt asks for that.
 async function fetchPage(pg) {
   const res = await fetchWithBackoff(`${BASE}?page=${pg}`, { headers: HEADERS }, { label: `My Market page ${pg}` });
   if (!res.ok) throw new Error(`page ${pg} HTTP ${res.status}`);
@@ -65,7 +65,7 @@ async function fetchPage(pg) {
 function readTotalCount(html) {
   // "5.276 προϊόντα" with Greek thousands separator.
   const m = html.match(/([0-9][0-9.]*)\s*προϊόντα/);
-  return m ? parseGreekInt(m[1]) : null;
+  return m ? wholeNumber(m[1]) : null;
 }
 
 export function toOfferItem(card) {
@@ -73,7 +73,10 @@ export function toOfferItem(card) {
   const plain = card.basePrice && /^(?:-?\d+\s*%|προσφορ[άα])$/i.test(card.note ?? '');
   // What the price is for: the kilo, or the pack the store's own kilo price proves.
   const unit = card.perKilo ? PER_KILO_NOTE : card.pack;
-  const sticker = plain && unit ? null : card.note;
+  // «WEB ONLY» tells the shopper more than «SUPER ΤΙΜΗ»; «1+1 Δώρο» stays beside it.
+  const sticker = card.webOnly
+    ? [ONLINE_ONLY, !plain && !/^super\s/i.test(card.note ?? '') && card.note].filter(Boolean).join(NOTE_SEPARATOR)
+    : plain && unit ? null : card.note;
   return {
     name: card.name,
     price: card.price,
@@ -85,63 +88,76 @@ export function toOfferItem(card) {
     category: card.category,
     imageUrl: card.imageUrl,
     description: unit ? withUnitNote(sticker, unit) : sticker,
-    offerType: card.basePrice ? 'strikethrough' : 'mono',
+    offerType: card.webOnly ? 'online' : card.basePrice ? 'strikethrough' : 'mono',
   };
+}
+
+const WHOLE = 0.98; // a few sell out while we read: 6,186 of 6,187 on 2026-12-23
+const READABLE = 0.9; // of the cards on the pages; with fewer the shop has changed them
+
+/**
+ * The whole list, page by page: { cards: those on offer, total, partial, warnings }.
+ * The store states how many products it lists. While it says more follow, a page
+ * with a card too few is not the end; and a walk that ends short of that number is
+ * partial, so that it ends no offer. (Σκλαβενίτης, 2026-12-07: one short page ended
+ * the reading at 114 of 2,622.) So is one that stepped over an empty page: three of
+ * them are 105 offers, inside the 2 % that may sell out.
+ */
+export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_PAGES, wait = () => pace(PACE_MS, JITTER_MS), log = console.log }) {
+  const byCode = new Map();
+  const listed = new Set();
+  const readable = new Set();
+  const warnings = [];
+  let total = null;
+  let pages = 0;
+  let empty = 0;
+  let steppedOver = 0;
+
+  for (let page = 1; page <= maxPages; page++) {
+    let html;
+    try {
+      html = await getPage(page);
+    } catch (err) {
+      // No such page: the list ends here, or it got shorter while we read.
+      if (!/HTTP 404/.test(err.message) || page === 1) warnings.push(`Page ${page} failed (${err.message}).`);
+      break;
+    }
+    if (page === 1) {
+      total = readTotalCount(html);
+      log(`   the store lists ${total ?? '?'} products`);
+    }
+    const products = [...html.matchAll(/data-product="(\d+)"/g)].map((m) => m[1]);
+    if (products.length) {
+      pages = page;
+      steppedOver += empty;
+    }
+    empty = products.length ? 0 : empty + 1;
+    for (const id of products) listed.add(id);
+    for (const c of parseMyMarketCards(html)) {
+      readable.add(c.sku);
+      if (c.onOffer && !byCode.has(c.sku)) byCode.set(c.sku, c);
+    }
+    if (page % 20 === 0) log(`   page ${page} — ${byCode.size} offers so far`);
+
+    if (byCode.size >= limit || empty === 3) break;
+    if (total ? page * PAGE_SIZE >= total : products.length < PAGE_SIZE && page > 1) break;
+    await wait();
+  }
+
+  if (steppedOver) warnings.push(`${steppedOver} page(s) in the middle of the list came without products.`);
+  if (readable.size < listed.size * READABLE) warnings.push(`Only ${readable.size} of ${listed.size} cards could be read: did the shop change them?`);
+  const why = whyPartial({ read: listed.size, stated: total, limit, mayMiss: (total ?? 0) * (1 - WHOLE), problems: warnings });
+  for (const w of why) log(`   ⚠️ ${w} This run is partial.`);
+  const cards = [...byCode.values()];
+  log(`   ${cards.length} offers across ${pages} pages, ${cards.filter((c) => c.webOnly).length} only online`);
+  return { cards, total, partial: why.length > 0, warnings: why };
 }
 
 export async function runMyMarketAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {
   console.log(`🛒 My Market adapter${dryRun ? ' (DRY_RUN)' : ''}`);
+  const { cards, partial, warnings } = await collectOffers({ getPage: fetchPage, limit });
 
-  const byCode = new Map();
-  let totalCount = null;
-  let lastNonEmptyPage = 0;
-  let partial = false;
-  const extraWarnings = [];
-
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    let html;
-    try {
-      html = await fetchPage(page);
-    } catch (err) {
-      // When the total is an exact multiple of 35 the last page is full, so we
-      // ask for one more and mymarket answers 404 (seen 2026-12-20: 6230 listed
-      // = 178 full pages). Once the pages already read cover the reported
-      // total, that 404 is the end of the list, not a failure.
-      if (/HTTP 404/.test(err.message) && totalCount && (page - 1) * PAGE_SIZE >= totalCount) {
-        console.log(`\n   page ${page} — 404 after the last full page (${totalCount} listed), stopping`);
-        break;
-      }
-      const warning = `Page ${page} fetch failed (${err.message}); treating run as partial.`;
-      console.log(`\n   ${warning}`);
-      extraWarnings.push(warning);
-      partial = true;
-      break;
-    }
-    if (page === 1) {
-      totalCount = readTotalCount(html);
-      console.log(`   catalogue size reported: ${totalCount ?? '?'} products (offers are a subset)`);
-    }
-    const cards = parseMyMarketCards(html).filter((c) => c.onOffer);
-    const cardsThisPage = (html.match(/data-product="[0-9]+"/g) || []).length;
-    if (cardsThisPage === 0) {
-      process.stdout.write(`\r   page ${page} — empty page, stopping       \n`);
-      break;
-    }
-    lastNonEmptyPage = page;
-
-    let added = 0;
-    for (const c of cards) if (!byCode.has(c.sku)) { byCode.set(c.sku, c); added++; }
-    process.stdout.write(`\r   page ${page} — +${added} offers (page ${cards.length}/${cardsThisPage} on-offer) — total: ${byCode.size}   `);
-
-    if (byCode.size >= limit) break;
-    // End of pagination: short page (fewer than PAGE_SIZE cards = last page).
-    if (cardsThisPage < PAGE_SIZE && page > 1) break;
-    await pace(PACE_MS, JITTER_MS);
-  }
-  console.log('');
-  console.log(`   ${byCode.size} offers across ${lastNonEmptyPage} pages`);
-
-  let offers = [...byCode.values()].map(toOfferItem).filter((it) => it && it.name && it.price > 0);
+  let offers = cards.map(toOfferItem).filter((it) => it && it.name && it.price > 0);
   if (offers.length > limit) offers = offers.slice(0, limit);
 
   // cdn.mymarket.gr serves browsers but refuses the Vercel optimizer's
@@ -155,12 +171,12 @@ export async function runMyMarketAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {
       chain: 'mymarket',
       items: offers,
       match: (u) => u.includes('cdn.mymarket.gr'),
-      rewrite: (u) => u.replace(/\/images\/styles\/(?:thumbnail|alt_thumbnail|medium)\//, '/images/styles/original/'),
+      rewrite: photoSource,
     });
     mirrorWarnings = mirror.warnings;
   }
 
-  const report = await ingestOffers({ chain: 'mymarket', source: 'web', items: offers, dryRun, extraWarnings: [...extraWarnings, ...mirrorWarnings], partial });
+  const report = await ingestOffers({ chain: 'mymarket', source: 'web', items: offers, dryRun, extraWarnings: [...warnings, ...mirrorWarnings], partial });
   printReport(report);
   return report;
 }

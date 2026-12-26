@@ -31,4 +31,10 @@ describe('search index file', () => {
     const db = { $queryRawUnsafe: vi.fn(async () => [{ id: 'x', name: 'γαλα', brand: '', updated_at: new Date(5), img: true, supermarket: null, barcode: null, chains: null }]) };
     expect(await readIndexRows(db as never)).toEqual([{ id: 'x', name: 'γαλα', brand: '', updated: 5, img: true, sm: null, chains: [], barcode: '' }]);
   });
+
+  it('mends a word typed in two alphabets', async () => {
+    const row = { id: 'x', name: 'mπυρα νεα', brand: 'νutella', mixed_name: 'Mπύρα Νέα', mixed_brand: 'Νutella', updated_at: new Date(5), img: true, supermarket: null, barcode: null, chains: null };
+    const [got] = await readIndexRows({ $queryRawUnsafe: vi.fn(async () => [row]) } as never);
+    expect([got.name, got.brand]).toEqual(['μπυρα νεα', 'nutella']);
+  });
 });

@@ -66,8 +66,11 @@ const refreshedAt = unstable_cache(async () => Date.now(), ['shared-list', 'refr
 let checked = { at: 0, refreshed: 0 };
 
 async function lastRefresh(): Promise<number> {
-  if (Date.now() - checked.at > CHECK_EVERY_MS) checked = { refreshed: await refreshedAt(), at: Date.now() };
-  return checked.refreshed;
+  if (Date.now() - checked.at <= CHECK_EVERY_MS) return checked.refreshed;
+  // Asked by the 18 parts of «Για σένα» together: one read answers them all.
+  const refreshed = await onceAtATime('shared-list:refreshed-at', refreshedAt);
+  checked = { refreshed, at: Date.now() };
+  return refreshed;
 }
 
 // How new each main list was when this server last read it: that is how the
@@ -122,7 +125,12 @@ export function sharedList<A extends unknown[], R>(
       // for it every 30 seconds. (100 ms: the clocks of two servers.)
       if (copy && (copy.at >= refreshed - READ_SHARE_MS - 100 || Date.now() - copy.readAt < CHECK_EVERY_MS)) return copy.value;
     }
-    const built = unpack<Built<R>>(await cached(day, ...args));
+    // Visitors who arrive together on an empty cache share the build (buildOnce),
+    // but Next lets each of them write the same entry; shared from here it is one
+    // read and one write. Not for the other lists: a page kept as HTML must read
+    // them itself to depend on them.
+    const read = () => cached(day, ...args);
+    const built = unpack<Built<R>>(await (inMemory ? onceAtATime(`read:${key}`, read) : read()));
     if (warmed) builtAt.set(key, { name, at: built.at });
     if (inMemory) {
       copies.delete(key);

@@ -56,6 +56,11 @@ describe('parseSklavenitisCards', () => {
     expect(saleNote(parseSklavenitisCards(NEW_OFFER)[0])).toBeNull();
   });
 
+  it('a price above a thousand is not one euro', () => {
+    const dear = NEW_OFFER.replace('data-price="2,73"', 'data-price="1.234,56"').replace('Βασική Τιμή: 4,20€', 'Βασική Τιμή: 1.499,00€');
+    expect(parseSklavenitisCards(dear)[0]).toMatchObject({ price: 1234.56, basePrice: 1499 });
+  });
+
   it('reads an offer card of the 2026-12 layout: SKU from the link, price paid, regular price', () => {
     const [c] = parseSklavenitisCards(NEW_OFFER, { site: 'https://www.sklavenitis.gr' });
     expect(c).toMatchObject({

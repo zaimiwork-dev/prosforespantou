@@ -123,6 +123,24 @@ export function decideWatchAlert(
   return { alert, next };
 }
 
+/**
+ * Emails one address gets in a night, one per product. Anybody can add products
+ * to an address that is already confirmed (actions/watch-product, up to 200),
+ * and all of them use the same free e-mail plan as everybody else. What is left out is
+ * not marked as told, so it goes out the next night.
+ */
+const MAILS_A_NIGHT = 20;
+export function mailsTonight<T>(due: T[], addressOf: (d: T) => string | null, max = MAILS_A_NIGHT): T[] {
+  const count = new Map<string, number>();
+  return due.filter((d) => {
+    const address = addressOf(d);
+    if (!address) return false;
+    const n = (count.get(address) ?? 0) + 1;
+    count.set(address, n);
+    return n <= max;
+  });
+}
+
 // The notification text, shared by the app push and the email.
 export function alertText(
   name: string,
