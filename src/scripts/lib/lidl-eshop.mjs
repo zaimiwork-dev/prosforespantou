@@ -24,6 +24,7 @@
 // subcategory products too, so global dedup by productId collapses any overlap.
 
 import { gunzipSync } from 'node:zlib';
+import { athensTime } from './athens-dates.mjs';
 import { fetchWithBackoff } from './polite-http.mjs';
 
 export const ORIGIN = 'https://www.lidl-hellas.gr';
@@ -170,28 +171,20 @@ export function collectBadges(p) {
   return out;
 }
 
-// Parse a Greek in-store badge ("μόνο στο κατάστημα 11.06. - 17.06." /
-// "...από 18.06.") into {validFrom, validUntil}. Dates are DD.MM. in the current
-// year; a range that wraps past December rolls the end into next year.
+// Parse the badge of an offer that is on TODAY («μόνο στο κατάστημα 11.06. - 17.06.»,
+// «...από 18.06.») into {validFrom, validUntil}: whole days in Greece. Lidl prints
+// no year: the end is the first such day still to come, the start the last one gone
+// by. What is not printed stays null, and the app then shows no end date.
 export function parseBadgeDates(text, now) {
   const dm = [...String(text || '').matchAll(/(\d{1,2})\.(\d{1,2})\./g)].map((m) => ({ d: +m[1], mo: +m[2] }));
+  if (!dm.length) return null;
   const year = now.getUTCFullYear();
-  const at = ({ d, mo }, endOfDay) =>
-    new Date(Date.UTC(year, mo - 1, d, endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0));
-  if (dm.length >= 2) {
-    const from = at(dm[0], false);
-    let until = at(dm[1], true);
-    if (until < from) until = new Date(until.getTime() + 365 * 864e5);
-    return { validFrom: from, validUntil: until };
-  }
-  if (dm.length === 1) {
-    if (/από/i.test(text)) {
-      const from = at(dm[0], false);
-      return { validFrom: from, validUntil: new Date(from.getTime() + 7 * 864e5) };
-    }
-    return { validFrom: now, validUntil: at(dm[0], true) };
-  }
-  return null;
+  const starting = ({ d, mo }) => [1, 0, -1].map((y) => athensTime(year + y, mo, d)).find((at) => at <= now);
+  const ending = ({ d, mo }) => [0, 1].map((y) => athensTime(year + y, mo, d, 23, 59, 59)).find((at) => at >= now);
+  if (dm.length >= 2) return { validFrom: starting(dm[0]), validUntil: ending(dm[1]) };
+  return /από/i.test(text)
+    ? { validFrom: starting(dm[0]), validUntil: null }
+    : { validFrom: null, validUntil: ending(dm[0]) };
 }
 
 // null = not a current offer; else { offerType, originalPrice, validFrom, validUntil }.
@@ -208,7 +201,7 @@ export function classifyOffer(p, now = new Date()) {
     offerType: hasStrike ? 'strikethrough' : 'mono',
     originalPrice: hasStrike ? Number(price.oldPrice) : null,
     validFrom: dates?.validFrom || now,
-    validUntil: dates?.validUntil || new Date(now.getTime() + 7 * 864e5),
+    validUntil: dates?.validUntil || null, // no date from Lidl: none is made up
   };
 }
 

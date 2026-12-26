@@ -56,7 +56,7 @@ function toOfferItem(p, cls) {
     category: null, // grid 'category' is the useless literal "A PRODUCT" → keyword-categorize
     imageUrl: image,
     validFrom: cls.validFrom.toISOString(),
-    validUntil: cls.validUntil.toISOString(),
+    validUntil: cls.validUntil?.toISOString(), // absent when Lidl gives none
     offerType: cls.offerType,
     description: size,
   };
@@ -103,7 +103,7 @@ export async function collectLidlOffers({ limit = LIMIT } = {}) {
   if (process.env.LIDL_DEBUG) {
     console.log('\n   sample offers:');
     for (const o of finalOffers.slice(0, 12)) {
-      const d = `${o.validFrom.slice(5, 10)}→${o.validUntil.slice(5, 10)}`;
+      const d = `${o.validFrom.slice(5, 10)}→${o.validUntil?.slice(5, 10) ?? '—'}`;
       console.log(`   ${o.offerType.padEnd(13)} ${String(o.price).padStart(6)} was=${String(o.originalPrice ?? '').padStart(5)}  ${d}  img=${o.imageUrl ? 'Y' : 'N'}  ${o.name}`);
     }
   }
