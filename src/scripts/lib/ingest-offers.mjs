@@ -17,6 +17,7 @@ import { isUniversalGtin } from '../../lib/gtin.ts';
 import { oneAlphabet } from '../../lib/one-alphabet.ts';
 import { sizeConflict, sizeLinkAction } from '../../lib/pack-info.ts';
 import { productIdsByBarcode } from '../../lib/barcode-products.ts';
+import { recountAfterImport } from './comparison-marks.mjs';
 import { chunked, snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, isOffersOwnReading, isPlainOffer, offerReappeared } from './snapshot-seen.mjs';
 import { PART, readAhead } from './read-ahead.mjs';
 import { pickUnchanged, saveUnchanged } from './unchanged-offers.mjs';
@@ -849,6 +850,7 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
     const alertable = []; // offers that newly appeared / dropped this run
     const seenUnchanged = []; // matched items whose price did not move: lastSeenAt is bumped at the end
     const failed = []; // listed by the store, not saved by us: { item, why }
+    const touched = []; // new, changed or ended: the comparison of these and of the same elsewhere is counted again
 
     // The unchanged ones first and together. A failure here costs time, not
     // offers: whatever was not saved goes one by one below.
@@ -876,6 +878,7 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
         if (sizeLogged) report.sizeConflictsBarcode++;
         if (restamped) report.restamped++;
         if (rebound) report.rebound++;
+        touched.push({ code: item.chainItemcode ?? null, productId });
         if (!productId) {
           await queueForReview(prisma, item, chain, known);
           report.reviewQueued++;
@@ -972,12 +975,10 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
 
     // End-of-run deactivation — only when the health check is clean.
     if (report.healthOk) {
-      const res = await withDbRetry('deactivate stale', () =>
-        prisma.discount.updateMany({
-          where: { supermarket: chain, source, isActive: true, updatedAt: { lt: runStart }, ...notOfItems(failed.map((f) => f.item)) },
-          data: { isActive: false },
-        })
-      );
+      const stale = { supermarket: chain, source, isActive: true, updatedAt: { lt: runStart }, ...notOfItems(failed.map((f) => f.item)) };
+      const ending = await withDbRetry('stale offers', () => prisma.discount.findMany({ where: stale, select: { chainItemcode: true, productId: true } }));
+      for (const d of ending) touched.push({ code: d.chainItemcode, productId: d.productId });
+      const res = await withDbRetry('deactivate stale', () => prisma.discount.updateMany({ where: stale, data: { isActive: false } }));
       report.deactivated = res.count;
     }
 
@@ -993,6 +994,7 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
       }
     }
 
+    await recountAfterImport(prisma, chain, touched, report.warnings, withDbRetry);
     await recordRun();
     // Prices changed: the site's cached lists/pages expire now, not after one
     // more stale visit (app/api/revalidate).

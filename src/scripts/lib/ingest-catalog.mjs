@@ -60,6 +60,7 @@ import { representativeCatalogCount } from '../../lib/catalog-run-count.ts';
 import { productIdsByBarcode } from '../../lib/barcode-products.ts';
 import { sizeConflict } from '../../lib/pack-info.ts';
 import { oneAlphabet } from '../../lib/one-alphabet.ts';
+import { recountAfterImport } from './comparison-marks.mjs';
 import { findLeaving, MAX_LEAVING, moveItems } from './item-homes.mjs';
 import { photosOfRun, savePhotos } from './product-photos.mjs';
 import { categorize } from '../../lib/categories.ts';
@@ -312,9 +313,11 @@ export async function ingestCatalog({
   // An item that changed product takes its history along, in small steps: a run
   // that stops half-way leaves at most one step behind.
   let moves = [];
+  const touched = []; // its regular price or its product changed: the comparisons with it are counted again
   const move = async () => {
     const step = moves;
     moves = [];
+    touched.push(...step.flatMap(({ code, from, to }) => [{ code, productId: to }, { code, productId: from }]));
     try {
       await moveItems(prisma, chain, step, withDbRetry);
       out.rehomed += step.length;
@@ -521,6 +524,7 @@ export async function ingestCatalog({
     await withDbRetry('catalog snap insert', () => prisma.priceSnapshot.createMany({ data: chunk }));
     out.snapshots += chunk.length;
   }
+  touched.push(...toWrite.map((s) => ({ code: writeMappings ? s.chainItemcode ?? null : null, productId: s.productId })));
   try {
     await bumpLastSeen(prisma, pickSnapshotIdsToBump(seenUnchanged, latest), runStart, withDbRetry);
   } catch (e) {
@@ -578,6 +582,7 @@ export async function ingestCatalog({
   console.log(`   🗂️ catalog [${chain}]: ${out.created} created, ${out.existing} existing (+${out.mapped} newly mapped), ${out.snapshots} snapshots, ${out.unchanged} unchanged, ${out.errors} err (of ${out.total})`);
   if (out.sizeConflicts) console.log(`      ${out.sizeConflicts} shelf price(s) NOT recorded: SKU mapped to a product of another pack size`);
   console.log(`      provenance: ${out.stamped} stamped 'barcode', ${out.rebound} rebound by GTIN, ${out.rehomed} item(s) moved with their history${refreshFields ? `, ${out.refreshed} products refreshed` : ''}`);
+  if (!dryRun) await recountAfterImport(prisma, chain, touched, out.warnings, withDbRetry);
   await recordCatalogRun(prisma, chain, runStart, out, dryRun, sourceLabel);
   // Regular prices changed: expire the site's cached pages now (app/api/revalidate).
   if (!dryRun) await revalidateSite(`${chain} catalogue`);

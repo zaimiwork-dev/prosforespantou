@@ -34,7 +34,10 @@ vi.mock('../../lib/prisma.ts', () => {
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   } };
 });
-vi.mock('./revalidate-site.mjs', () => ({ revalidateSite: async () => {} }));
+// What the run does last, in order: the cards counted again (with what it touched), the site refreshed.
+const last = vi.hoisted(() => [] as { step: string; chain?: string; touched?: { code: string | null; productId: string | null }[] }[]);
+vi.mock('./comparison-marks.mjs', () => ({ recountAfterImport: async (_db: unknown, chain: string, touched: []) => { last.push({ step: 'count', chain, touched }); } }));
+vi.mock('./revalidate-site.mjs', () => ({ revalidateSite: async () => { last.push({ step: 'refresh' }); return true; } }));
 vi.mock('./item-barcodes.mjs', () => ({ recordItemBarcodes: async () => ({ rows: 0 }), recordItemNames: async () => ({ updated: 0 }) }));
 vi.mock('./aisle-memory.mjs', () => ({ checkAisles: async () => [] }));
 vi.mock('../../lib/barcode-products.ts', () => ({ productIdsByBarcode: async (_: unknown, codes: string[]) => db.products.filter((p) => p.barcode && codes.includes(p.barcode)).map((p) => [p.barcode, p.id]) }));
@@ -57,6 +60,7 @@ beforeEach(() => {
   db.moved = [];
   db.snapshots = [];
   db.offers = [];
+  last.length = 0;
 });
 const mappingOf = (code: string) => db.mappings.find((m) => m.chainItemcode === code)!;
 
@@ -128,6 +132,20 @@ describe('ingestCatalog: the store\'s own barcode corrects a mapping', () => {
     expect(out).toMatchObject({ rebound: 1, rehomed: 1 });
     expect(mappingOf('7')).toMatchObject({ productId: 'chicken', matchedVia: 'barcode' });
     expect(db.moved[1]).toEqual({ table: 'discounts', args: ['mymarket', ['7'], ['legumes'], ['chicken']] });
+  });
+});
+
+describe('ingestCatalog: the comparison on the cards', () => {
+  it('is counted again for every new regular price and every item that changed product, then the site is refreshed', async () => {
+    await ingestCatalog({ chain: 'mymarket', items: [...settled, chicken] });
+    const own = db.products.at(-1)!.id;
+    expect(last.map((x) => x.step)).toEqual(['count', 'refresh']);
+    expect(last[0].touched).toContainEqual({ code: '7', productId: own });
+    expect(last[0].touched).toContainEqual({ code: '7', productId: 'legumes' }); // it left this one
+    expect(last[0].touched).toContainEqual({ code: 's0', productId: 'p-s0' });
+    last.length = 0;
+    await ingestCatalog({ chain: 'mymarket', items: settled, dryRun: true });
+    expect(last).toEqual([]);
   });
 });
 

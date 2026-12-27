@@ -57,7 +57,10 @@ vi.mock('../../lib/prisma.ts', () => {
   const raw = async (sql: string, ...args: unknown[]) => (/UPDATE discounts/.test(sql) ? saved(...(args as Parameters<typeof saved>)) : /FROM price_snapshots/.test(sql) ? newest(...(args as Parameters<typeof newest>)) : []);
   return { default: new Proxy({ $disconnect: async () => {}, $queryRawUnsafe: raw } as Record<string, unknown>, { get: (o, k: string) => (o[k] ??= k === 'then' ? undefined : table(k)) }) };
 });
-vi.mock('./revalidate-site.mjs', () => ({ revalidateSite: async () => true }));
+// What the run does last, in order: the cards counted again (with what it touched), the site refreshed.
+const last = vi.hoisted(() => [] as { step: string; chain?: string; touched?: { code: string | null; productId: string | null }[] }[]);
+vi.mock('./comparison-marks.mjs', () => ({ recountAfterImport: async (_db: unknown, chain: string, touched: []) => { last.push({ step: 'count', chain, touched }); } }));
+vi.mock('./revalidate-site.mjs', () => ({ revalidateSite: async () => { last.push({ step: 'refresh' }); return true; } }));
 import prisma from '../../lib/prisma.ts';
 import * as pipeline from './ingest-offers.mjs';
 
@@ -78,6 +81,7 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   db.refuse = null;
+  last.length = 0;
   db.tables = {
     store: [{ id: 's', name: 'My Market' }],
     discount: [...items(100).map((i) => offer(i.chainItemcode)), offer('c1', { supermarket: 'ab' }), offer('c1', { source: 'leaflet' })],
@@ -113,6 +117,35 @@ describe('a run ends only what the store no longer lists', () => {
     db.tables = { discount: [] };
     await run({ items: items(5), dryRun: true });
     expect(Object.values(db.tables).flat()).toEqual([]);
+  });
+});
+
+describe('the comparison on the cards', () => {
+  const codes = () => last[0].touched!.map((t) => t.code).sort();
+
+  it('is counted again for what is new, changed or ended, before the site shows the new prices', async () => {
+    // The nine of the store that are filed under a product are saved together when nothing changed.
+    db.tables.discount = items(10).map((i, n) => offer(i.chainItemcode, { productId: `p${n}` }));
+    db.tables.chainProductMapping = items(10).map((i, n) => ({ id: `m${n}`, supermarket: 'mymarket', chainItemcode: i.chainItemcode, productId: `p${n}`, matchedVia: 'barcode' }));
+    db.tables.product = items(10).map((i, n) => ({ id: `p${n}`, name: i.name, unitInfo: null, barcode: null }));
+    const r = await run({ items: [...items(8), item(8, { price: 1.5 }), item(20)] });
+    expect([r.healthOk, r.deactivated, r.warnings]).toEqual([true, 1, []]);
+    expect(last.map((x) => x.step)).toEqual(['count', 'refresh']);
+    expect(last[0].chain).toBe('mymarket');
+    expect(codes()).toEqual(['c20', 'c8', 'c9']); // new, another price, ended
+    expect(last[0].touched).toContainEqual({ code: 'c9', productId: 'p9' });
+    expect(last[0].touched).toContainEqual({ code: 'c8', productId: 'p8' });
+  });
+
+  it('also after a run that missed a part: what it wrote is live', async () => {
+    db.tables.discount = [];
+    await run({ items: items(3), partial: true });
+    expect(codes()).toEqual(['c0', 'c1', 'c2']);
+  });
+
+  it('is left alone by a dry run', async () => {
+    await run({ items: items(5), dryRun: true });
+    expect(last).toEqual([]);
   });
 });
 

@@ -19,7 +19,7 @@ const HEADERS = {
 
 async function fetchHtml(url, label) {
   const res = await fetchWithBackoff(url, { headers: HEADERS }, { label });
-  if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`${label} HTTP ${res.status}`), { status: res.status });
   return res.text();
 }
 
@@ -80,19 +80,41 @@ export async function walkDepartments({ onPage, getHtml = fetchHtml, wait = () =
   log(`   ${departments.length} product departments discovered`);
   const problems = [];
 
+  // Products leave the shelves while we read: on 2026-12-27 the drinks had 33 pages at
+  // the start and 32 at the end, and page 33 answered 404. The department's first page
+  // says so. What moved up to the page before in the meantime is read there again.
+  const endedBefore = async (department, page, read) => {
+    await wait();
+    const now = readMaxPage(await getHtml(pageUrl(department.url, 1), `My Market ${department.name} page 1 again`), department.url);
+    if (now !== page - 1) return false;
+    await wait();
+    await read(now);
+    return true;
+  };
+
   for (const [i, department] of departments.entries()) {
     let found = 0;
     let stopped = false;
     let failed = false;
     try {
       let pages = null;
-      for (let page = 1; page <= maxPages; page++) {
+      const read = async (page) => {
         const html = await getHtml(pageUrl(department.url, page), `My Market ${department.name} page ${page}`);
         if (page === 1) {
           pages = readMaxPage(html, department.url);
           if (pages > maxPages) problems.push(`${department.name} has ${pages} pages; capped at ${maxPages}.`);
         }
-        const n = await onPage({ html, department, index: i + 1, count: departments.length, page, pages });
+        return onPage({ html, department, index: i + 1, count: departments.length, page, pages });
+      };
+      for (let page = 1; page <= maxPages; page++) {
+        let n;
+        try {
+          n = await read(page);
+        } catch (e) {
+          if (e.status !== 404 || page === 1 || !(await endedBefore(department, page, read))) throw e;
+          log(`\n   ${department.name}: ${page - 1} pages now, ${pages} when the reading began`);
+          break;
+        }
         if (n === 'stop') { stopped = true; break; }
         found += n;
         if (page >= pages) break;

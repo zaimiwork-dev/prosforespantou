@@ -4,7 +4,7 @@ Last rewritten: 2026-12-27. Keep this under two pages: **replace** what changed,
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (17) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 18,910 live offers, 71% with a price from another store.
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (17) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 19,247 live offers, 71% with a price from another store.
 
 | Store | How it is read |
 |---|---|
@@ -15,7 +15,7 @@ Website and app API are live (Vercel, Dublin). The Android app is ready as a tes
 
 Paper leaflets are read by an ordinary program: the PDFs hold real text with its place on the page (`lib/pdf-page.mjs`). A leaflet whose own numbers do not hold together is not used (`troublesOf`): expect that when a store changes its design. Then the run is red (Lidl's keeps the offers of its website); Discount Markt's lets Claude read the pages once, on the owner's subscription. Κρητικός is retired (owner). Wolt only adds product details.
 
-**A normal night (UTC):** imports 22:10–07:30 → product links, then shelves ~05:00 → «N καταστήματα / Φθηνότερο» counts and ranking 08:30 → every failed import runs once more 09:00 → 11:00 `data-check.yml` compares our data with the stores → 12:00 backup to Cloudflare R2, restored each time to prove it works. Vercel starts all of it on time (`lib/job-dispatch.ts`); GitHub's own timer comes hours late or not at all.
+**A normal night (UTC):** imports 22:10–07:30 → product links, then shelves ~05:00 → «N καταστήματα / Φθηνότερο» counts and ranking 08:30 (each import also counts again what it touched: `scripts/lib/comparison-marks.mjs`) → every failed import runs once more 09:00 → 11:00 `data-check.yml` compares our data with the stores → 12:00 backup to Cloudflare R2, restored each time to prove it works. Vercel starts all of it on time (`lib/job-dispatch.ts`); GitHub's own timer comes hours late or not at all.
 
 **The alarm** (`lib/alarm.ts` holds every limit): one e-mail to the owner when something is really broken, a reminder every three days, one when it is over. What mends itself the next night is never told. It needs `OWNER_EMAIL` at Vercel and GitHub; without it the run turns red instead.
 

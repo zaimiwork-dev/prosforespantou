@@ -5,6 +5,7 @@ vi.mock('@sentry/nextjs', () => ({ withServerActionInstrumentation: (_n: string,
 vi.mock('@/lib/prisma', () => ({ default: new Proxy({}, { get: (_t, k) => h.db[k as string] }) }));
 
 import { getPriceComparison } from '@/actions/get-price-comparison';
+import { countMarks, recountAfterImport, recountTouched } from '@/scripts/lib/comparison-marks.mjs';
 import { pairKeyOf } from './comparison-verdict';
 import { loadListPrices, type ListPricesReader } from './list-prices';
 import { loadRivals } from './store-comparison';
@@ -85,6 +86,27 @@ const linked = (readings: Row[], offers: Row[] = []): Case => ({
   verdicts: [verdict({ chain: 'ab', code: 'A' }, { chain: 'masoutis', code: 'M' })],
 });
 
+// Made-up stores: three records, up to three items a store, codes missing or old, every kind of verdict.
+const NAMES = [NAME, NAME, 'Μακαρόνια Misko Νο6 500γρ', 'Misko Μακαρόνια Νο6 1kg', 'Misko Μακαρόνια Νο10 500g', 'Misko Μακαρόνια Νο6 2x500g'];
+const random = (seed: number) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+const pickWith = (rnd: () => number) => <T>(a: T[]) => a[Math.floor(rnd() * a.length)];
+function randomCase(rnd: () => number): Case {
+  const pick = pickWith(rnd);
+  const items = CHAINS.flatMap((supermarket) => Array.from({ length: 1 + Math.floor(rnd() * 3) }, (_, k) => (
+    { productId: pick(['p1', 'p1', 'p2', 'p3']), supermarket, chainItemcode: `${supermarket}${k}`, itemName: rnd() < 0.9 ? pick(NAMES) : null })));
+  const side = (i: (typeof items)[number]) => ({ chain: i.supermarket, code: i.chainItemcode });
+  return {
+    items,
+    products: ['p1', 'p2', 'p3'].map((id, i) => ({ id, name: pick(NAMES), barcode: rnd() < 0.6 ? `520${i}` : null })),
+    offers: items.filter((_, i) => i === 0 || rnd() < 0.35).map((i, k) => (
+      { ...i, id: uuid(k), productName: i.itemName ?? NAME, discountedPrice: 1 + Math.floor(rnd() * 300) / 100, offerType: k > 0 && rnd() < 0.1 ? 'online' : null })),
+    readings: items.filter(() => rnd() < 0.8).map((i) => (
+      { ...i, chainItemcode: pick([null, null, 'OLD', i.chainItemcode, i.chainItemcode, i.chainItemcode]), price: 1 + Math.floor(rnd() * 900) / 100, recordedAt: day(1 + rnd() * 100), lastSeenAt: day(rnd() < 0.85 ? 0 : 40) })),
+    verdicts: items.flatMap((a, i) => items.slice(i + 1).filter((b) => a.supermarket !== b.supermarket && rnd() < 0.55)
+      .map((b) => verdict(side(a), side(b), pick(['same', 'same', 'different', 'unsure'])))),
+  };
+}
+
 describe('the other stores’ prices of an offer', () => {
   beforeEach(() => { h.db = {}; });
 
@@ -117,25 +139,10 @@ describe('the other stores’ prices of an offer', () => {
   });
 
   it('are the same on the page, in the lists and on the card, whatever the data', async () => {
-    let seed = 12345;
-    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
-    const pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)];
-    const names = [NAME, NAME, 'Μακαρόνια Misko Νο6 500γρ', 'Misko Μακαρόνια Νο6 1kg', 'Misko Μακαρόνια Νο10 500g', 'Misko Μακαρόνια Νο6 2x500g'];
+    const rnd = random(12345);
     let withRows = 0;
     for (let n = 0; n < 400; n++) {
-      const items = CHAINS.flatMap((supermarket) => Array.from({ length: 1 + Math.floor(rnd() * 3) }, (_, k) => (
-        { productId: pick(['p1', 'p1', 'p2', 'p3']), supermarket, chainItemcode: `${supermarket}${k}`, itemName: rnd() < 0.9 ? pick(names) : null })));
-      const side = (i: (typeof items)[number]) => ({ chain: i.supermarket, code: i.chainItemcode });
-      const c: Case = {
-        items,
-        products: ['p1', 'p2', 'p3'].map((id, i) => ({ id, name: pick(names), barcode: rnd() < 0.6 ? `520${i}` : null })),
-        offers: items.filter((_, i) => i === 0 || rnd() < 0.35).map((i, k) => (
-          { ...i, id: uuid(k), productName: i.itemName ?? NAME, discountedPrice: 1 + Math.floor(rnd() * 300) / 100, offerType: k > 0 && rnd() < 0.1 ? 'online' : null })),
-        readings: items.filter(() => rnd() < 0.8).map((i) => (
-          { ...i, chainItemcode: pick([null, null, 'OLD', i.chainItemcode, i.chainItemcode, i.chainItemcode]), price: 1 + Math.floor(rnd() * 900) / 100, recordedAt: day(1 + rnd() * 100), lastSeenAt: day(rnd() < 0.85 ? 0 : 40) })),
-        verdicts: items.flatMap((a, i) => items.slice(i + 1).filter((b) => a.supermarket !== b.supermarket && rnd() < 0.55)
-          .map((b) => verdict(side(a), side(b), pick(['same', 'same', 'different', 'unsure'])))),
-      };
+      const c = randomCase(rnd);
       fill(c);
       const page = await onPage(uuid(0));
       if (page.length > 0) withRows++;
@@ -143,5 +150,76 @@ describe('the other stores’ prices of an offer', () => {
       expect(await onCard(c, uuid(0)), `card, case ${n}`).toEqual(page);
     }
     expect(withRows).toBeGreaterThan(100);
+  });
+});
+
+// Until 2026-12-27 a card kept its «Φθηνότερο» for hours after another store became cheaper.
+describe('after an import the cards are counted again', () => {
+  type Mark = { id: string; comparisonCount: number; isCheapestInCluster: boolean };
+  const allOffers = () => (h.db as { discount: { findMany(a?: object): Promise<Row[]> } }).discount.findMany({ where: { isActive: true } });
+  const wholeCount = async () => new Map((await countMarks(h.db, await allOffers(), {}) as Mark[])
+    .map((m) => [m.id, `${m.comparisonCount} ${m.isCheapestInCluster}`]));
+  // Saves the marks as lib/update-offers does, into the case's own offers.
+  const saving = (c: Case) => {
+    h.db.$executeRawUnsafe = async (_sql: string, ids: string[], counts: string[], cheapest: string[]) => {
+      ids.forEach((id, i) => Object.assign(c.offers.find((o) => o.id === id)!, { comparisonCount: Number(counts[i]), isCheapestInCluster: cheapest[i] === 'true' }));
+      return ids.length;
+    };
+  };
+
+  it('as the whole count would, whatever the import changed', async () => {
+    const rnd = random(777);
+    const pick = pickWith(rnd);
+    let moved = 0;
+    let lies = 0;
+    for (let n = 0; n < 400; n++) {
+      const c = randomCase(rnd);
+      fill(c);
+      const before = await wholeCount();
+      for (const o of c.offers) { const [count, cheapest] = before.get(o.id as string)!.split(' '); Object.assign(o, { comparisonCount: Number(count), isCheapestInCluster: cheapest === 'true' }); }
+
+      // One store's import: a new price, an offer that ends, a new offer, another regular price.
+      const chain = pick(CHAINS);
+      const touched: { code: string | null; productId: string }[] = [];
+      for (const o of c.offers.filter((x) => x.supermarket === chain)) {
+        const what = pick(['price', 'price', 'end', 'nothing']);
+        if (what === 'nothing') continue;
+        Object.assign(o, what === 'price' ? { discountedPrice: 1 + Math.floor(rnd() * 300) / 100 } : { isActive: false });
+        touched.push({ code: o.chainItemcode as string, productId: o.productId as string });
+      }
+      const without = c.items.find((i) => i.supermarket === chain && !c.offers.some((o) => o.chainItemcode === i.chainItemcode));
+      if (without && rnd() < 0.7) {
+        c.offers.push({ ...without, id: uuid(90), productName: without.itemName ?? NAME, discountedPrice: 1 + Math.floor(rnd() * 100) / 100, comparisonCount: 0, isCheapestInCluster: false });
+        touched.push({ code: without.chainItemcode as string, productId: without.productId as string });
+      }
+      for (const r of c.readings.filter((x) => x.supermarket === chain && rnd() < 0.4)) {
+        r.price = 1 + Math.floor(rnd() * 400) / 100;
+        touched.push({ code: r.chainItemcode as string | null, productId: r.productId as string });
+      }
+
+      fill(c);
+      saving(c);
+      const right = await wholeCount();
+      const card = (o: Row) => `${o.comparisonCount} ${o.isCheapestInCluster}`;
+      const live = c.offers.filter((o) => o.isActive !== false);
+      moved += live.filter((o) => card(o) !== right.get(o.id as string)).length;
+      lies += live.filter((o) => o.isCheapestInCluster && right.get(o.id as string)!.endsWith('false')).length;
+      await recountTouched(h.db, chain, touched);
+      for (const o of live) expect(card(o), `case ${n}, ${o.supermarket} ${o.chainItemcode}`).toBe(right.get(o.id as string));
+    }
+    // Without the recount this many cards stayed wrong, so many of them a false «Φθηνότερο».
+    expect(moved).toBeGreaterThan(200);
+    expect(lies).toBeGreaterThan(20);
+  });
+
+  it('asks nothing when the import changed nothing', async () => {
+    expect(await recountTouched({}, 'ab', [])).toEqual({ offers: 0, changed: 0 });
+  });
+
+  it('never fails the import', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warnings: string[] = [];
+    await recountAfterImport({}, 'ab', [{ code: '1', productId: null }], warnings);
+    expect(warnings).toEqual([expect.stringContaining('was not counted again')]);
   });
 });

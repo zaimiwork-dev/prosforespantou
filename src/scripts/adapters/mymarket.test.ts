@@ -111,6 +111,39 @@ describe('fillFromDepartments', () => {
     expect(await fillFromDepartments(list as never, { walk: walkOf(true) as never, log: () => {} })).toMatchObject({ partial: true });
   });
 
+  // /b said 3 pages when the reading began; its page 3 answers 404.
+  const shrinking = (pagesAfter: number) => {
+    const asked: string[] = [];
+    const getHtml = async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname !== '/b') return shop()(url);
+      const n = Number(u.searchParams.get('page'));
+      asked.push(String(n));
+      if (n === 3) throw Object.assign(new Error('page 3 HTTP 404'), { status: 404 });
+      const last = asked.filter((p) => p === '1').length > 1 ? pagesAfter : 3;
+      return `<a href="?page=${last}">${last}</a>` + page(n, { list: ALL.slice(60) });
+    };
+    return { asked, walk: (o: object) => walkDepartments({ ...o, ...quiet, getHtml } as never) };
+  };
+
+  it('a department that got shorter while it was read is whole, and its last page is read again', async () => {
+    const list = await shortList();
+    const { asked, walk } = shrinking(2);
+    const out = await fillFromDepartments(list as never, { walk: walk as never, log: () => {} });
+    expect(out).toMatchObject({ partial: false, warnings: [] });
+    expect(out.cards).toHaveLength(120);
+    expect(asked).toEqual(['1', '2', '3', '1', '2']);
+  });
+
+  it('a page that is missing while the department still names it, or names far fewer, is a broken read', async () => {
+    const list = await shortList();
+    for (const after of [3, 1]) {
+      const out = await fillFromDepartments(list as never, { walk: shrinking(after).walk as never, log: () => {} });
+      expect(out.partial).toBe(true);
+      expect(out.warnings.join(' ')).toContain('HTTP 404');
+    }
+  });
+
   it('stays partial when a department comes back empty', async () => {
     const list = await read((n) => page(n, { list: ALL.slice(0, 119), total: 119 }));
     const getHtml = async (url: string) => (url.includes('/b?') ? '<html></html>' : shop()(url));
