@@ -98,9 +98,24 @@ export async function findLeaving(prisma, chain, items, mappings, retry = (_labe
  * What belongs to an item follows it to its new product: price history, offers,
  * the phones that watch it, the store's saved names for it. moves: [{ code, name,
  * from, to }]. Raw SQL: «ελέγχθηκε» (updated_at) stays the importer's.
+ *
+ * A transaction may last 5 seconds: 50 items of My Market took 5,1 on 2026-12-27
+ * and all stayed behind. A step that is too slow is done again as two halves.
  */
 export async function moveItems(prisma, chain, moves, retry = (_label, fn) => fn()) {
   if (moves.length === 0) return { readings: 0, offers: 0 };
+  try {
+    return await moveTogether(prisma, chain, moves, retry);
+  } catch (e) {
+    if (moves.length === 1 || !/expired transaction|P2028/.test(`${e.code ?? ''} ${e.message}`)) throw e;
+    const half = Math.ceil(moves.length / 2);
+    const a = await moveItems(prisma, chain, moves.slice(0, half), retry);
+    const b = await moveItems(prisma, chain, moves.slice(half), retry);
+    return { readings: a.readings + b.readings, offers: a.offers + b.offers };
+  }
+}
+
+async function moveTogether(prisma, chain, moves, retry) {
   const args = [chain, moves.map((m) => m.code), moves.map((m) => m.from), moves.map((m) => m.to)];
   const V = 'unnest($2::text[], $3::uuid[], $4::uuid[]) AS v(code, from_id, to_id)';
   const [readings, offers] = await retry('item homes: move', () => prisma.$transaction([

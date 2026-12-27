@@ -1,7 +1,7 @@
 // My Market adapter.
 //
-// Scrapes current offers from mymarket.gr's `/offers?page=N` listing and hands
-// them to the shared ingest pipeline. See ./CONTRACT.md.
+// Scrapes current offers from mymarket.gr's `/offers?page=N` listing and its
+// departments, and hands them to the shared ingest pipeline. See ./CONTRACT.md.
 //
 // Usage:
 //   node src/scripts/adapters/mymarket.mjs            # all is-on-offer items
@@ -17,6 +17,7 @@
 //   3. A card without any offer sign (no note, no regular price above the
 //      price) is skipped.
 //   4. The variant id of the cart form is the chainItemcode.
+//   5. The list leaves offers out, so every department page is read after it.
 //
 // No GTIN is exposed on the listing or product detail page — matching depends on
 // the chain-agnostic LLM resolver, same as AB and Sklavenitis.
@@ -28,6 +29,7 @@
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
 import { parseMyMarketCards } from '../lib/mymarket-cards.mjs';
+import { walkDepartments } from '../lib/mymarket-departments.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 import { wholeNumber } from '../lib/greek-number.mjs';
 import { whyPartial } from '../lib/whole-list.mjs';
@@ -53,8 +55,8 @@ const HEADERS = {
   Referer: 'https://www.mymarket.gr/',
 };
 
-// In the shop's own order a product can stand on two pages and another on none, the
-// same ones at every reading (2026-12-27: 5,413 of 5,607). Then the run is partial.
+// In the shop's own order a product can stand on two pages and another on none
+// (2026-12-27: 5,413 of 5,607): fillFromDepartments.
 // Never «sort=»: the store's robots.txt asks for that.
 async function fetchPage(pg) {
   const res = await fetchWithBackoff(`${BASE}?page=${pg}`, { headers: HEADERS }, { label: `My Market page ${pg}` });
@@ -150,12 +152,38 @@ export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_
   for (const w of why) log(`   ⚠️ ${w} This run is partial.`);
   const cards = [...byCode.values()];
   log(`   ${cards.length} offers across ${pages} pages, ${cards.filter((c) => c.webOnly).length} only online`);
-  return { cards, total, partial: why.length > 0, warnings: why };
+  // Every page came and could be read: what is missing, the list itself leaves out.
+  const readWell = !warnings.length && total != null && !Number.isFinite(limit);
+  return { cards, total, partial: why.length > 0, readWell, warnings: why };
+}
+
+/**
+ * The store's list of offers leaves some out, with the same card and regular price in
+ * their department (2026-12-27: 5,544 in the list, 5,860 in the departments; 62 of the
+ * 65 offers the last two runs had ended were still on). So the departments complete it every time,
+ * and a run that did not read them whole is partial: it ends no offer.
+ */
+export async function fillFromDepartments(list, { walk = walkDepartments, log = console.log } = {}) {
+  const byCode = new Map(list.cards.map((c) => [c.sku, c]));
+  const { problems } = await walk({
+    log,
+    onPage: ({ html }) => {
+      const cards = parseMyMarketCards(html);
+      for (const c of cards) if (c.onOffer && !byCode.has(c.sku)) byCode.set(c.sku, c);
+      return cards.length;
+    },
+  });
+  const cards = [...byCode.values()];
+  log(`   the departments add ${cards.length - list.cards.length} offers: ${cards.length}${problems.length ? ', but they were not read whole' : ''}`);
+  // Fewer than the store states, even so: not everything was seen.
+  const whole = !problems.length && cards.length >= list.total * WHOLE;
+  return { ...list, cards, partial: !whole, warnings: whole ? [] : [...list.warnings, ...problems] };
 }
 
 export async function runMyMarketAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {
   console.log(`🛒 My Market adapter${dryRun ? ' (DRY_RUN)' : ''}`);
-  const { cards, partial, warnings } = await collectOffers({ getPage: fetchPage, limit });
+  const list = await collectOffers({ getPage: fetchPage, limit });
+  const { cards, partial, warnings } = list.readWell ? await fillFromDepartments(list) : list;
 
   let offers = cards.map(toOfferItem).filter((it) => it && it.name && it.price > 0);
   if (offers.length > limit) offers = offers.slice(0, limit);

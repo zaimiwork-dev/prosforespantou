@@ -47,9 +47,19 @@ describe('revalidateSite', () => {
     expect(await run()).toBe(true);
     expect(calls.filter((c) => c.path === '/api/warm-lists')).toHaveLength(6);
     calls.length = 0;
-    answers = [500];
+    answers = [401];
     expect(await run()).toBe(true);
     expect(calls.map((c) => c.path)).toEqual(['/api/revalidate', '/api/warm-lists']);
+  });
+
+  it('asks again when the site ran out of time, three times at most', async () => {
+    answers = [504, ['feed-pools'], []];
+    expect(await run()).toBe(true);
+    expect(calls.map((c) => c.path)).toEqual(['/api/revalidate', '/api/warm-lists', '/api/warm-lists', '/api/warm-lists', '/']);
+    calls.length = 0;
+    answers = [504];
+    expect(await run()).toBe(true);
+    expect(calls.map((c) => c.path)).toEqual(['/api/revalidate', '/api/warm-lists', '/api/warm-lists', '/api/warm-lists']);
   });
 
   it('at night in Athens it only marks the lists', async () => {

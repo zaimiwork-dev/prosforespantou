@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { collectOffers } from './mymarket.mjs';
+import { collectOffers, fillFromDepartments } from './mymarket.mjs';
+import { walkDepartments } from '../lib/mymarket-departments.mjs';
 
 const card = (id: number, price = '<span class="teaser-display-price"><span class="teaser-display-price-whole">2</span><span class="teaser-display-price-fraction">10</span></span>') => `
 <article data-id="x${id}" data-product="${id}" data-google-analytics-item-value="${JSON.stringify({ id: `ga${id}`, name: `Σαλάμι ${id} 200gr`, price: '2.1', brand: 'B', category: 'C1' }).replace(/"/g, '&quot;')}">
@@ -74,5 +75,55 @@ describe('collectOffers', () => {
     const changed = (n: number) => page(n).replace(/(data-product="\d*[02468]"[^>]*?) 200gr([\s\S]*?)teaser-display-price"/g, '$1$2new-price-box"');
     const r = await read(changed);
     expect(r).toMatchObject({ offers: 60, partial: true, warnings: ['Only 60 of 120 cards could be read: did the shop change them?'] });
+  });
+});
+
+describe('fillFromDepartments', () => {
+  const tree = '<h2><a href="/offers">Προσφορές</a></h2><h2><a href="/a">Α</a></h2><h2><a href="/b">Β</a></h2>';
+  const links = '<a href="?page=2">2</a>';
+  const shop = (broken = false) => async (url: string) => {
+    if (url.includes('categories-tree')) return tree;
+    const u = new URL(url);
+    const n = Number(u.searchParams.get('page'));
+    if (u.pathname === '/a') return links + page(n, { list: ALL.slice(0, 60) });
+    if (broken) throw new Error('HTTP 502');
+    return links + page(n, { list: ALL.slice(60) });
+  };
+  const walkOf = (broken?: boolean) => (o: object) => walkDepartments({ ...o, ...quiet, getHtml: shop(broken) } as never);
+  // Page 2 repeats ten products of page 1, so ten others never come.
+  const shortList = () => read((n) => page(n, { but: { 2: ALL.slice(25, 60) } }));
+
+  it('completes a list that repeats products and leaves others out', async () => {
+    const list = await shortList();
+    expect(list).toMatchObject({ offers: 110, partial: true, readWell: true });
+    const whole = await fillFromDepartments(list as never, { walk: walkOf() as never, log: () => {} });
+    expect(whole).toMatchObject({ partial: false, warnings: [] });
+    expect(whole.cards).toHaveLength(120);
+  });
+
+  it('adds what a list that looks whole left out, and then needs the departments whole too', async () => {
+    // The store says 119 and lists 119: nothing in the list tells that one is missing.
+    const list = await read((n) => page(n, { list: ALL.slice(0, 119), total: 119 }));
+    expect(list).toMatchObject({ offers: 119, partial: false, readWell: true });
+    const whole = await fillFromDepartments(list as never, { walk: walkOf() as never, log: () => {} });
+    expect(whole).toMatchObject({ partial: false, warnings: [] });
+    expect(whole.cards).toHaveLength(120);
+    expect(await fillFromDepartments(list as never, { walk: walkOf(true) as never, log: () => {} })).toMatchObject({ partial: true });
+  });
+
+  it('stays partial when a department comes back empty', async () => {
+    const list = await read((n) => page(n, { list: ALL.slice(0, 119), total: 119 }));
+    const getHtml = async (url: string) => (url.includes('/b?') ? '<html></html>' : shop()(url));
+    const walk = (o: object) => walkDepartments({ ...o, ...quiet, getHtml } as never);
+    const out = await fillFromDepartments(list as never, { walk: walk as never, log: () => {} });
+    expect(out.partial).toBe(true);
+    expect(out.warnings).toEqual(['Β returned 0 products.']);
+  });
+
+  it('stays partial when a department breaks off, and is not for a page that failed', async () => {
+    const half = await fillFromDepartments((await shortList()) as never, { walk: walkOf(true) as never, log: () => {} });
+    expect(half.partial).toBe(true);
+    expect(half.warnings.join(' ')).toContain('HTTP 502');
+    expect((await read((n) => { if (n === 3) throw new Error('page 3 HTTP 500'); return page(n); })).readWell).toBe(false);
   });
 });

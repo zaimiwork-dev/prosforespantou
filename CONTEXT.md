@@ -1,10 +1,10 @@
 # Where the project stands
 
-Last rewritten: 2026-12-26. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
+Last rewritten: 2026-12-27. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (17) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** Christmas Day 2026: 17,592 live offers (Discount Markt has none between two leaflets), 70% with a price from another store.
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (17) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 18,910 live offers, 71% with a price from another store.
 
 | Store | How it is read |
 |---|---|
@@ -28,7 +28,7 @@ Paper leaflets are read by an ordinary program: the PDFs hold real text with its
 - **Prices per kilo** are worked out from today's price and checked against the one the store prints (`pack-info.ts`, `offer-unit.ts`): total weight, detergents per wash, eggs per egg. A tin may state its weight with or without the water (`sameTin`). Where a product's size field contradicts its name, the name is right (`recordSize`). Γαλαξίας is the hard one: wholesale counts, cut-off names, food by the kilo that does not say so, 1,13 € for «no price» (`lib/galaxias-*.mjs`).
 - **Shelves** (`browse-tree.ts`, `shelf-aisles.ts`): the aisle where each store keeps an item corrects its name; one vote per store, a broad aisle alone decides nothing. An offer stands in the department of its product's shelf on every screen (`shelf-department.ts`). Aisles learn from the products on them, so one new word pulls neighbours along: list everything that moves and read it (`.local-scratch/shelf-diff/`: `places-now.mjs`, `moved-all.mjs`). The nightly run writes nothing when over 5% would change category; after a change of the rules run `backfill-browse.mts` once with `APPLY=1 FORCE=1`.
 - **Photos:** only the item that IS the product gives it a photo: its barcode, the item it was made from, or the very same name and size (`lib/product-photos.mjs`). Leaflet items: the store's own website, another store's photo of the same product and maker, a whole one out of the leaflet, one with a corner missing only until something better appears (`photoRank`).
-- **A site can close or break a page off halfway** (Σκλαβενίτης, My Market, 12-25): the first is told as such, the second is asked for again (`lib/polite-http.mjs`).
+- **A site can close or break a page off halfway** (Σκλαβενίτης, My Market, 12-25): the first is told as such, the second is asked for again (`lib/polite-http.mjs`). Bazaar shows everyone a robot check now and then (12-27, some hours): we wait, the retry at 09:00 UTC read it whole.
 - **The home is filled per store,** or who follows one store sees half-empty rows (`lib/feed-sections.ts`); «Τα βασικά» go by shelf, not by a word in the name (`lib/weekly-essentials.ts`).
 - **The free database** has a small allowance of fast processor time: after heavy work the same query takes 20 times longer until it recovers. Shared lists answer with the previous copy while a new one is built (`shared-list.ts`, `warm-lists.ts`). Web servers and importers share 15 connections: watch the imports for `ECHECKOUTTIMEOUT`.
 
@@ -50,7 +50,7 @@ Smaller things, when they fit:
 ## Waiting for the owner
 
 - **Σκλαβενίτης was last read on 12-23:** the PC that reads it needs a Greek connection. Its offers run out on 01-06.
-- **The big batch and the review of all the code** go live on 12-27; the corrections of stored data and the imports follow in the order of `.local-scratch/HANDOVER-1224.md`. What was rehearsed and what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`. The scanner patch needs a merge by hand (4 files).
+- **Two corrections that delete rows of the price history:** 3,199 «ordinary» prices of Lidl that were not, and 17 of Γαλαξίας («1,13 €» for «no price»). Scripts with a backup file are ready (`.local-scratch/HANDOVER-1224.md`, steps 4 and 5). The rest of the big batch and of the code review went live on 12-27; what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`. The scanner patch needs a merge by hand (4 files).
 - Google Play account ($25) and 12 Android testers for 14 days in a row: the longest wait before launch. Drafts: `.local-scratch/play/`.
 - In Supabase: replace the publishable key, or switch the Data API off (nothing of ours uses it).
 - Supabase Pro ($25/month): **not now** (no budget). Bring it up when real users arrive, when the database passes 450 of its 500 MB (394 on 12-24, about 1 MB more a day; the alarm tells; `rebuild-indexes.mjs` wins some back), or when Supabase sends a warning.
@@ -72,6 +72,6 @@ Smaller things, when they fit:
 - Free plans have monthly limits: Vercel counts reads (1,000,000) and writes (200,000) of ready-made lists in 8 KB pieces, Supabase 5 GB of data read. Only the two «Usage» pages show the real numbers.
 - After a quiet spell the server needs a few seconds to wake; a timer inside the database prevents it (`ensure-keep-awake.mjs`, `OFF=1` removes it). GitHub's own timer is too late for that.
 - The robots.txt of My Market and of ΑΒ ask automated visitors not to use their search, My Market's also not to sort or filter its lists, Bazaar's not to sort its lists or change their length; nothing of ours does. Product and list pages are allowed.
-- My Market's list of offers can repeat products and leave others out (12-27: 194 of 5,607). Above 2% the run counts as partial and ends no offer that night. If it lasts: its department pages are complete in their own order.
+- My Market's list of offers leaves some out, which its department pages show with the same card and regular price (12-27: 5,544 in the list, 5,860 in the departments). So the importer reads the departments too, every time (`lib/mymarket-departments.mjs`), and ends offers only when it read them whole.
 - Σκλαβενίτης and Market In print no barcodes on their pages, Discount Markt no barcodes and no item codes. Market In and Lidl have no barcode search. My Market's search put one cream cheese on 41 barcodes: an item with more than 8 proves nothing (`usableBarcodes`).
 - Testers: five personas with their own phone (`.local-scratch/testers/`, `BRIEF.md`); their phones block every write to the live database.

@@ -18,6 +18,7 @@ async function warmLists(secret, since) {
   const t0 = Date.now();
   const seconds = () => ((Date.now() - t0) / 1000).toFixed(1);
   let left = [];
+  let failed = 0;
   // A list built in the first second may share a database read that began
   // before the refresh (READ_SHARE_MS in src/lib/live-offers.ts).
   await sleep(1_500);
@@ -28,7 +29,14 @@ async function warmLists(secret, since) {
       body: JSON.stringify({ since }),
       signal: AbortSignal.timeout(90_000),
     });
-    if (!res.ok) throw new Error(`warm-lists HTTP ${res.status}`);
+    // The site stops a build after 60 seconds (504), but keeps the lists that were
+    // ready: asked again, it goes on from there. Giving up here left the rest to
+    // the next visitor, who waited 19 seconds for the home page (2026-12-27).
+    if (!res.ok) {
+      if (res.status < 500 || ++failed === 3) throw new Error(`warm-lists HTTP ${res.status}`);
+      await sleep(5_000);
+      continue;
+    }
     left = (await res.json()).old;
     if (left.length === 0) break;
     await sleep(5_000);

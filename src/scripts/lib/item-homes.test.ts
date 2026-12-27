@@ -98,6 +98,29 @@ describe('moveItems', () => {
     }
   });
 
+  it('a step too slow for one transaction is done again as two halves, any other failure is not', async () => {
+    const moves = ['1', '2', '3', '4', '5'].map((code) => ({ code, name: code, from: LENTIL, to: CHICKEN }));
+    const done: string[][] = [];
+    let error = 'A commit cannot be executed on an expired transaction.';
+    let codes: string[] = [];
+    let transactions = 0;
+    const db = {
+      $executeRawUnsafe: (_sql: string, ...args: unknown[]) => { codes = args[1] as string[]; return Promise.resolve(1); },
+      $transaction: async (ops: Promise<number>[]) => {
+        transactions++;
+        if (codes.length > 2) throw new Error(error);
+        done.push(codes);
+        return Promise.all(ops);
+      },
+    };
+    expect(await moveItems(db, 'mymarket', moves)).toEqual({ readings: 3, offers: 3 });
+    expect(done).toEqual([['1', '2'], ['3'], ['4', '5']]);
+    transactions = 0;
+    error = 'permission denied';
+    await expect(moveItems(db, 'mymarket', moves)).rejects.toThrow('permission denied');
+    expect(transactions).toBe(1);
+  });
+
   it('nothing to move asks nothing', async () => {
     expect(await moveItems({}, 'ab', [])).toEqual({ readings: 0, offers: 0 });
   });
