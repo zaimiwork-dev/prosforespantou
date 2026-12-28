@@ -111,6 +111,27 @@ describe('fillFromDepartments', () => {
     expect(await fillFromDepartments(list as never, { walk: walkOf(true) as never, log: () => {} })).toMatchObject({ partial: true });
   });
 
+  // The store lists them among its offers, but the card does not say yet what the offer is.
+  const unsigned = (html: string, ids: number[]) => ids.reduce((h, id) => h.replace(card(id), card(id).replace(' is-on-offer', '').replace('SUPER ΤΙΜΗ', '')), html);
+
+  it('products listed without an offer sign are not shown, and do not make a whole reading partial', async () => {
+    const list = await read((n) => unsigned(page(n), [3, 40, 41, 90, 110]));
+    expect(list).toMatchObject({ offers: 115, partial: false, readWell: true });
+    const out = await fillFromDepartments(list as never, { walk: (async () => ({ problems: [] })) as never, log: () => {} });
+    expect(out).toMatchObject({ partial: false, warnings: [] });
+    expect(out.cards).toHaveLength(115);
+  });
+
+  it('products that neither the list nor the departments show make it partial, and it says how many', async () => {
+    const list = await shortList(); // 110 of 120
+    const out = await fillFromDepartments(list as never, { walk: (async () => ({ problems: [] })) as never, log: () => {} });
+    expect(out).toMatchObject({ partial: true, warnings: ['Read 110 of the 120 products the store lists.'] });
+    // Those without a sign fill no gap: 110 are read, five of them without.
+    const blank = await read((n) => unsigned(page(n, { but: { 2: ALL.slice(25, 60) } }), [3, 40, 41, 90, 110]));
+    expect(await fillFromDepartments(blank as never, { walk: (async () => ({ problems: [] })) as never, log: () => {} }))
+      .toMatchObject({ partial: true, warnings: ['Read 110 of the 120 products the store lists.'] });
+  });
+
   // /b said 3 pages when the reading began; its page 3 answers 404.
   const shrinking = (pagesAfter: number) => {
     const asked: string[] = [];

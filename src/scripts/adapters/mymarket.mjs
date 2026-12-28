@@ -98,7 +98,7 @@ const WHOLE = 0.98; // a few sell out while we read: 6,186 of 6,187 on 2026-12-2
 const READABLE = 0.9; // of the cards on the pages; with fewer the shop has changed them
 
 /**
- * The whole list, page by page: { cards: those on offer, total, partial, warnings }.
+ * The whole list, page by page: { cards: those on offer, codes: every card read, total, partial, warnings }.
  * The store states how many products it lists. While it says more follow, a page
  * with a card too few is not the end; and a walk that ends short of that number is
  * partial, so that it ends no offer. (Σκλαβενίτης, 2026-12-07: one short page ended
@@ -154,7 +154,7 @@ export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_
   log(`   ${cards.length} offers across ${pages} pages, ${cards.filter((c) => c.webOnly).length} only online`);
   // Every page came and could be read: what is missing, the list itself leaves out.
   const readWell = !warnings.length && total != null && !Number.isFinite(limit);
-  return { cards, total, partial: why.length > 0, readWell, warnings: why };
+  return { cards, codes: readable, total, partial: why.length > 0, readWell, warnings: why };
 }
 
 /**
@@ -162,6 +162,11 @@ export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_
  * their department (2026-12-27: 5,544 in the list, 5,860 in the departments; 62 of the
  * 65 offers the last two runs had ended were still on). So the departments complete it every time,
  * and a run that did not read them whole is partial: it ends no offer.
+ *
+ * What the store states is what it lists, with or without an offer sign, so that is what
+ * is counted. On Monday 2026-12-28 at 02:30 it listed 138 of 6,008 with the sign still
+ * blank (their own pages had it): counting offers only, a whole reading came out partial
+ * and 26 ended offers stayed on. Without a sign nothing says what the offer is: not shown.
  */
 export async function fillFromDepartments(list, { walk = walkDepartments, log = console.log } = {}) {
   const byCode = new Map(list.cards.map((c) => [c.sku, c]));
@@ -175,9 +180,11 @@ export async function fillFromDepartments(list, { walk = walkDepartments, log = 
   });
   const cards = [...byCode.values()];
   log(`   the departments add ${cards.length - list.cards.length} offers: ${cards.length}${problems.length ? ', but they were not read whole' : ''}`);
+  const unsigned = [...list.codes].filter((code) => !byCode.has(code)).length;
+  if (unsigned) log(`   ${unsigned} listed without an offer sign: not shown`);
   // Fewer than the store states, even so: not everything was seen.
-  const whole = !problems.length && cards.length >= list.total * WHOLE;
-  return { ...list, cards, partial: !whole, warnings: whole ? [] : [...list.warnings, ...problems] };
+  const why = whyPartial({ read: cards.length + unsigned, stated: list.total, mayMiss: list.total * (1 - WHOLE), problems });
+  return { ...list, cards, partial: why.length > 0, warnings: why };
 }
 
 export async function runMyMarketAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {
