@@ -139,6 +139,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
   const muted = isEnded({ isActive: offer.active, validUntil: offer.validUntil });
   const struck = offer.originalPrice != null;
   const usual = usualPriceOf(offer);
+  const shelf = offer.aisle || (offer.category !== 'Άλλο' ? offer.category : null);
   // Same badge rule as the card: «−N%», else the chain's own sticker, else ΜΟΝΟ.
   const badge = offer.percent
     ? `−${offer.percent}%`
@@ -180,8 +181,8 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
         ) : null}
       </View>
 
-      {/* The product's own shelf when known («ΕΝΕΡΓΕΙΑΚΑ & ΙΣΟΤΟΝΙΚΑ», not «ΚΑΒΑ» — round 8). */}
-      {offer.aisle || offer.category ? <Text style={styles.eyebrow}>{(offer.aisle || offer.category).toLocaleUpperCase('el')}</Text> : null}
+      {/* The product's own shelf when known («ΕΝΕΡΓΕΙΑΚΑ & ΙΣΟΤΟΝΙΚΑ», not «ΚΑΒΑ» — round 8); «ΑΛΛΟ» says nothing. */}
+      {shelf ? <Text style={styles.eyebrow}>{shelf.toLocaleUpperCase('el')}</Text> : null}
       <Text style={styles.name}>{offer.title || offer.name}</Text>
       {offer.size ? <Text style={styles.size}>{offer.size}</Text> : null}
 

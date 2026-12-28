@@ -37,6 +37,14 @@
         {
           "color": "#0F5132"
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Η κάμερα διαβάζει το barcode ενός προϊόντος, για να δεις πόσο κάνει σε κάθε κατάστημα. Δεν κρατάμε φωτογραφίες.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {

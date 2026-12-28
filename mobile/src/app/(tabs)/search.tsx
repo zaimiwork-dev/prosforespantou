@@ -26,6 +26,7 @@ import { DealCardView } from '@/components/deal-card';
 import { Chip } from '@/components/chip';
 import { isOutdated, keptAfterFailure, shouldRenew } from '@/components/offers-age';
 import { useComingBack } from '@/components/use-coming-back';
+import { BarcodeIcon } from '@/components/scan/barcode-icon';
 import { GridSkeleton } from '@/components/ui/skeleton';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { showToast } from '@/components/ui/toast';
@@ -378,7 +379,12 @@ export default function SearchScreen() {
           <Pressable onPress={clear} accessibilityRole="button" accessibilityLabel="Καθαρισμός" hitSlop={8} style={styles.clear}>
             <Text style={styles.clearText}>×</Text>
           </Pressable>
-        ) : null}
+        ) : (
+          // The scanner (app/scan.tsx), as long as nothing is typed.
+          <Pressable onPress={() => router.push('/scan')} accessibilityRole="button" accessibilityLabel="Σκανάρισμα barcode" hitSlop={8} style={styles.clear}>
+            <BarcodeIcon size={26} color={C.brandText} />
+          </Pressable>
+        )}
       </View>
       {done && results.length > 0 && noStrong && catalog?.q === searched && catalog.rows.length > 0 ? (
         <View style={styles.noOffer}>

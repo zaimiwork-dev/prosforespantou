@@ -1,10 +1,10 @@
 # Where the project stands
 
-Last rewritten: 2026-12-27. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
+Last rewritten: 2026-12-28. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (17) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 19,247 live offers, 71% with a price from another store.
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (19, the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 19,247 live offers, 71% with a price from another store.
 
 | Store | How it is read |
 |---|---|
@@ -37,7 +37,7 @@ Paper leaflets are read by an ordinary program: the PDFs hold real text with its
 **The app is the top priority (owner).** Website-only work waits unless something is broken; data and API work counts when the app shows it. Agreed on 12-23, one at a time:
 
 1. **Σκλαβενίτης without the laptop**, then its other areas: we read the list of one warehouse, ~7,700 products. Until then: VPN off at night.
-2. **A barcode scanner in the app** is built and tested apart from this code (`.local-scratch/scanner.patch`) and waits for the owner. After it: what a shopper sees for a code no store publishes.
+2. **The barcode scanner** (`mobile/src/app/scan.tsx`, `lib/barcode-scan.ts`, `/api/v1/barcodes/[code]`) went out on 12-28 and has not been tried on a real phone: camera, bad light, the permission question, the keyboard. After that: what a shopper sees for a code no store publishes.
 3. **The leaflets that are pictures:** My Market's (36 of 42 pages), Μασούτης' and Market In's. Their websites list nearly everything in them; at Μασούτης about 150 printed items, one in six, are not sold online and so are missing. An ordinary text reader comes first, checked by the leaflet's own sums; no AI.
 4. **Prices that fall without any label:** on 12-24 about 800 products stood below their lowest price of the month (ΑΒ 377, Market In 226, Μασούτης 132). «Έπεσε η τιμή» in the app is a decision for the owner; first read ΑΒ's «price marks» in the log of its catalogue run.
 
@@ -50,7 +50,7 @@ Smaller things, when they fit:
 ## Waiting for the owner
 
 - **Σκλαβενίτης was last read on 12-23:** the PC that reads it needs a Greek connection. Its offers run out on 01-06.
-- **Two corrections that delete rows of the price history:** 3,199 «ordinary» prices of Lidl that were not, and 17 of Γαλαξίας («1,13 €» for «no price»). Scripts with a backup file are ready (`.local-scratch/HANDOVER-1224.md`, steps 4 and 5). The rest of the big batch and of the code review went live on 12-27; what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`. The scanner patch needs a merge by hand (4 files).
+- **Two corrections that delete rows of the price history:** 3,199 «ordinary» prices of Lidl that were not, and 17 of Γαλαξίας («1,13 €» for «no price»). Scripts with a backup file are ready (`.local-scratch/HANDOVER-1224.md`, steps 4 and 5). The rest of the big batch and of the code review went live on 12-27; what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`.
 - Google Play account ($25) and 12 Android testers for 14 days in a row: the longest wait before launch. Drafts: `.local-scratch/play/`.
 - In Supabase: replace the publishable key, or switch the Data API off (nothing of ours uses it).
 - Supabase Pro ($25/month): **not now** (no budget). Bring it up when real users arrive, when the database passes 450 of its 500 MB (394 on 12-24, about 1 MB more a day; the alarm tells; `rebuild-indexes.mjs` wins some back), or when Supabase sends a warning.

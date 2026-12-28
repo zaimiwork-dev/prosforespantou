@@ -53,3 +53,22 @@ export function isUniversalGtin(raw: unknown): boolean {
     ? !/^[02]/.test(number) // EAN-8 0/2: restricted circulation
     : !/^(2|0[245]|98|99)/.test(number); // in-store, UPC 2 weight / 4 in-store / 5 coupon, coupons/receipts
 }
+
+/** A whole barcode, a store's own included: 8, 12, 13 or 14 digits whose last one checks the rest. */
+export function isWholeBarcode(raw: unknown): boolean {
+  const code = String(raw ?? '').trim();
+  return /^(\d{8}|\d{12,14})$/.test(code) && code.replace(/^0+/, '').length >= 7 && checkDigitOk(code);
+}
+
+/** The short American code (UPC-E) in full: it is a 12-digit one with its run of zeros left out. */
+export function expandUpcE(raw: unknown): string | null {
+  const m = /^([01])(\d)(\d)(\d)(\d)(\d)(\d)(\d)$/.exec(String(raw ?? '').trim());
+  if (!m) return null;
+  const [, n, a, b, c, d, e, f, check] = m;
+  const body = f <= '2' ? `${a}${b}${f}0000${c}${d}${e}`
+    : f === '3' ? `${a}${b}${c}00000${d}${e}`
+    : f === '4' ? `${a}${b}${c}${d}00000${e}`
+    : `${a}${b}${c}${d}${e}0000${f}`;
+  const full = `${n}${body}${check}`;
+  return checkDigitOk(full) ? full : null;
+}

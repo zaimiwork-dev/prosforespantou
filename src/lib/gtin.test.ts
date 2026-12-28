@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agreedGtin, gtinForms, isUniversalGtin } from './gtin.ts';
+import { agreedGtin, expandUpcE, gtinForms, isUniversalGtin, isWholeBarcode } from './gtin.ts';
 
 describe('isUniversalGtin', () => {
   it('refuses all-zero placeholders', () => {
@@ -69,5 +69,28 @@ describe('one number, several spellings (2026-12-25)', () => {
   it('never finds anything else by a private code', () => {
     expect(gtinForms('0000021011337')).toEqual(['0000021011337']);
     expect(gtinForms('21011337')).toEqual(['21011337']);
+  });
+});
+
+describe('isWholeBarcode', () => {
+  it('a barcode read or typed whole, a store\'s own included', () => {
+    for (const c of ['5449000345172', '070177050610', '0070177050610', '96385074', '2101368000003', '00070177050610']) expect(isWholeBarcode(c), c).toBe(true);
+  });
+  it('a digit wrong, missing or extra; a placeholder', () => {
+    for (const c of ['5449000345173', '449000345172', '54490003451720', '9638507', '00000000', '0000000000000', 'abc', '', null]) expect(isWholeBarcode(c), String(c)).toBe(false);
+  });
+});
+
+describe('expandUpcE', () => {
+  it('the short American code in full', () => {
+    expect(expandUpcE('04252614')).toBe('042100005264');
+    expect(expandUpcE('06543217')).toBe('065100004327');
+    expect(expandUpcE('01234565')).toBe('012345000065');
+    // Two Coca-Cola cans.
+    expect(expandUpcE('04904500')).toBe('049000000450');
+    expect(expandUpcE('04963406')).toBe('049000006346');
+  });
+  it('not one', () => {
+    for (const c of ['96385074', '0425261', '', null, '04252615']) expect(expandUpcE(c), String(c)).toBe(null);
   });
 });

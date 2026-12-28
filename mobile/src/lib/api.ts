@@ -157,6 +157,12 @@ export type ItemResponse = {
   timeline: PriceTimeline | null;
 };
 
+// GET /api/v1/barcodes/:code — the scanner (added 2026-12-24): the product whose
+// pack carries this number, with its prices as on its own page. Empty: we do not
+// hold the number. More than one only when stores disagree about what it is.
+export type ScannedItem = ItemResponse['item'] & { prices: PricePoint[] };
+export type BarcodeResponse = { code: string; items: ScannedItem[] };
+
 // GET /api/v1/suggest — completions while typing (src/lib/suggest.ts on the server).
 export type SuggestResponse = {
   query: string;
@@ -296,6 +302,7 @@ export const api = {
     send<{ ok: true }>('POST', '/reports', body),
   item: (chain: string, code: string, signal?: AbortSignal) =>
     get<ItemResponse>(`/items/${encodeURIComponent(chain)}/${encodeURIComponent(code)}`, signal),
+  barcode: (code: string, signal?: AbortSignal) => get<BarcodeResponse>(`/barcodes/${encodeURIComponent(code)}`, signal),
   // «Ειδοποίησέ με» (lib/alerts): the phone registers once, then keeps watches.
   registerDevice: (platform: 'android' | 'ios' | 'web') => send<{ deviceId: string }>('POST', '/devices', { platform }),
   setPushToken: (deviceId: string, pushToken: string | null) =>

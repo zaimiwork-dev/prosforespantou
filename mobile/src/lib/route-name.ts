@@ -13,6 +13,7 @@ const NAMED: Record<string, string> = {
   browse: 'browse',
   products: 'products',
   settings: 'settings',
+  scan: 'scan',
   'my-stores': 'my-stores',
   onboarding: 'onboarding',
 };

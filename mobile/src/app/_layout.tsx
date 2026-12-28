@@ -64,6 +64,7 @@ export default function RootLayout() {
           <Stack.Screen name="essentials" options={{ title: 'Τα βασικά της εβδομάδας' }} />
           <Stack.Screen name="popular" options={{ title: 'Τα πιο δημοφιλή' }} />
           <Stack.Screen name="for-you" options={{ title: 'Για σένα' }} />
+          <Stack.Screen name="scan" options={{ title: 'Σκανάρισμα', headerShown: false }} />
           <Stack.Screen name="settings" options={{ title: 'Ρυθμίσεις' }} />
           <Stack.Screen name="my-stores" options={{ title: 'Τα καταστήματά μου' }} />
         </Stack.Protected>
