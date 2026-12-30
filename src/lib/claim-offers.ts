@@ -15,6 +15,7 @@
 
 import type { PrismaClient } from '@prisma/client';
 import { isPriceForAll } from './offer-kinds.ts';
+import { PRICE_SEEN } from './price-timeline.ts';
 
 export type ClaimedOffer = {
   price: number;
@@ -67,9 +68,9 @@ export async function claimOffers(db: Db, { chain, rawName, productId, category 
     const last = await db.priceSnapshot.findFirst({
       where: { productId, supermarket: chain, OR: [{ chainItemcode: o.chainItemcode }, { chainItemcode: null }] },
       orderBy: { recordedAt: 'desc' },
-      select: { price: true },
+      select: { price: true, kind: true },
     });
-    if (last?.price === o.price) continue;
+    if (last?.price === o.price && last.kind !== PRICE_SEEN) continue;
     await db.priceSnapshot.create({
       data: {
         productId,

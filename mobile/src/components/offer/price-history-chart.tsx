@@ -13,6 +13,7 @@ import { formatPrice } from '@/lib/format';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 import {
   RANGES,
+  SEEN_LEGEND,
   UNRELIABLE_LINE,
   chartLabel,
   domainFor,
@@ -78,6 +79,8 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
   const pan = useDragPick(m.d, m.segs, left + INSET, plotW, setTouch);
   const hasEstimate = m.segs.some((s) => s.estimate);
   const hasOffer = m.segs.some((s) => s.kind === 'offer');
+  const hasRegular = m.segs.some((s) => s.kind === 'regular');
+  const hasSeen = m.segs.some((s) => s.kind === 'seen');
 
   const headline = headlineFor(timeline, formatPrice, now);
   const note = footnote(timeline, now);
@@ -97,7 +100,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
         {touch ? (
           <Text style={styles.readoutText}>
             <Text style={styles.readoutStrong}>{formatPrice(touch.price)}</Text>
-            {`  ${formatDay(touch.at, now)} · ${pickLabel(touch)}`}
+            {`  ${[formatDay(touch.at, now), pickLabel(touch)].filter(Boolean).join(' · ')}`}
           </Text>
         ) : (
           <Text style={styles.hint}>Πάτησε και σύρε στο γράφημα</Text>
@@ -125,13 +128,15 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
               })}
               {m.segs.map((s, i) => {
                 const prev = m.segs[i - 1];
-                if (!prev || prev.to !== s.from) return null;
+                if (!prev || prev.to !== s.from || prev.kind === 'seen' || s.kind === 'seen') return null;
                 const x = px(s.from);
                 return <Line key={`r${i}`} x1={x} x2={x} y1={py(prev.price)} y2={py(s.price)} stroke={C.ink3} strokeWidth={1.5} />;
               })}
               {m.segs.map((s, i) => {
                 const { x0, x1 } = segmentX(s, px);
                 const y = py(s.price);
+                // Seen on that day, offer or not unknown: a dot, longer when it held for days.
+                if (s.kind === 'seen') return <Line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke={C.ink3} strokeWidth={8} strokeLinecap="round" />;
                 return s.kind === 'offer' ? (
                   <Line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke={C.accent} strokeWidth={4} strokeLinecap="butt" />
                 ) : (
@@ -141,7 +146,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
               {touch ? (
                 <>
                   <Line x1={px(touch.at)} x2={px(touch.at)} y1={TOP} y2={HEIGHT - BOTTOM} stroke={C.ink3} strokeWidth={1} strokeDasharray="3 3" />
-                  <Circle cx={px(touch.at)} cy={py(touch.price)} r={7} fill={C.surface} stroke={touch.kind === 'promo' ? C.accent : C.ink} strokeWidth={3} />
+                  <Circle cx={px(touch.at)} cy={py(touch.price)} r={7} fill={C.surface} stroke={touch.kind === 'promo' ? C.accent : touch.kind === 'seen' ? C.ink3 : C.ink} strokeWidth={3} />
                 </>
               ) : null}
               <Circle cx={nowX} cy={nowY} r={8} fill={C.accent} stroke={C.surface} strokeWidth={2} />
@@ -161,8 +166,9 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
       </View>
 
       <View style={styles.legend}>
-        <LegendDot color={C.ink} label="Κανονική τιμή" line />
+        {hasRegular ? <LegendDot color={C.ink} label="Κανονική τιμή" line /> : null}
         {hasOffer ? <LegendDot color={C.accent} label="Σε προσφορά" line /> : null}
+        {hasSeen ? <LegendDot color={C.ink3} label={SEEN_LEGEND} /> : null}
         {hasEstimate ? (
           <View style={styles.legendItem}>
             <View style={{ width: 18, borderTopWidth: 2, borderStyle: 'dashed', borderColor: C.ink3 }} />

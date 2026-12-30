@@ -176,13 +176,17 @@ export const yOf = (price: number, s: YScale, top: number, height: number) =>
 //   - The regular price is the shelf step in force; where we hold no reading
 //     (before the first, after a dead feed) it is the usual price, marked
 //     `estimate` (drawn dashed, read out as «εκτίμηση»).
+//   - A price we saw without knowing whether it was an offer (lib/price-timeline
+//     PRICE_SEEN) stands on the days we saw it, with its date and no name. Where
+//     nothing is known at all the line has a gap.
 export const ASSUMED_OFFER_DAYS = 10;
 
-export type PaySegment = { from: number; to: number; price: number; kind: 'offer' | 'regular'; estimate: boolean };
+export type PaySegment = { from: number; to: number; price: number; kind: 'offer' | 'regular' | 'seen'; estimate: boolean };
 
 export function payLine(t: PriceTimeline, d: Domain): PaySegment[] {
   const shelf = t.shelf.map((s) => ({ from: ms(s.from), to: ms(s.to), price: s.price })).sort((a, b) => a.from - b.from);
   const usual = t.stats.shelfUsual ?? t.stats.shelfNow ?? shelf[0]?.price ?? null;
+  const seen = (t.seen ?? []).map((s) => ({ from: ms(s.from), to: ms(s.to), price: s.price }));
   const sightings = t.promos.map((p) => ({ at: ms(p.at), until: p.until ? ms(p.until) : null, price: p.price })).sort((a, b) => a.at - b.at);
   const offers = sightings.map((p, i) => {
     const next = sightings[i + 1]?.at ?? Infinity;
@@ -190,9 +194,9 @@ export function payLine(t: PriceTimeline, d: Domain): PaySegment[] {
       // Known end; at least a day so a one-run sighting stays visible.
       return { from: p.at, to: Math.min(Math.max(p.until, p.at + DAY), next), price: p.price };
     }
-    // Unknown end: a regular-price reading after it means it was over by then.
-    const shelfAfter = shelf.find((s) => s.from > p.at)?.from ?? Infinity;
-    return { from: p.at, to: Math.min(p.at + ASSUMED_OFFER_DAYS * DAY, next, shelfAfter), price: p.price };
+    // Unknown end: another reading after it means it was over by then.
+    const readAfter = Math.min(...[...shelf, ...seen].map((s) => s.from).filter((from) => from > p.at));
+    return { from: p.at, to: Math.min(p.at + ASSUMED_OFFER_DAYS * DAY, next, readAfter), price: p.price };
   }).filter((o) => o.to > o.from);
 
   const regularAt = (time: number): { price: number; estimate: boolean } | null => {
@@ -206,7 +210,7 @@ export function payLine(t: PriceTimeline, d: Domain): PaySegment[] {
 
   const cuts = new Set<number>([d.t0, d.t1]);
   for (const s of shelf) { cuts.add(s.from); cuts.add(s.to); }
-  for (const o of offers) { cuts.add(o.from); cuts.add(o.to); }
+  for (const o of [...offers, ...seen]) { cuts.add(o.from); cuts.add(o.to); }
   const xs = [...cuts].filter((c) => c >= d.t0 && c <= d.t1).sort((a, b) => a - b);
 
   const out: PaySegment[] = [];
@@ -217,9 +221,11 @@ export function payLine(t: PriceTimeline, d: Domain): PaySegment[] {
     const mid = (a + b) / 2;
     let offer: (typeof offers)[number] | undefined;
     for (const o of offers) if (mid >= o.from && mid < o.to) offer = o; // the latest one wins
-    const reg = offer ? null : regularAt(mid);
+    const sight = offer ? undefined : seen.filter((s) => mid >= s.from && mid < s.to).pop();
+    const reg = offer || sight ? null : regularAt(mid);
     const seg = offer
       ? { price: offer.price, kind: 'offer' as const, estimate: false }
+      : sight ? { price: sight.price, kind: 'seen' as const, estimate: false }
       : reg ? { price: reg.price, kind: 'regular' as const, estimate: reg.estimate } : null;
     if (!seg) continue;
     const last = out[out.length - 1];
@@ -235,17 +241,20 @@ export function segmentX(s: PaySegment, x: (t: number) => number, minPx = 3): { 
   return { x0, x1: Math.max(x(s.to), x0 + minPx) };
 }
 
-export type PayPick = { at: number; price: number; kind: 'promo' | 'shelf'; estimate: boolean };
+export type PayPick = { at: number; price: number; kind: 'promo' | 'shelf' | 'seen'; estimate: boolean };
 /** What the finger at time `at` is on: the segment in force, else the nearest. */
 export function pickPay(at: number, segs: PaySegment[]): PayPick | null {
   if (segs.length === 0) return null;
   let s = segs.find((g) => at >= g.from && at <= g.to);
   if (!s) s = segs.reduce((best, g) => (Math.min(Math.abs(g.from - at), Math.abs(g.to - at)) < Math.min(Math.abs(best.from - at), Math.abs(best.to - at)) ? g : best));
-  return { at: Math.min(Math.max(at, s.from), s.to), price: s.price, kind: s.kind === 'offer' ? 'promo' : 'shelf', estimate: s.estimate };
+  return { at: Math.min(Math.max(at, s.from), s.to), price: s.price, kind: s.kind === 'offer' ? 'promo' : s.kind === 'seen' ? 'seen' : 'shelf', estimate: s.estimate };
 }
 
-/** The read-out's words for a pick. */
-export const pickLabel = (p: PayPick) => (p.kind === 'promo' ? 'Προσφορά' : p.estimate ? 'Κανονική τιμή (εκτίμηση)' : 'Κανονική τιμή');
+/** The read-out's words for a pick; null = only the price and its day. */
+export const pickLabel = (p: PayPick) =>
+  p.kind === 'seen' ? null : p.kind === 'promo' ? 'Προσφορά' : p.estimate ? 'Κανονική τιμή (εκτίμηση)' : 'Κανονική τιμή';
+/** The legend's name for the dots of PRICE_SEEN. */
+export const SEEN_LEGEND = 'Τιμή που είδαμε';
 
 // ---- Touch (the dot chart before 12-03; kept for its tests) ----------------
 
@@ -307,7 +316,7 @@ export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.
     parts.push(`Η κανονική τιμή ${up ? 'ανέβηκε' : 'έπεσε'} ${Math.round(Math.abs(s.shelfChangePct))}% από τον ${formatMonthFrom(shelfSince, now)}.`);
   } else if (t.shelf.length > 0 && s.shelfChanges === 0 && shelfSince && now - ms(shelfSince) >= 14 * DAY) {
     parts.push(`Η κανονική τιμή δεν έχει αλλάξει από τον ${formatMonthFrom(shelfSince, now)}.`);
-  } else if (s.lowest && !s.currentIsLowest && (usual == null || s.lowest.price < usual - EPS)) {
+  } else if (s.lowest && !s.currentIsLowest && (usual == null || s.lowest.price < usual - EPS) && (s.currentPrice == null || s.lowest.price < s.currentPrice - EPS)) {
     parts.push(`Χαμηλότερη που έχουμε δει: ${fmt(s.lowest.price)} (${formatDay(s.lowest.at, now)}).`);
   }
 

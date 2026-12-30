@@ -1,10 +1,10 @@
 # Where the project stands
 
-Last rewritten: 2026-12-28. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
+Last rewritten: 2026-12-30. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (19, the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 19,247 live offers, 71% with a price from another store.
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (20; 19 was the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 19,247 live offers, 71% with a price from another store.
 
 | Store | How it is read |
 |---|---|
@@ -22,7 +22,7 @@ Paper leaflets are read by an ordinary program: the PDFs hold real text with its
 ## Learned the hard way
 
 - **Look at the store before believing an old note, and count against its own leaflet.** «Discount Markt has nothing on its website» stood here for a month; Bazaar passed as «249 of 249» while 1,500 of its leaflet's prices stood in the app as ordinary ones. A label alone proves nothing: of Bazaar's 105 «Προσφορά» outside its leaflet our price history confirms 59.
-- **An offer's price is not the regular price** (`lib/snapshot-seen.mjs`). **A price with a condition is not everybody's price:** Lidl Plus, ΑΒ Plus and «Μόνο online» are shown with their label and kept out of comparisons, alerts and history (`lib/offer-kinds.ts`).
+- **An offer's price is not the regular price** (`lib/snapshot-seen.mjs`). The price history shows what was paid on each day (owner, 12-30); a price we cannot name is kept as `seen` (`price-timeline.ts`): its date and no label, never «συνήθως», never extended. **A price with a condition is not everybody's price:** Lidl Plus, ΑΒ Plus and «Μόνο online» are shown with their label and kept out of comparisons, alerts and history (`lib/offer-kinds.ts`).
 - **Every item has its own page unless a barcode or a checked link says otherwise.** The catalogue runs move items an old guess had filed elsewhere, with their history (`lib/item-homes.mjs`, at most 10% of a store at a time).
 - **Comparisons:** links form groups, so one wrong link compares two products at every store. `link-truth.mjs` cuts every night what cannot be: barcodes or sizes that contradict, opposites («0%» and «5%»), two items of one store. Names mislead, barcodes do not. But a code that begins with 2 is a store's own scale number (`gtin.ts`), and one only our photo reader has seen counts when a store has given us another barcode of that maker (`photo-barcode-rules.ts`). Prices far apart are the quickest way to find what is left. A regular price its store has not listed for 10 days leaves the comparison.
 - **Prices per kilo** are worked out from today's price and checked against the one the store prints (`pack-info.ts`, `offer-unit.ts`): total weight, detergents per wash, eggs per egg. A tin may state its weight with or without the water (`sameTin`). Where a product's size field contradicts its name, the name is right (`recordSize`). Γαλαξίας is the hard one: wholesale counts, cut-off names, food by the kilo that does not say so, 1,13 € for «no price» (`lib/galaxias-*.mjs`).
@@ -50,7 +50,7 @@ Smaller things, when they fit:
 ## Waiting for the owner
 
 - **Σκλαβενίτης was last read on 12-23:** the PC that reads it needs a Greek connection. Its offers run out on 01-06.
-- **Two corrections that delete rows of the price history:** 3,199 «ordinary» prices of Lidl that were not, and 17 of Γαλαξίας («1,13 €» for «no price»). Scripts with a backup file are ready (`.local-scratch/HANDOVER-1224.md`, steps 4 and 5). The rest of the big batch and of the code review went live on 12-27; what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`.
+- The big batch and the code review went live on 12-27; what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`.
 - Google Play account ($25) and 12 Android testers for 14 days in a row: the longest wait before launch. Drafts: `.local-scratch/play/`.
 - In Supabase: replace the publishable key, or switch the Data API off (nothing of ours uses it).
 - Supabase Pro ($25/month): **not now** (no budget). Bring it up when real users arrive, when the database passes 450 of its 500 MB (394 on 12-24, about 1 MB more a day; the alarm tells; `rebuild-indexes.mjs` wins some back), or when Supabase sends a warning.

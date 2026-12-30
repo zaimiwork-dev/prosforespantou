@@ -24,7 +24,7 @@ describe('readingsOf', () => {
   });
 });
 
-function fakeDb(offers: ClaimedOffer[], last: { price: number } | null) {
+function fakeDb(offers: ClaimedOffer[], last: { price: number; kind?: string } | null) {
   return {
     $queryRaw: vi.fn(async () => offers),
     matchCache: { upsert: vi.fn(async () => ({})) },
@@ -46,6 +46,12 @@ describe('claimOffers', () => {
     const db = fakeDb([offer({ price: 1.58 })], { price: 1.58 });
     await claimOffers(db as never, claim);
     expect(db.priceSnapshot.create).not.toHaveBeenCalled();
+  });
+
+  it('an old price without a name is no reading of this offer', async () => {
+    const db = fakeDb([offer({ price: 1.58 })], { price: 1.58, kind: 'seen' });
+    await claimOffers(db as never, claim);
+    expect(db.priceSnapshot.create).toHaveBeenCalledOnce();
   });
 
   it('an item the store no longer has: the name is remembered, no price is written', async () => {

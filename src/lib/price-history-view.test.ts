@@ -57,6 +57,12 @@ describe('headlineFor — the lead sentence', () => {
     expect(headlineFor(fresh, fmt, NOW).sentence).toBe('Συνήθως 2,57 €.');
   });
 
+  it('names the lowest only when it is lower than today', () => {
+    const only = (price: number) => headlineFor(tl({ shelf: [], promos: [] }, { shelfUsual: null, shelfNow: null, promoCount: 1, currentPrice: 3.35, lowest: { price, at: iso(70) } }), fmt, NOW).sentence;
+    expect(only(3.35)).toBeNull();
+    expect(only(2.99)).toBe('Χαμηλότερη που έχουμε δει: 2,99 € (13 Σεπ).');
+  });
+
   it('uses the year when the month is from last year', () => {
     const old = tl({ since: '2025-10-03T12:00:00Z', promos: [{ at: '2025-10-03T12:00:00Z', until: null, price: 1.5, kind: 'mono', ongoing: false }, { at: iso(3), until: null, price: 1.9, kind: 'mono', ongoing: false }] });
     expect(headlineFor(old, fmt, NOW).sentence).toContain('από τον Οκτώβριο 2025');
@@ -171,6 +177,20 @@ describe('payLine — the price you would pay, day by day (owner 2026-12-03)', (
       [20, 8, 4, 'regular', false],
       [8, 0, 4, 'regular', true],
     ]);
+  });
+
+  it('a price seen on a day stands there with its date, without a name; the unknown days stay empty', () => {
+    const t = tl({ since: iso(60), shelf: [], promos: [{ at: iso(5), until: iso(0), price: 1.2, kind: 'mono', ongoing: true }], seen: [{ from: iso(60), to: iso(59), price: 0.99 }] }, { shelfUsual: null, shelfNow: null });
+    const segs = payLine(t, { t0: NOW - 60 * DAY, t1: NOW });
+    expect(days(segs)).toEqual([[60, 59, 0.99, 'seen', false], [5, 0, 1.2, 'offer', false]]);
+    const pick = pickPay(NOW - 58 * DAY, segs)!;
+    expect([pick.price, pick.kind, pickLabel(pick)]).toEqual([0.99, 'seen', null]);
+  });
+
+  it('a price seen ends an offer of unknown length, and lies over the regular line', () => {
+    const t = tl({ since: iso(30), shelf: [{ from: iso(30), to: iso(0), price: 3 }], promos: [{ at: iso(20), until: null, price: 2, kind: 'mono', ongoing: false }], seen: [{ from: iso(16), to: iso(14), price: 2.6 }] });
+    expect(days(payLine(t, { t0: NOW - 30 * DAY, t1: NOW }))).toEqual([
+      [30, 20, 3, 'regular', false], [20, 16, 2, 'offer', false], [16, 14, 2.6, 'seen', false], [14, 0, 3, 'regular', false]]);
   });
 
   it('touch: the segment under the finger, in words', () => {

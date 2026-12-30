@@ -27,6 +27,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatPrice } from '@/lib/format-price';
 import {
   RANGES,
+  SEEN_LEGEND,
   UNRELIABLE_LINE,
   chartLabel,
   domainFor,
@@ -108,6 +109,8 @@ function Chart({ timeline, price }) {
   }, [timeline, range, now, shown]);
   const hasEstimate = m.segs.some((s) => s.estimate);
   const hasOffer = m.segs.some((s) => s.kind === 'offer');
+  const hasRegular = m.segs.some((s) => s.kind === 'regular');
+  const hasSeen = m.segs.some((s) => s.kind === 'seen');
 
   const plotLeft = LEFT + INSET;
   const plotW = Math.max(width - plotLeft - RIGHT, 1);
@@ -140,7 +143,7 @@ function Chart({ timeline, price }) {
         {touch ? (
           <>
             <strong style={{ fontWeight: 800 }}>{formatPrice(touch.price)}</strong>
-            {` · ${formatDay(touch.at, now)} · ${pickLabel(touch)}`}
+            {['', formatDay(touch.at, now), pickLabel(touch)].filter((x) => x !== null).join(' · ')}
           </>
         ) : (
           'Άγγιξε ή σύρε στο διάγραμμα για τιμή και ημερομηνία'
@@ -187,13 +190,15 @@ function Chart({ timeline, price }) {
             })}
             {m.segs.map((s, i) => {
               const prev = m.segs[i - 1];
-              if (!prev || prev.to !== s.from) return null;
+              if (!prev || prev.to !== s.from || prev.kind === 'seen' || s.kind === 'seen') return null;
               const x = px(s.from);
               return <line key={`r${i}`} x1={x} x2={x} y1={py(prev.price)} y2={py(s.price)} stroke="var(--ink-3)" strokeWidth="1.5" />;
             })}
             {m.segs.map((s, i) => {
               const { x0, x1 } = segmentX(s, px);
               const y = py(s.price);
+              // Seen on that day, offer or not unknown: a dot, longer when it held for days.
+              if (s.kind === 'seen') return <line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke="var(--ink-3)" strokeWidth="8" strokeLinecap="round" />;
               return s.kind === 'offer'
                 ? <line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke="var(--accent)" strokeWidth="4" />
                 : <line key={`s${i}`} x1={x0} x2={x1} y1={y} y2={y} stroke={s.estimate ? 'var(--ink-3)' : 'var(--ink)'} strokeWidth="2.5" strokeDasharray={s.estimate ? '6 5' : undefined} />;
@@ -202,7 +207,7 @@ function Chart({ timeline, price }) {
             {touch && (
               <g>
                 <line x1={px(touch.at)} x2={px(touch.at)} y1={TOP} y2={TOP + plotH} stroke="var(--ink-3)" strokeWidth="1" strokeDasharray="3 3" />
-                <circle cx={px(touch.at)} cy={py(touch.price)} r="7" fill="var(--surface)" stroke={touch.kind === 'promo' ? 'var(--accent)' : 'var(--ink)'} strokeWidth="3" />
+                <circle cx={px(touch.at)} cy={py(touch.price)} r="7" fill="var(--surface)" stroke={touch.kind === 'promo' ? 'var(--accent)' : touch.kind === 'seen' ? 'var(--ink-3)' : 'var(--ink)'} strokeWidth="3" />
               </g>
             )}
 
@@ -215,8 +220,9 @@ function Chart({ timeline, price }) {
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>
-        <Legend swatch={<span style={{ width: 18, height: 3, background: 'var(--ink)', borderRadius: 2 }} />} label="Κανονική τιμή" />
+        {hasRegular && <Legend swatch={<span style={{ width: 18, height: 3, background: 'var(--ink)', borderRadius: 2 }} />} label="Κανονική τιμή" />}
         {hasOffer && <Legend swatch={<span style={{ width: 18, height: 4, background: 'var(--accent)' }} />} label="Σε προσφορά" />}
+        {hasSeen && <Legend swatch={<span style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--ink-3)' }} />} label={SEEN_LEGEND} />}
         {hasEstimate && <Legend swatch={<span style={{ width: 18, borderTop: '2px dashed var(--ink-3)' }} />} label="Εκτίμηση" />}
       </div>
 

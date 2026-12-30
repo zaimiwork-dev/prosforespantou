@@ -377,3 +377,34 @@ describe('foreign points', () => {
     expect(t.promos.map((p) => p.price)).toEqual([2.1, 2]);
   });
 });
+
+describe('a price seen, offer or regular unknown (owner 2026-12-30: show what was paid that day)', () => {
+  const seen = (price: number, at: number, last?: number) => ({ price, kind: 'seen', recordedAt: daysAgo(at), lastSeenAt: last == null ? null : daysAgo(last) });
+
+  it('is neither an offer nor a regular price, but it counts for the lowest', () => {
+    const t = build({ snapshots: [seen(0.99, 60)], offer: { price: 1.2, firstSeenAt: daysAgo(3), active: true } });
+    expect(t.seen).toEqual([{ from: daysAgo(60), to: daysAgo(59), price: 0.99 }]);
+    expect(t.shelf).toEqual([]);
+    expect(t.stats).toMatchObject({ promoCount: 1, shelfUsual: null, shelfNow: null, currentIsLowest: false, lowest: { price: 0.99, at: daysAgo(60) } });
+  });
+
+  it('held between two readings close together; far apart only the two days are known', () => {
+    expect(build({ snapshots: [seen(2, 40, 33)] }).seen).toEqual([{ from: daysAgo(40), to: daysAgo(33), price: 2 }]);
+    expect(build({ snapshots: [seen(2, 60, 10)] }).seen).toEqual([
+      { from: daysAgo(60), to: daysAgo(59), price: 2 }, { from: daysAgo(10), to: daysAgo(9), price: 2 }]);
+  });
+
+  it('gives way to the offer that says the same', () => {
+    const offer = { price: 2, kind: 'mono', recordedAt: daysAgo(30), lastSeenAt: daysAgo(25) };
+    expect(build({ snapshots: [seen(2, 34), offer] }).seen).toBeUndefined();
+    expect(build({ snapshots: [seen(2, 50), offer] }).seen).toHaveLength(1);
+    expect(build({ snapshots: [seen(2.5, 28), offer] }).seen).toHaveLength(1);
+  });
+
+  it('ends a regular price that it contradicts, and is dropped when it is another product', () => {
+    const t = build({ snapshots: [{ price: 4, kind: 'normal', recordedAt: daysAgo(90) }, seen(4.5, 40)], shelfFeedAliveAt: daysAgo(0) });
+    expect(t.shelf).toEqual([{ from: daysAgo(90), to: daysAgo(40), price: 4 }]);
+    expect(build({ snapshots: [{ price: 4, kind: 'normal', recordedAt: daysAgo(90) }, seen(4, 40)], shelfFeedAliveAt: daysAgo(0) }).shelf[0].to).toBe(daysAgo(0));
+    expect(build({ snapshots: [{ price: 4, kind: 'normal', recordedAt: daysAgo(90) }, seen(1, 40)] }).seen).toBeUndefined();
+  });
+});

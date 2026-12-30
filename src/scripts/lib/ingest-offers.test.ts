@@ -219,3 +219,23 @@ describe('the questions for 100 items asked together (lib/read-ahead)', () => {
     expect(await asked(90)).toBe(await asked(9));
   });
 });
+
+describe('an old price without a name (lib/price-timeline PRICE_SEEN) stays on its own day', () => {
+  const AUGUST = new Date('2026-08-16T04:00:00Z');
+  const seen = { id: 's', productId: 'p', supermarket: 'mymarket', chainItemcode: 'c1', price: 2, kind: 'seen', recordedAt: AUGUST, lastSeenAt: AUGUST };
+  const tables = (discount: Row[]) => ({ product: [{ id: 'p', name: 'Προϊόν 1 500g' }], chainProductMapping: [{ id: 'm', supermarket: 'mymarket', chainItemcode: 'c1', productId: 'p', matchedVia: 'barcode' }], discount, priceSnapshot: [{ ...seen }] });
+
+  it('a new offer at the same price is a reading of its own', async () => {
+    db.tables = tables([]);
+    await run({ items: [item(1)] });
+    expect(db.tables.priceSnapshot).toHaveLength(2);
+    expect(db.tables.priceSnapshot[0]).toEqual(seen);
+    expect(db.tables.priceSnapshot[1]).toMatchObject({ kind: 'mono', price: 2, chainItemcode: 'c1' });
+  });
+
+  it('an offer still running at that price does not extend it', async () => {
+    db.tables = tables([offer('c1', { productId: 'p' })]);
+    await run({ items: [item(1)] });
+    expect(db.tables.priceSnapshot).toEqual([seen]);
+  });
+});

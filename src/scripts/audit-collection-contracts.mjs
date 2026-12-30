@@ -69,7 +69,7 @@ section('Unexpected PriceSnapshot.kind values');
 const invalidSnapshotKinds = await prisma.$queryRaw`
   SELECT supermarket AS chain, kind, count(*)::int AS rows
   FROM price_snapshots
-  WHERE kind IS NOT NULL AND kind NOT IN ('normal', 'mono', 'strikethrough')
+  WHERE kind IS NOT NULL AND kind NOT IN ('normal', 'mono', 'strikethrough', 'seen')
   GROUP BY supermarket, kind
   ORDER BY rows DESC, supermarket, kind;
 `;

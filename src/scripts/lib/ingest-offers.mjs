@@ -13,6 +13,7 @@ import { computeHotScore } from '../../lib/hotness.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
 import { isPriceForAll } from '../../lib/offer-kinds.ts';
+import { PRICE_SEEN } from '../../lib/price-timeline.ts';
 import { isUniversalGtin } from '../../lib/gtin.ts';
 import { oneAlphabet } from '../../lib/one-alphabet.ts';
 import { sizeConflict, sizeLinkAction } from '../../lib/pack-info.ts';
@@ -458,7 +459,7 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
     if (early) {
       known.savedSnapshot(await withDbRetry(`price of ${item.name}`, () => prisma.priceSnapshot.update({ where: { id: last.id }, data: { kind: data.offerType, isDiscounted: !!originalPrice, lastSeenAt: now } })));
       snapshotWritten = true;
-    } else if (!last || last.price !== item.price || reappeared) {
+    } else if (!last || last.price !== item.price || reappeared || last.kind === PRICE_SEEN) {
       // This path only runs for OFFER rows, so the snapshot is a promo price:
       // strikethrough when a reference price was published, else mono. The
       // 'normal' kind comes from the separate full-catalog pass (Phase 9 §2).
@@ -956,7 +957,8 @@ export async function ingestOffers({ chain, source, items, dryRun = false, showU
       try {
         const latest = await fetchLatestRows(prisma, chain, seenUnchanged.map((x) => x.productId), withDbRetry, 'seen latest snapshots');
         // Whether a price is still the regular one, only the catalogue can tell.
-        const regular = new Set(latest.filter((s) => s.kind === 'normal').map((s) => s.id));
+        // A price without a name (PRICE_SEEN) belongs to its own day.
+        const regular = new Set(latest.filter((s) => s.kind === 'normal' || s.kind === PRICE_SEEN).map((s) => s.id));
         const ids = pickSnapshotIdsToBump(seenUnchanged, latest).filter((id) => !regular.has(id));
         const n = await bumpLastSeen(prisma, ids, runStart, withDbRetry);
         console.log(`   👁️ lastSeenAt: ${n} snapshot(s) stamped (${seenUnchanged.length} unchanged items seen)`);

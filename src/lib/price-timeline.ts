@@ -17,6 +17,16 @@
 
 import { NEW_NORMAL_DAYS, usualShelfPrice } from './baseline-price.ts';
 
+// price_snapshots.kind of a price a store showed on that day while nothing tells
+// whether it was its regular price or an offer (2026-12-30: until 27-12 Lidl's
+// catalogue saved every price as the regular one). The chart shows it with its date
+// and without a name; it is no offer, no regular price, and no import extends it.
+export const PRICE_SEEN = 'seen';
+// Read twice at the same price within this many days = it held in between.
+const SEEN_HELD_DAYS = 14;
+// The same price saved as an offer this close to it: the offer already says it.
+const SAME_OFFER_DAYS = 7;
+
 export type TimelineSnapshot = {
   price: number;
   kind: string | null;
@@ -70,6 +80,9 @@ export type PriceTimeline = {
     kind: 'mono' | 'strikethrough' | 'legacy';
     ongoing: boolean;
   }[];
+  // Prices seen on these days, offer or regular unknown (PRICE_SEEN). Only when
+  // there are any; apps before 12-30 do not know the field and leave them out.
+  seen?: { from: string; to: string; price: number }[];
   stats: {
     shelfNow: number | null;
     // The price this chain usually charges (lib/baseline-price usualShelfPrice):
@@ -148,10 +161,16 @@ export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
     const end = aliveAt != null && aliveAt > lastNormalAt ? Math.min(aliveAt, nowMs) : lastNormalAt;
     shelf[shelf.length - 1].to = iso(end);
   }
+  // Another price seen while a step ran: from that day on we cannot say it still held.
+  const sightings = snaps.filter((s) => s.kind === PRICE_SEEN);
+  for (const step of shelf) {
+    const other = sightings.find((s) => s.at > Date.parse(step.from) && s.at < Date.parse(step.to) && Math.abs(s.price - step.price) >= EPS);
+    if (other) step.to = iso(other.at);
+  }
 
   // ---- Promos: every non-normal snapshot, a point with an unknown end. ----
   const promos: Promo[] = snaps
-    .filter((s) => s.kind !== 'normal')
+    .filter((s) => s.kind !== 'normal' && s.kind !== PRICE_SEEN)
     .map((s) => ({
       at: iso(s.at),
       // Only the data may close a promo; never stretch it to the next snapshot
@@ -175,12 +194,27 @@ export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
     return price;
   };
   const screenPrice = input.offer != null && validPrice(input.offer.price) ? input.offer.price : null;
+  const foreign = (price: number, at: number) => {
+    const ref = shelfAt(at) ?? screenPrice;
+    return ref != null && (price / ref > SUSPECT_JUMP_RATIO || price / ref < 1 / SUSPECT_JUMP_RATIO);
+  };
   for (let i = promos.length - 1; i >= 0; i--) {
-    const ref = shelfAt(Date.parse(promos[i].at)) ?? screenPrice;
-    if (ref == null) continue;
-    const r = promos[i].price / ref;
-    if (r > SUSPECT_JUMP_RATIO || r < 1 / SUSPECT_JUMP_RATIO) promos.splice(i, 1);
+    if (foreign(promos[i].price, Date.parse(promos[i].at))) promos.splice(i, 1);
   }
+
+  // ---- Prices seen, offer or regular unknown ----
+  const seen: NonNullable<PriceTimeline['seen']> = [];
+  for (const s of sightings) {
+    if (foreign(s.price, s.at)) continue;
+    const last = s.seen != null && s.seen > s.at ? Math.min(s.seen, nowMs) : s.at;
+    const known = promos.some((p) => Math.abs(p.price - s.price) < EPS
+      && Date.parse(p.at) - SAME_OFFER_DAYS * DAY_MS <= s.at && s.at <= Date.parse(p.until ?? p.at) + SAME_OFFER_DAYS * DAY_MS);
+    if (known) continue;
+    const day = (at: number) => seen.push({ from: iso(at), to: iso(Math.min(at + DAY_MS, nowMs)), price: s.price });
+    if (last - s.at <= SEEN_HELD_DAYS * DAY_MS) seen.push({ from: iso(s.at), to: iso(Math.min(Math.max(last, s.at + DAY_MS), nowMs)), price: s.price });
+    else { day(s.at); day(last); }
+  }
+  seen.sort((a, b) => a.from.localeCompare(b.from));
 
   // ---- The offer on screen: the chart must end at the price the shopper sees. ----
   const offerOk = input.offer != null && validPrice(input.offer.price);
@@ -251,6 +285,7 @@ export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
   const obs: { price: number; at: number }[] = [
     ...shelf.map((s) => ({ price: s.price, at: Date.parse(s.from) })),
     ...promos.map((p) => ({ price: p.price, at: Date.parse(p.at) })),
+    ...seen.map((s) => ({ price: s.price, at: Date.parse(s.from) })),
   ].filter((o) => o.at >= cutoff);
   let lowest: { price: number; at: string } | null = null;
   let highest: { price: number; at: string } | null = null;
@@ -282,6 +317,7 @@ export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
     daysTracked: sinceMs != null ? Math.max(0, Math.floor((nowMs - sinceMs) / DAY_MS)) : 0,
     shelf,
     promos,
+    ...(seen.length ? { seen } : {}),
     stats: {
       shelfNow,
       shelfUsual,

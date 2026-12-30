@@ -72,7 +72,8 @@ model PriceSnapshot {
   isDiscounted    Boolean  @default(false) @map("is_discounted")
   // Phase 9: what this price point IS — 'normal' (full-catalog shelf price,
   // no promo), 'strikethrough' (published original→offer), or 'mono'
-  // (reference price hidden). null = legacy snapshot (all offer-derived,
+  // (reference price hidden), or 'seen' (a price of that day, offer or regular
+  // unknown: lib/price-timeline PRICE_SEEN). null = legacy snapshot (all offer-derived,
   // recorded before the full-catalog baseline existed). `isDiscounted` is the
   // back-compat boolean; `kind` is the richer signal the baseline/verdict use.
   kind            String?
