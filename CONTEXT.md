@@ -49,7 +49,7 @@ Smaller things, when they fit:
 
 ## Waiting for the owner
 
-- **Σκλαβενίτης was last read on 12-23:** the PC that reads it needs a Greek connection. Its offers run out on 01-06.
+- **Σκλαβενίτης was read whole on 12-30,** started by hand after a week behind a VPN. Every night it needs the laptop on its charger and a Greek connection; its offers run out two weeks after the last reading.
 - The big batch and the code review went live on 12-27; what nobody could check: `.local-scratch/reports/review10x-2026-12-26.md`.
 - Google Play account ($25) and 12 Android testers for 14 days in a row: the longest wait before launch. Drafts: `.local-scratch/play/`.
 - In Supabase: replace the publishable key, or switch the Data API off (nothing of ours uses it).

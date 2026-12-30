@@ -210,7 +210,7 @@ describe('after an import the cards are counted again', () => {
     // Without the recount this many cards stayed wrong, so many of them a false «Φθηνότερο».
     expect(moved).toBeGreaterThan(200);
     expect(lies).toBeGreaterThan(20);
-  });
+  }, 30_000); // 400 whole counts: 3 s alone, over the usual 5 s beside the other tests on battery
 
   it('asks nothing when the import changed nothing', async () => {
     expect(await recountTouched({}, 'ab', [])).toEqual({ offers: 0, changed: 0 });

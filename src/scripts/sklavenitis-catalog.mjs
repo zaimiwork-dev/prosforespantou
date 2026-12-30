@@ -49,7 +49,7 @@ const REQUIRE_PROXY = process.env.REQUIRE_PROXY === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
 const MAX_CATEGORIES = process.env.MAX_CATEGORIES ? parseInt(process.env.MAX_CATEGORIES, 10) : Infinity;
 const MAX_PAGES_PER_CATEGORY = envInt('MAX_PAGES_PER_CATEGORY', 200);
-const PAGE_SIZE = 30; // 30 cards per page since the 2026-12 redesign (was 24)
+const PAGE_SIZE = 30; // fewer cards = the last page, only where the store gives no total
 const PACE_MS = envInt('PACE_MS', 1500);
 const JITTER_MS = envInt('JITTER_MS', 800);
 const SITE = 'https://www.sklavenitis.gr';
@@ -149,6 +149,38 @@ function upsertCatalogItem(byCode, item) {
   return false;
 }
 
+/**
+ * One aisle, page after page, until we hold as many products as the store says it
+ * has. Never judged by a page size: its pages carry 60 cards, not the 30 we assumed,
+ * and on 2026-12-30 forty aisles read to the last product were called partial.
+ * A tenth may be missing (sold out while we read, a card we cannot read).
+ * @param {{ slug: string, getPage: (page: number) => Promise<string>, onPage?: (cards: any[], page: number) => boolean | void, maxPages?: number, wait?: () => Promise<unknown> }} aisle
+ *   onPage returns false to stop early (LIMIT): then nothing is said about the rest.
+ */
+export async function readAisle({ slug, getPage, onPage = () => true, maxPages = MAX_PAGES_PER_CATEGORY, wait = () => pace(PACE_MS, JITTER_MS) }) {
+  const seen = new Set();
+  let total = null;
+  for (let page = 1; page <= maxPages; page++) {
+    const html = await getPage(page);
+    if (page === 1) total = readTotalCount(html);
+    const cards = extractItems(html, slug);
+    const before = seen.size;
+    for (const card of cards) seen.add(card.chainItemcode);
+    if (onPage(cards, page) === false) return { read: seen.size, total, warnings: [] };
+    // An empty page, or one that brings nothing new, is the end of the aisle.
+    if (seen.size === before) break;
+    if (total != null && seen.size >= total) break;
+    // Short page = last page, but only when the site gave no total: a card
+    // we fail to read makes a full page look short (2026-12-07).
+    if (total == null && cards.length < PAGE_SIZE) break;
+    await wait();
+  }
+  const warnings = total != null && seen.size < total * 0.9
+    ? [`${slug}: read ${seen.size} of the ${total} products the store lists; partial catalog.`]
+    : [];
+  return { read: seen.size, total, warnings };
+}
+
 async function run() {
   console.log(`Sklavenitis CATALOG scraper${DRY_RUN ? ' (DRY_RUN)' : ''}`);
   console.log(`   pace: ${PACE_MS}ms + jitter ${JITTER_MS}ms; max pages/category: ${MAX_PAGES_PER_CATEGORY}`);
@@ -176,42 +208,23 @@ async function run() {
 
   for (const category of categories) {
     categoryIndex++;
-    let total = null;
     let fetchedForCategory = 0;
 
     try {
-      for (let page = 1; page <= MAX_PAGES_PER_CATEGORY; page++) {
-        const url = `${category.url}?pg=${page}`;
-        const html = await fetchHtml(url, `Sklavenitis ${category.slug} page ${page}`);
-        if (page === 1) {
-          total = readTotalCount(html);
-          const pages = total ? Math.ceil(total / PAGE_SIZE) : null;
-          if (pages && pages > MAX_PAGES_PER_CATEGORY) {
-            extraWarnings.push(`${category.slug} has ~${pages} pages; capped at MAX_PAGES_PER_CATEGORY=${MAX_PAGES_PER_CATEGORY}.`);
-          }
-        }
-
-        const cards = extractItems(html, category.slug);
-        fetchedForCategory += cards.length;
-        let added = 0;
-        for (const card of cards) if (upsertCatalogItem(byCode, card)) added++;
-
-        process.stdout.write(
-          `\r   category ${categoryIndex}/${categories.length} (${category.slug}) page ${page} +${added}, unique ${byCode.size}      `,
-        );
-
-        if (byCode.size >= LIMIT) break;
-        if (cards.length === 0) {
-          // Long before the end the store told: blocked, not finished.
-          if (total != null && (page - 1) * PAGE_SIZE < total * 0.9) extraWarnings.push(`${category.slug}: page ${page} is empty, of ${total} products; partial catalog.`);
-          break;
-        }
-        if (total != null && page * PAGE_SIZE >= total) break;
-        // Short page = last page, but only when the site gave no total: a card
-        // we fail to read makes a full page look short (2026-12-07).
-        if (total == null && cards.length < PAGE_SIZE) break;
-        await pace(PACE_MS, JITTER_MS);
-      }
+      const aisle = await readAisle({
+        slug: category.slug,
+        getPage: (page) => fetchHtml(`${category.url}?pg=${page}`, `Sklavenitis ${category.slug} page ${page}`),
+        onPage: (cards, page) => {
+          fetchedForCategory += cards.length;
+          let added = 0;
+          for (const card of cards) if (upsertCatalogItem(byCode, card)) added++;
+          process.stdout.write(
+            `\r   category ${categoryIndex}/${categories.length} (${category.slug}) page ${page} +${added}, unique ${byCode.size}      `,
+          );
+          return byCode.size < LIMIT;
+        },
+      });
+      extraWarnings.push(...aisle.warnings);
     } catch (e) {
       const warning = `${category.slug} failed (${e.message}); partial catalog.`;
       console.log(`\n   ${warning}`);
@@ -236,7 +249,11 @@ async function run() {
   process.exit(report.healthOk || smokeOk ? 0 : 1);
 }
 
-run().catch((e) => {
-  console.error(`\n${e.stack || e.message}`);
-  process.exit(1);
-});
+const isMain = import.meta.url === `file://${process.argv[1]}` ||
+  import.meta.url.endsWith(process.argv[1]?.replace(/\\/g, '/'));
+if (isMain) {
+  run().catch((e) => {
+    console.error(`\n${e.stack || e.message}`);
+    process.exit(1);
+  });
+}
