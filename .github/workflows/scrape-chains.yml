@@ -1240,6 +1240,8 @@ jobs:
       - run: npx prisma generate
       - run: node src/scripts/ab-catalog.mjs
         env:
+          # Writes the offers ΑΒ marks «Μόνο» and does not list (lib/ab-shelf; owner's yes 2026-12-31).
+          AB_SHELF: '1'
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           # Lets a dispatch smoke-test the catalog cheaply (blank on schedule).

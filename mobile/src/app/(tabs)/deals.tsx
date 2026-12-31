@@ -2,7 +2,7 @@
 // (DealsClient) over GET /api/v1/deals. One filter row («Φίλτρα» + sort) opens
 // a bottom sheet; pages of 24 load as the list nears its end. Several chains
 // are ONE request (chain=ab,lidl), so ranking and paging stay correct.
-import { BrowseEntry } from '@/components/browse-entry';
+import { BrowseEntry, LeafletEntry } from '@/components/browse-entry';
 import { SearchField } from '@/components/search-field';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -28,6 +28,7 @@ import { NO_LIST, PAGE, readAgain, requestKey, requestOf, statusOf, withFailure,
 import { isOutdated, keptAfterFailure, shouldRenew } from '@/components/offers-age';
 import { useComingBack } from '@/components/use-coming-back';
 import { StaleBanner } from '@/components/ui/stale-banner';
+import { foundMore, resultsLine } from '@/lib/results-line';
 import { track } from '@/lib/analytics';
 import { getSettings, useSettings } from '@/lib/settings';
 import { useChainList } from '@/components/filters/use-chain-list';
@@ -97,26 +98,26 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const [place, setPlace] = useState<BrowseBranch | null>(linked);
   const placeK = placeKey(place);
   const [tree, setTree] = useState<OfferTreeNode[] | null>(null);
+  const mineKey = myChains.join(',');
+  const chainKey = useMemo(() => effectiveChains(filters, mineKey ? mineKey.split(',') : []).join(','), [filters, mineKey]);
   // Search inside the picked store(s) (owner 2026-12-16: «I tap Lidl on Αρχική
-  // … and I can't search; I must be able to search there too»). Live from two
-  // letters, through GET /api/v1/search?chain=…; it replaces the list while on.
+  // … and I can't search; I must be able to search there too»), and in all of
+  // them when none is picked (owner 2026-12-31: the box is always there). Live
+  // from two letters, through GET /api/v1/search; it replaces the list while on.
   const stores = filters.mine ? NO_STORES : filters.chains;
-  const storesKey = stores.join(',');
   const [text, setText] = useState('');
-  const [seenStores, setSeenStores] = useState(storesKey);
-  if (seenStores !== storesKey) {
-    setSeenStores(storesKey);
+  const [seenStores, setSeenStores] = useState(chainKey);
+  if (seenStores !== chainKey) {
+    setSeenStores(chainKey);
     setText('');
   }
   const typed = text.trim();
-  const findKey = stores.length > 0 && typed.length >= 2 ? `${storesKey}|${typed}` : '';
-  const [found, setFound] = useState<{ key: string; deals: DealCard[]; failed?: true; loadedAt: number | null; stale: boolean } | null>(null);
+  const findKey = typed.length >= 2 ? `${chainKey}|${typed}` : '';
+  const [found, setFound] = useState<{ key: string; deals: DealCard[]; total?: number; strong?: number; failed?: true; loadedAt: number | null; stale: boolean } | null>(null);
   // Bumped to ask the same words again.
   const [findAgain, setFindAgain] = useState(0);
   const foundFor = useRef('');
   const [sheet, setSheet] = useState<null | 'filters' | 'sort'>(null);
-  const mineKey = myChains.join(',');
-  const chainKey = useMemo(() => effectiveChains(filters, mineKey ? mineKey.split(',') : []).join(','), [filters, mineKey]);
   const catKey = filters.categories.join(',');
   const sort = filters.sort;
   // Bumped by retry / pull-to-refresh to re-run the load with the same filters.
@@ -209,12 +210,13 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     const ctrl = new AbortController();
     const t = setTimeout(() => {
       api
-        .search(q, where, ctrl.signal)
+        // In all the stores the shopper's own come a little higher, as on the Αναζήτηση tab.
+        .search(q, where || undefined, ctrl.signal, where ? undefined : getSettings().myChains)
         .then((res) => {
-          setFound({ key: findKey, deals: res.deals, loadedAt: Date.now(), stale: false });
+          setFound({ key: findKey, deals: res.deals, total: res.total, strong: res.strong, loadedAt: Date.now(), stale: false });
           if (foundFor.current === findKey) return;
           foundFor.current = findKey;
-          track('search', { page: 'deals', query: q, resultCount: res.deals.length, supermarket: where.includes(',') ? undefined : where });
+          track('search', { page: 'deals', query: q, resultCount: res.deals.length, supermarket: !where || where.includes(',') ? undefined : where });
         })
         .catch(() => {
           if (ctrl.signal.aborted) return;
@@ -386,7 +388,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const header = (
     <View>
       <View style={styles.titleBlock}>
-        {place ? (
+        {place && !finding ? (
           <Pressable onPress={() => pickPlace(null)} accessibilityRole="button" hitSlop={8} style={styles.back}>
             <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={C.brandText} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
               <Path d="M15 6l-6 6 6 6" />
@@ -394,11 +396,11 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
             <Text style={styles.backText}>Όλες οι κατηγορίες</Text>
           </Pressable>
         ) : null}
-        {asPage ? null : <Text style={styles.h2}>{place && placeName ? placeName : 'Προσφορές'}</Text>}
+        {asPage ? null : <Text style={styles.h2}>{place && placeName && !finding ? placeName : 'Προσφορές'}</Text>}
         {finding ? (
           results ? (
             <Text style={styles.sub} accessibilityLiveRegion="polite">
-              {results.deals.length.toLocaleString('el-GR')} {results.deals.length === 1 ? 'αποτέλεσμα' : 'αποτελέσματα'} για «{typed}»
+              {resultsLine({ query: typed, shown: results.deals.length, all: results.deals.length, more: foundMore(results), related: results.strong === 0 && results.deals.length > 0 })}
             </Text>
           ) : null
         ) : total !== null ? (
@@ -415,12 +417,13 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
           </View>
         ) : null}
       </View>
-      {stores.length > 0 ? (
+      {/* On the page of one aisle the box would look past that aisle: there only inside a store. */}
+      {!asPage || stores.length > 0 ? (
         <View style={styles.find}>
           <SearchField
             value={text}
             onChangeText={setText}
-            label={`Αναζήτηση σε: ${applied}`}
+            label={applied ? `Αναζήτηση σε: ${applied}` : 'Αναζήτηση στις προσφορές όλων των καταστημάτων'}
             placeholder={T.body > 16 ? 'Ψάξε εδώ' : 'Ψάξε εδώ, π.χ. γάλα'}
             returnKeyType="search"
           />
@@ -433,8 +436,9 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
           {/* The whole catalogue by category, on offer or not (owner 2026-12-11);
               from a store's offers, that store's catalogue (owner 2026-12-16). */}
           {place ? null : (
-            <View style={{ marginBottom: Space[3], paddingHorizontal: Space[4] }}>
+            <View style={{ marginBottom: Space[3], paddingHorizontal: Space[4], gap: Space[2] }}>
               <BrowseEntry stores={stores} />
+              {chainKey && !chainKey.includes(',') ? <LeafletEntry store={chainKey} /> : null}
             </View>
           )}
         </>
@@ -481,7 +485,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
       </View>
     ) : (
       <View style={styles.state}>
-        <Text style={styles.stateTitle}>{results.failed ? 'Η αναζήτηση δεν έγινε' : `Δεν βρέθηκε «${typed}» σε: ${applied}`}</Text>
+        <Text style={styles.stateTitle}>{results.failed ? 'Η αναζήτηση δεν έγινε' : applied ? `Δεν βρέθηκε «${typed}» σε: ${applied}` : `Δεν βρέθηκε «${typed}» σε προσφορά`}</Text>
         <Text style={styles.stateText}>{results.failed ? 'Έλεγξε τη σύνδεσή σου στο ίντερνετ.' : 'Δοκίμασε άλλη λέξη.'}</Text>
       </View>
     );

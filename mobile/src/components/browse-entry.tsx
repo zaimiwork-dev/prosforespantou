@@ -1,10 +1,13 @@
 // The way into «Όλα τα προϊόντα» (owner 2026-12-11: visible access to the
 // whole catalogue, well categorised like gov.gr «Πόσο Κάνει»). One wide row,
 // on Αρχική and on Προσφορές.
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { CategoryIcon } from '@/components/home/icons';
+import { track } from '@/lib/analytics';
 import { useChains } from '@/lib/chains';
 import { Space, useType } from '@/constants/theme';
 
@@ -66,28 +69,69 @@ export function useStoreNames(ids: string[] | null | undefined): string {
   return (ids ?? []).map((id) => chains.find((c) => c.id === id)?.name ?? id).join(', ');
 }
 
-// stores: opened from one store's offers (Αρχική → Lidl), the catalogue stays
-// that store's (owner 2026-12-16: it went back to every store's products).
-export function BrowseEntry({ stores }: { stores?: string[] } = {}) {
+function LeafletIcon({ size = 24, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 6.5C10 5 7 4.5 3.5 4.5v13c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5zM12 6.5v13" />
+    </Svg>
+  );
+}
+
+function WideRow({ icon, title, sub, label, role, onPress }: { icon: ReactNode; title: string; sub: string; label: string; role: 'button' | 'link'; onPress: () => void }) {
   const T = useType();
   const C = T.c;
-  const names = useStoreNames(stores);
-  const sub = names ? `Κάθε προϊόν σε: ${names}` : 'Κάθε προϊόν, ανά κατηγορία';
   return (
     <Pressable
-      onPress={() => router.push(stores && stores.length > 0 ? { pathname: '/browse', params: { stores: stores.join(',') } } : '/browse')}
-      accessibilityRole="button"
-      accessibilityLabel={`Όλα τα προϊόντα: ${sub}, σε προσφορά ή όχι`}
+      onPress={onPress}
+      accessibilityRole={role}
+      accessibilityLabel={label}
       style={({ pressed }) => [styles.row, { backgroundColor: C.surface, borderColor: C.line2 }, pressed && { opacity: 0.85 }]}>
-      <View style={[styles.icon, { backgroundColor: C.bgSoft }]}>
-        <GridIcon color={C.brandText} />
-      </View>
+      <View style={[styles.icon, { backgroundColor: C.bgSoft }]}>{icon}</View>
       <View style={{ flex: 1 }}>
-        <Text style={[T.text.bodyStrong, { color: C.ink }]}>Όλα τα προϊόντα</Text>
+        <Text style={[T.text.bodyStrong, { color: C.ink }]}>{title}</Text>
         <Text style={[T.text.secondary, { color: C.ink2 }]}>{sub}</Text>
       </View>
       <Chevron color={C.ink2} />
     </Pressable>
+  );
+}
+
+/** One store's leaflet, on its own website (owner 2026-12-31: a button per store, not the pages in the app). */
+export function LeafletEntry({ store }: { store: string }) {
+  const C = useType().c;
+  const chain = useChains().find((c) => c.id === store);
+  const url = chain?.leafletUrl;
+  if (!chain || !url) return null;
+  return (
+    <WideRow
+      icon={<LeafletIcon color={C.brandText} />}
+      title="Φυλλάδιο"
+      sub="Στη σελίδα του καταστήματος"
+      label={`Φυλλάδιο: ${chain.name}, ανοίγει στη σελίδα του καταστήματος`}
+      role="link"
+      onPress={() => {
+        track('leaflet_click', { supermarket: chain.id });
+        void WebBrowser.openBrowserAsync(url);
+      }}
+    />
+  );
+}
+
+// stores: opened from one store's offers (Αρχική → Lidl), the catalogue stays
+// that store's (owner 2026-12-16: it went back to every store's products).
+export function BrowseEntry({ stores }: { stores?: string[] } = {}) {
+  const C = useType().c;
+  const names = useStoreNames(stores);
+  const sub = names ? `Κάθε προϊόν σε: ${names}` : 'Κάθε προϊόν, ανά κατηγορία';
+  return (
+    <WideRow
+      icon={<GridIcon color={C.brandText} />}
+      title="Όλα τα προϊόντα"
+      sub={sub}
+      label={`Όλα τα προϊόντα: ${sub}, σε προσφορά ή όχι`}
+      role="button"
+      onPress={() => router.push(stores && stores.length > 0 ? { pathname: '/browse', params: { stores: stores.join(',') } } : '/browse')}
+    />
   );
 }
 

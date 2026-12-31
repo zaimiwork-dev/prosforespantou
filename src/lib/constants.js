@@ -5,19 +5,20 @@
 // every non-browser fetch — URL from the user; the audit-mappings workflow
 // prints its status from CI, the one context that reaches www.ab.gr).
 // Watch the odd spellings: kritikos "fulladia/fulladio", marketin "filadio",
-// sklavenitis "katalogoi_" (trailing underscore). No leaflet page exists on
-// galaxias.shop — no link rather than a wrong one. discountmarkt.gr's is
+// sklavenitis "katalogoi_" (trailing underscore). Lidl's old /l/el/fylladio said
+// «The flyer cannot be found» (seen 2026-12-31): the page that lists its leaflets,
+// the one lib/lidl-flyers reads. galaxias.shop got /brochures. discountmarkt.gr's is
 // /offer-brochures/ (a 3D flipbook of the weekly PDF).
 export const SUPERMARKETS = [
   { id: "ab", name: "ΑΒ Βασιλόπουλος", short: "ΑΒ", color: "#E63946", bg: "#fff0f0", heroLabel: "ΑΒ", heroSub: "Βασιλόπουλος", logo: "ab.png", leafletUrl: "https://www.ab.gr/promotions/leaflet" },
   { id: "sklavenitis", name: "Σκλαβενίτης", short: "ΣΚ", color: "#1D3557", bg: "#f0f3ff", heroLabel: "Σκλαβε-", heroSub: "νίτης", logo: "sklavenitis.png", leafletUrl: "https://www.sklavenitis.gr/katalogoi_/" },
-  { id: "lidl", name: "Lidl", short: "LI", color: "#0050AA", bg: "#f0f5ff", heroLabel: "Lidl", heroSub: "", logo: "lidl.png", leafletUrl: "https://www.lidl-hellas.gr/l/el/fylladio" },
+  { id: "lidl", name: "Lidl", short: "LI", color: "#0050AA", bg: "#f0f5ff", heroLabel: "Lidl", heroSub: "", logo: "lidl.png", leafletUrl: "https://www.lidl-hellas.gr/c/fylladio-lidl/s10020481" },
   { id: "mymarket", name: "My Market", short: "MM", color: "#e07b00", bg: "#fff7ed", heroLabel: "My", heroSub: "Market", logo: "mymarket.jpg", leafletUrl: "https://www.mymarket.gr/fylladio-my-market" },
   { id: "masoutis", name: "Μασούτης", short: "ΜΑ", color: "#2d6a4f", bg: "#f0fff4", heroLabel: "Μασού-", heroSub: "της", logo: "masoutis.png", leafletUrl: "https://www.masoutis.gr/promotion" },
   { id: "bazaar", name: "Bazaar", short: "BZ", color: "#7b2d8b", bg: "#fdf0ff", heroLabel: "Bazaar", heroSub: "", logo: "bazaar.svg", leafletUrl: "https://www.bazaar-online.gr/proionta-fylladioy" },
   // Γαλαξίας back from the parked list 2026-11-23: galaxias.shop is now a real
   // shop (Magento) and adapters/galaxias.mjs feeds its offers + catalogue.
-  { id: "galaxias", name: "Γαλαξίας", short: "ΓΑ", color: "#003f88", bg: "#eef3ff", heroLabel: "Γαλα-", heroSub: "ξίας", logo: "galaxias.jpg" },
+  { id: "galaxias", name: "Γαλαξίας", short: "ΓΑ", color: "#003f88", bg: "#eef3ff", heroLabel: "Γαλα-", heroSub: "ξίας", logo: "galaxias.jpg", leafletUrl: "https://galaxias.shop/brochures" },
   // Market In out of the parked list 2026-11-23: www.market-in.gr is a real
   // shop; adapters/marketin.mjs reads its leaflet + web-only offer listings and
   // marketin-catalog.mjs its whole catalogue (lib/marketin-api).
