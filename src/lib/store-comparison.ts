@@ -100,7 +100,7 @@ export async function loadRivals(prisma: ComparisonReader, sources: RivalSource[
   // the product records the linked items are filed on.
   const offersWhere = (or: object[]) => prisma.discount.findMany({
     where: withPublicDealVisibility({ AND: [paid], isActive: true, validUntil: { gt: now }, OR: or }),
-    select: { id: true, productId: true, productName: true, supermarket: true, chainItemcode: true, discountedPrice: true },
+    select: { id: true, productId: true, productName: true, supermarket: true, chainItemcode: true, discountedPrice: true, description: true },
   }) as Promise<LiveOffer[]>;
   const [candidates, mappings] = await Promise.all([
     known.offers ?? inPieces<object, LiveOffer>([

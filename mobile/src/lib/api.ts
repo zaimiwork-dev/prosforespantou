@@ -8,6 +8,7 @@ import type { PricePoint, WatchView } from '@shared/watch-alerts';
 import type { ProductRow } from '@shared/api/product-row';
 import type { ListPrice, ListProduct, ProductListResponse } from '@shared/product-list';
 import type { ForYouItem } from './taste';
+import { checkConnectionWith, connectionWorks } from './photo-retry';
 
 export type { DealCard, PriceTimeline, PricePoint, ProductRow, WatchView, ListPrice, ListProduct, ProductListResponse };
 
@@ -61,13 +62,19 @@ async function failure(res: Response, path: string): Promise<ApiError> {
 // Hermes on RN 0.88 (checked in react-native's AbortSignal.js) and in browsers.
 export const REQUEST_TIMEOUT_MS = 15_000;
 
+// Photos waiting for the signal: the smallest thing our site has, from its cache.
+// 'no-cors' matters only to the app's web version, where the site is another address.
+checkConnectionWith(() => fetch(`${API_BASE}/robots.txt`, { method: 'HEAD', mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }));
+
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
     const res = await fetch(`${API_BASE}/api/v1${path}`, { signal: combined, headers: { Accept: 'application/json' } });
     if (!res.ok) throw await failure(res, path);
-    return (await res.json()) as T;
+    const answer = (await res.json()) as T;
+    connectionWorks();
+    return answer;
   } catch (e) {
     // The caller's own cancellation stays an abort; only our timer is an ApiError.
     if (!(e instanceof ApiError) && timeout.aborted && !signal?.aborted) throw new ApiError(0, `${path} → timeout`);
@@ -171,11 +178,13 @@ export type SuggestResponse = {
   categories: { id: string; label: string; count: number }[];
 };
 
+// member: the store's price for members («Με Lidl Plus», 2026-12-31; absent on an older server).
+type MemberPrice = { price: number; words: string };
 export type ComparisonRow =
-  | { type: 'offer'; deal: DealCard }
+  | { type: 'offer'; deal: DealCard; member?: MemberPrice }
   // name: the store's own item name (added 2026-12-04; absent on an older server).
   // code: the store's item code → /item/[chain]/[code] (added 2026-12-19).
-  | { type: 'shelf'; chain: string; price: number; recordedAt: string; checkedAt: string; name?: string | null; code?: string | null };
+  | { type: 'shelf'; chain: string; price: number; recordedAt: string; checkedAt: string; name?: string | null; code?: string | null; member?: MemberPrice };
 
 export type PriceHistory = {
   points: { recordedAt: string; price: number; supermarket: string; kind: string | null }[];
@@ -313,6 +322,7 @@ export const api = {
     send<{ watch: WatchView }>('POST', `/devices/${encodeURIComponent(deviceId)}/watches`, body),
   unwatch: (deviceId: string, watchId: string) =>
     send<{ ok: true }>('DELETE', `/devices/${encodeURIComponent(deviceId)}/watches/${encodeURIComponent(watchId)}`),
-  listPrices: (ids: string[], signal?: AbortSignal) =>
-    get<ListPricesResponse>(`/list-prices${query({ ids: [...ids].sort().join(',') })}`, signal),
+  // items: «chain:code» of lines at a regular price (server 2026-12-31; an older one leaves them out).
+  listPrices: (ids: string[], items: string[] = [], signal?: AbortSignal) =>
+    get<ListPricesResponse>(`/list-prices${query({ ids: [...ids].sort().join(',') || undefined, items: [...items].sort().join(',') || undefined })}`, signal),
 };

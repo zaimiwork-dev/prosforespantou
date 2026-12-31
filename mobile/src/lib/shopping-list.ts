@@ -39,6 +39,13 @@ export type ListItem = {
 
 export const isNote = (i: Pick<ListItem, 'note'>) => i.note === true;
 
+// Sold by weight: the price is for one kilo and so is the quantity (the name ends
+// with the store's own «Το κιλό», listName). A whole piece of meat stood in the
+// total as if it weighed a kilo and nothing said so (testers, 2026-12-31).
+export const isByKilo = (i: Pick<ListItem, 'name' | 'note'>) => !isNote(i) && /το κιλ[οό](?:\s*\([^)]*\))?$/i.test(i.name.trim());
+/** «2 κιλά», «3 τεμάχια». */
+export const amountOf = (n: number, byKilo: boolean) => (byKilo ? (n === 1 ? '1 κιλό' : `${n} κιλά`) : n === 1 ? '1 τεμάχιο' : `${n} τεμάχια`);
+
 // The persisted store shared by list, favourites, recent searches and taste
 // lives in persisted-store.ts (a cycle-free home); re-exported for the old imports.
 export { createPersistedStore };
@@ -86,44 +93,56 @@ export function addNote(text: string) {
   });
 }
 
-// A store item that is not on offer, at the store's regular price (the item
-// page, round 5: it used to become a price-less written line, so the total
-// left it out). Counted in the total; never compared (no offer id).
-export function addShelfToList(it: { chain: string; code: string; name: string; price: number; imageUrl: string | null; productId: string | null }) {
+export type ShelfPick = { chain: string; code: string; name: string; price: number; imageUrl: string | null; productId: string | null };
+const shelfId = (it: Pick<ShelfPick, 'chain' | 'code'>) => `shelf:${it.chain}:${it.code}`;
+const shelfItem = (it: ShelfPick, quantity: number, checked = false): ListItem => ({
+  id: shelfId(it),
+  productId: it.productId,
+  name: it.name,
+  chain: it.chain,
+  price: it.price,
+  imageUrl: it.imageUrl,
+  validUntil: new Date(Date.now() + 365 * 86400000).toISOString(),
+  datesFromSource: false,
+  quantity,
+  checked,
+});
+const noteShelf = (it: ShelfPick) => {
   track('list_add', { supermarket: it.chain });
-  const id = `shelf:${it.chain}:${it.code}`;
-  noteTaste('list', { productId: it.productId, ref: id, title: it.name, chain: it.chain });
-  return store.update((items) => {
-    if (items.some((i) => i.id === id)) return items.map((i) => (i.id === id ? { ...i, quantity: i.quantity + 1 } : i));
-    return [
-      ...items,
-      {
-        id,
-        productId: it.productId,
-        name: it.name,
-        chain: it.chain,
-        price: it.price,
-        imageUrl: it.imageUrl,
-        validUntil: new Date(Date.now() + 365 * 86400000).toISOString(),
-        datesFromSource: false,
-        quantity: 1,
-        checked: false,
-      },
-    ];
-  });
+  noteTaste('list', { productId: it.productId, ref: shelfId(it), title: it.name, chain: it.chain });
+};
+
+/** «shelf:ab:123» → its store item; null for an offer or a written line. */
+export function shelfRef(id: string): { chain: string; code: string } | null {
+  const m = /^shelf:([^:]+):(.+)$/.exec(id);
+  return m ? { chain: m[1], code: m[2] } : null;
 }
 
-type ListableOffer = Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'> & Partial<Pick<DealCard, 'category' | 'size'>>;
+// A store item that is not on offer, at the store's regular price (the item
+// page, round 5: it used to become a price-less written line, so the total
+// left it out). Counted in the total and compared, like the offers (2026-12-31).
+export function addShelfToList(it: ShelfPick) {
+  noteShelf(it);
+  return store.update((items) => withItem(items, shelfItem(it, 1)));
+}
+
+type ListableOffer = Pick<DealCard, 'id' | 'productId' | 'name' | 'title' | 'chain' | 'price' | 'imageUrl' | 'validUntil' | 'datesFromSource'> & Partial<Pick<DealCard, 'category' | 'size' | 'condition'>>;
 
 // A deliberate act on an offer teaches the «Για σένα» rail (lib/taste).
 const tasteOf = (offer: ListableOffer) => ({ offerId: offer.id, productId: offer.productId, title: offer.title || offer.name, category: offer.category ?? null, chain: offer.chain });
 
 // With its size: «ΝΟΥΝΟΥ Στραγγιστό 5%» alone does not say which tub to take
-// (tester 2026-12-22). A card keeps the size apart from the title.
-export function listName(offer: Pick<DealCard, 'name' | 'title'> & { size?: string | null }): string {
+// (tester 2026-12-22). A card keeps the size apart from the title, after what the price
+// asks for («Με Lidl Plus · 1 Kg»): here that stands last, in brackets. That the e-shop
+// has none left is left out: it was so on the day it was listed, and the list goes to the shop.
+export function listName(offer: Pick<DealCard, 'name' | 'title'> & { size?: string | null; condition?: string | null }): string {
   const title = offer.title || offer.name;
+  const { condition } = offer;
   const flat = (s: string) => s.toLowerCase().replace(/\s+/g, '');
-  return offer.size && !flat(title).includes(flat(offer.size)) ? `${title} ${offer.size}` : title;
+  const size = condition && offer.size?.startsWith(condition) ? offer.size.slice(condition.length).replace(/^\s*·\s*/, '') : offer.size;
+  const sized = size && !flat(title).includes(flat(size)) ? `${title} ${size}` : title;
+  const asks = condition?.replace(/(?:^|,\s*)εξαντλημένο online$/i, '');
+  return asks ? `${sized} (${asks[0].toLowerCase()}${asks.slice(1)})` : sized;
 }
 
 const offerItem = (offer: ListableOffer, quantity: number, checked = false): ListItem => ({
@@ -139,15 +158,14 @@ const offerItem = (offer: ListableOffer, quantity: number, checked = false): Lis
   checked,
 });
 
+/** Listed already: its quantity grows; else a new line at the end. */
+const withItem = (items: ListItem[], it: ListItem): ListItem[] =>
+  items.some((i) => i.id === it.id) ? items.map((i) => (i.id === it.id ? { ...i, quantity: i.quantity + it.quantity } : i)) : [...items, it];
+
 export function addToList(offer: ListableOffer, quantity = 1) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
   noteTaste('list', tasteOf(offer));
-  return store.update((items) => {
-    if (items.some((i) => i.id === offer.id)) {
-      return items.map((i) => (i.id === offer.id ? { ...i, quantity: i.quantity + quantity } : i));
-    }
-    return [...items, offerItem(offer, quantity)];
-  });
+  return store.update((items) => withItem(items, offerItem(offer, quantity)));
 }
 
 /** A line the shopper typed («γάλα») becomes the offer they picked for it: a
@@ -156,17 +174,22 @@ export function addToList(offer: ListableOffer, quantity = 1) {
 export function replaceNoteWithOffer(noteId: string, offer: ListableOffer, count?: number | null) {
   track('list_add', { discountId: offer.id, supermarket: offer.chain ?? undefined });
   noteTaste('list', tasteOf(offer));
-  return store.update((items) => {
+  return replaceNote(noteId, count, (quantity, checked) => offerItem(offer, quantity, checked));
+}
+
+/** The same with a product that is not on offer, at the store's regular price. */
+export function replaceNoteWithShelf(noteId: string, it: ShelfPick, count?: number | null) {
+  noteShelf(it);
+  return replaceNote(noteId, count, (quantity, checked) => shelfItem(it, quantity, checked));
+}
+
+const replaceNote = (noteId: string, count: number | null | undefined, make: (quantity: number, checked: boolean) => ListItem) =>
+  store.update((items) => {
     const note = items.find((i) => i.id === noteId);
-    const rest = items.filter((i) => i.id !== noteId);
     // «γάλα x3» (lib noteQuery): the count written in the line wins.
     const quantity = count && count > 0 ? count : (note?.quantity ?? 1);
-    if (rest.some((i) => i.id === offer.id)) {
-      return rest.map((i) => (i.id === offer.id ? { ...i, quantity: i.quantity + quantity } : i));
-    }
-    return [...rest, offerItem(offer, quantity, note?.checked ?? false)];
+    return withItem(items.filter((i) => i.id !== noteId), make(quantity, note?.checked ?? false));
   });
-}
 
 /** «Αναίρεση» after a removal: the line goes back where it was. */
 export function putBack({ ended: _, ...item }: ListItem, index: number) {

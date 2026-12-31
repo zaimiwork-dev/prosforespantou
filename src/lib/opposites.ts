@@ -8,8 +8,8 @@
 // the opposite. The rows in SLIPS did (0.2-1%: a store writes «Κουτί» on a
 // bottle), so they may only judge a pair that no barcode proves.
 //
-// A name that says nothing is no opposite, with one exception: sparkling water.
-// No store sells it without the word, except Ξυνό Νερό.
+// A name that says nothing is no opposite, with these exceptions: sparkling water
+// (no store sells it without the word, except Ξυνό Νερό), and ALWAYS_SAID below.
 //
 // Pure + strip-safe.
 
@@ -40,8 +40,21 @@ const CONTRARIES: Record<string, Contrary> = {
   person: { says: { men: / men |ανδρ|αντρικ| for him|homme/, women: /γυναικ|women| for her|femme/ } },
   nappy: { only: /πανεσ|pants|βρακακ/, says: Object.fromEntries(['1', '2', '3', '4', '5', '6', '7'].map((n) => [n, new RegExp(`[nν][oο] ?${n}(?!\\d)`)])) },
   container: { only: /μπ[υι]ρα|beer|αναψυκτ|cola|νερο|σοδα|tonic/, says: { can: /κουτι|can /, bottle: /φιαλη|μπουκαλι|pet / } },
-  grain: { only: /ψωμι|τοστ|μακαρον|σπαγγ|πενν|αλευρι|φρυγαν|κρακερ|κριτσιν|παξιμαδ/, says: { whole: /ολικησ/, white: /σταρενι|λευκ|σιτου(?! ολικ)/ } },
+  grain: { only: /ψωμι|τοστ|μακαρον|σπαγγ|πενν|αλευρι|φρυγαν|κρακερ|κριτσιν|παξιμαδ/, says: { whole: /ολικησ|ολ\.? ?αλεσ|ολικ\. ?αλεσ|integral/, white: /σταρενι|λευκ|σιτου(?! ολικ)/ } },
 };
+
+// What a store never leaves out, so a silent name means the ordinary one. Pairs that
+// carry one barcode (2026-12-31): wholegrain pasta 247 said by both names, 0 by one
+// only; gluten-free dry pasta 43 and 0; alcohol-free beer 159 and 0. Σκλαβενίτης' white
+// «BARILLA Σπαγγέτι Νο5» sat on the record «BARILLA ΣΠΑΓΓΕΤΙ ΟΛ.ΑΛΕΣΗΣ N.5» with its
+// name and photo (persona test r9). NOT so for milk, bread, cold cuts or sauces, where
+// 17-77% of the pairs say it on one side only.
+const DRY_PASTA = { only: /μακαρον|σπαγγ|σπαγετ|spagh|πενν|penne|πεννε|ζυμαρ|κριθαρακ|βιδεσ|fusil|φουζιλ|ταλιατ|tagliat|λαζαν|lasagn|linguin|λινγκουιν|λιγκουιν|rigaton|ριγκατον|φαρφαλ|farfal/, not: /σαλτσ|σουπ|γευμα|τορτελ|ραβιολ|noodle|νουντλ|σαλατ|pesto|κυβο|σκευασ|μακαρονακια|μακαρονια με|με κιμα/ };
+const ALWAYS_SAID: { about: string; only: RegExp; not: RegExp | null; says: RegExp }[] = [
+  { about: 'wholegrain', ...DRY_PASTA, says: /ολικ(?:ησ|\.| )|ολ\.? ?αλ(?:εσ|\.| )|integral|whole ?(?:grain|wheat)/ },
+  { about: 'gluten', ...DRY_PASTA, says: /γλουτεν|gluten/ },
+  { about: 'alcohol', only: /μπυρ|μπιρ|beer|lager/, not: null, says: /χωρισ αλκοολ|(?<!\d)0[.,]0(?!\d)|free|zero|ανευ|(?<![\d.,])0 ?%/ },
+];
 
 const SLIPS = new Set(['container', 'grain']);
 
@@ -57,7 +70,7 @@ const RATED = /γαλα(?!κτωμα|ξι)|γιαουρτ|κεφιρ|τυρι|φ
 const PERCENT = /(?<![\d.,])(?<!\+ ?)(\d{1,2}(?:[.,]\d+)?) ?%(?! ?(?:λιγοτερ|περισσ|δωρ|φθην|εκπτ|επιπλ|extra|free|less|more))/g;
 const apart = (p: number, q: number) => Math.abs(p - q) > 1 || (Math.min(p, q) < 0.5 && Math.max(p, q) >= 1);
 
-type Said = { words: Map<string, string[]>; domain: Set<string>; water: boolean; sparkling: boolean; percents: number[] | null };
+type Said = { words: Map<string, string[]>; domain: Set<string>; water: boolean; sparkling: boolean; percents: number[] | null; always: (boolean | null)[]; barred: boolean[] };
 // The nightly steps ask about the same names thousands of times.
 const known = new Map<string, Said>();
 function read(name: string): Said {
@@ -65,7 +78,9 @@ function read(name: string): Said {
   if (before) return before;
   const text = fold(name);
   const percents = [...text.matchAll(PERCENT)].map((m) => Number(m[1].replace(',', '.')));
-  const out: Said = { words: new Map(), domain: new Set(), water: isWater(text), sparkling: sparkles(text), percents: RATED.test(text) ? percents : null };
+  const out: Said = { words: new Map(), domain: new Set(), water: isWater(text), sparkling: sparkles(text), percents: RATED.test(text) ? percents : null,
+    always: ALWAYS_SAID.map((r) => (r.says.test(text) ? true : r.only.test(text) ? false : null)),
+    barred: ALWAYS_SAID.map((r) => Boolean(r.not?.test(text))) };
   for (const [about, { only, says }] of Object.entries(CONTRARIES)) {
     const found = Object.keys(says).filter((k) => says[k].test(text));
     if (found.length > 0) out.words.set(about, found);
@@ -85,6 +100,12 @@ export function saysOpposite(a: string | null | undefined, b: string | null | un
   const [x, y] = [read(a), read(b)];
   if (x.water && y.water && x.sparkling !== y.sparkling) return 'bubbles';
   if (x.percents?.length && y.percents?.length && x.percents.every((p) => y.percents!.every((q) => apart(p, q)))) return 'percent';
+  for (let i = 0; i < ALWAYS_SAID.length; i++) {
+    const { about, only } = ALWAYS_SAID[i];
+    if (x.barred[i] || y.barred[i] || (x.always[i] === true) === (y.always[i] === true)) continue;
+    // One of the two names must say it is pasta (beer) at all.
+    if (only.test(fold(a)) || only.test(fold(b))) return about;
+  }
   for (const [about, first] of x.words) {
     const second = y.words.get(about);
     if (!second || (SLIPS.has(about) && !slips) || !(x.domain.has(about) || y.domain.has(about))) continue;

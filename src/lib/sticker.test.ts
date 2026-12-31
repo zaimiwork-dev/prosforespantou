@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSizeText, isSoldOutOnline, priceCondition, nameWithNote, splitNote, stickerText, withoutSoldOut, withSoldOut } from './sticker';
+import { conditionHelp, isSizeText, isSoldOutOnline, priceCondition, nameWithNote, splitNote, stickerText, withoutSoldOut, withSoldOut } from './sticker';
 import { netQuantity, unitPrice } from './pack-info';
 
 describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
@@ -56,5 +56,21 @@ describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
   it('«1KG+250G ΔΩΡΟ» is 1,25 kg', () => {
     expect(netQuantity('ΝΩΜΑ Ρύζι Καρολίνα 1KG+250G ΔΩΡΟ')).toEqual({ qty: 1250, per: 'κιλό' });
     expect(unitPrice('ΝΩΜΑ Ρύζι Καρολίνα 1KG+250G ΔΩΡΟ', 1.45)).toEqual({ per: 'κιλό', value: 1.16 });
+  });
+});
+
+describe('«Επιλεγμένα καταστήματα» (persona test r9): something to know, not a badge', () => {
+  it('goes under the name, with the unit after it', () => {
+    expect(stickerText('Επιλεγμένα καταστήματα')).toBeNull();
+    expect(priceCondition('Επιλεγμένα καταστήματα')).toBe('Σε επιλεγμένα καταστήματα');
+    expect(priceCondition('Επιλεγμένα καταστήματα · Το κιλό')).toBe('Σε επιλεγμένα καταστήματα');
+    expect(priceCondition('Εξαντλημένο online · Επιλεγμένα καταστήματα')).toBe('Σε επιλεγμένα καταστήματα, εξαντλημένο online');
+  });
+  it('is explained on the offer\'s page', () => {
+    expect(conditionHelp(null)).toBeNull();
+    expect(conditionHelp('Με Lidl Plus')).toBeNull();
+    expect(conditionHelp('Σε επιλεγμένα καταστήματα')).toMatch(/^Δεν ισχύει σε όλα τα καταστήματα/);
+    expect(conditionHelp('Εξαντλημένο online')).toMatch(/^Στο e-shop έχει τελειώσει/);
+    expect(conditionHelp('Μόνο online')).toMatch(/^Ισχύει στο e-shop/);
   });
 });

@@ -122,6 +122,8 @@ describe('an offer\'s price is not the regular price', () => {
     expect(S.isOffersOwnReading(reading(1.55, '2026-11-20'), reading(2.45, '2026-10-01'), 1.55, now)).toBe(false); // the price of weeks
     expect(S.isOffersOwnReading(thisMorning, reading(2.45, '2026-11-20'), 1.49, now)).toBe(false);
     expect(S.isOffersOwnReading(reading(1.55, '2026-12-10', 'mono'), null, 1.55, now)).toBe(false);
+    // An offer our readings prove owns its price for as long as it can be one.
+    expect(S.isOffersOwnReading(reading(1.55, '2026-11-20'), reading(2.45, '2026-10-01'), 1.55, now, 60)).toBe(true);
   });
 
   it('while the offer runs the catalogue neither writes nor confirms it as regular', () => {

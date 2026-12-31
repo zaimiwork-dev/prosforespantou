@@ -125,6 +125,12 @@ export function giftOffer(name: string, description: string | null | undefined):
   return pay >= 1 && free >= 1 && pay + free <= 12 ? { pay, take: pay + free } : null;
 }
 
+/** «2+1 Δώρο» at 0,78 €: 0,52 € each if you take all three. Null without a gift. */
+export function eachWithGift(name: string, description: string | null | undefined, price: number | null | undefined): { pay: number; take: number; each: number } | null {
+  const gift = giftOffer(name, description);
+  return gift && price && price > 0 ? { ...gift, each: Math.round((price * gift.pay * 100) / gift.take) / 100 } : null;
+}
+
 // The text a price is worked out from. A size the store states itself wins over
 // the one in the name, which leaves the text («Μπάρες 4τεμ 35gr» + «4x35gr»).
 const withStated = (name: string, sizeText: string): string =>
@@ -172,8 +178,9 @@ export function offerPiecePrice(o: PricedText, unit: UnitPrice | null): PiecePri
   const piece = (sizeText ? piecePrice(withStated(o.name, sizeText), price, unit) : null)
     || piecePrice(o.name, price, unit)
     || (o.unitInfo ? piecePrice(`${o.name} ${o.unitInfo}`, price, unit) : null);
-  if (piece) return piece;
   const gift = giftOffer(o.name, o.description);
+  // «1+1» on a pack of 6 bars: twelve bars for that price, not six (tester, 2026-12-31).
+  if (piece) return gift ? { ...piece, units: piece.units * gift.take } : piece;
   return gift && price && (unit?.per === 'κιλό' || unit?.per === 'λίτρο') ? { units: gift.take, value: Math.round(price * 100) / 100 } : null;
 }
 

@@ -137,6 +137,26 @@ const foldWord = (w: string) => w.toLocaleLowerCase('el').normalize('NFD').repla
 // A pack size at the end of a name («… 500g», «2x250gr», «126,4gr»): the card shows the size on its own line.
 const SIZE_END = /\s*[,(]?\s*\d+(?:[.,]\d+)?\s*(?:[xχ×]\s*\d+(?:[.,]\d+)?\s*)?(?:g|gr|grs|γρ|kg|κιλ[όο]?|ml|lt|l|λιτ|λίτρα?)\.?\)?\s*$/iu;
 
+// Words that say what is NOT in it or which make it is: never dropped, however
+// many cards share them. Searching «μακαρόνια χωρίς γλουτένη» showed «Barilla
+// No.5», the name of the wheat pasta, and «Χωρίς προσθήκη ζάχαρης» became
+// «προσθήκη ζάχαρης» (persona test r9, Ελένη, whose son is lactose intolerant).
+const TELLS = /^(γλουτεν|gluten|λακτοζ|lacto|freelact|ζαχαρ|sugar|αλκοολ|αλατ|αναλατ|ολικησ|αλεσησ|integrale|βιολογικ|bio|organic|βρεφικ|παιδικ|νηστισιμ|vegan|φυτικ|light|zero|free|ντεκαφ|decaf|κατσικ|προβει|αμυγδαλ|βρωμησ|σογιασ)/;
+const WITHOUT = /^([χx]ωρισ|ανευ|without|no|non|0)$/;
+
+/** Which words of a name may never be left out: TELLS, and what follows a «χωρίς» (with it). */
+function telling(words: string[]): Set<number> {
+  const keep = new Set<number>();
+  words.forEach((w, i) => {
+    const f = foldWord(w);
+    if (TELLS.test(f)) keep.add(i);
+    if (!WITHOUT.test(f)) return;
+    // «Χωρίς προσθήκη ζάχαρης», «Χωρίς Ζάχαρη & Γλουτένη»
+    for (let j = i; j < Math.min(words.length, i + 5); j++) keep.add(j);
+  });
+  return keep;
+}
+
 /**
  * The name on a small card. Three across a line holds about one word, so
  * «JACOBS / Καφές / Φίλτρου …» five times over hid the only words that tell
@@ -144,6 +164,7 @@ const SIZE_END = /\s*[,(]?\s*\d+(?:[.,]\d+)?\s*(?:[xχ×]\s*\d+(?:[.,]\d+)?\s*)?
  * word that was searched for (any ending: «καφές» drops «Καφές», «Καφέ»), the
  * words most of the list shares (`common`: «Πλυντηρίου Ρούχων» on every
  * detergent), and the size at the end, which the card shows under the name.
+ * Never dropped: what it does not contain, or which make it is (`telling`).
  * The full name is read out and shown on the product's page.
  */
 export function shortName(name: string, size: string | null, searched: string | null | undefined, common?: ReadonlySet<string>): string {
@@ -156,8 +177,9 @@ export function shortName(name: string, size: string | null, searched: string | 
     .map((w) => w.slice(0, Math.max(4, w.length - 2)));
   if (stems.length === 0 && !common?.size) return out;
   const words = out.split(' ');
+  const told = telling(words);
   const kept = words.filter((w, i) => {
-    if (i === 0) return true;
+    if (i === 0 || told.has(i)) return true;
     const f = foldWord(w);
     return !common?.has(f) && !stems.some((st) => f.startsWith(st) && f.length <= st.length + 3);
   });

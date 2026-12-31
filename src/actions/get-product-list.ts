@@ -21,7 +21,7 @@ import { resolveImage } from '@/lib/api/deal-card';
 import { storedSize } from '@/lib/pack-info';
 import { nameByKilo, PER_KILO_NOTE } from '@/lib/offer-unit';
 import { sharedList } from '@/lib/shared-list';
-import { LIST_CAP, assignBrands, orderList, storePrices, type ListProduct, type ProductListResponse } from '@/lib/product-list';
+import { LIST_CAP, assignBrands, orderList, storePrices, withoutMakerNote, type ListProduct, type ProductListResponse } from '@/lib/product-list';
 
 const Id = z.string().regex(/^[a-z]{2,20}$/);
 // A search or a branch of the «Όλα τα προϊόντα» tree, never both.
@@ -139,7 +139,7 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
     score: r.score,
     product: {
       id: r.p.id,
-      name: nameByKilo(r.p.name) ?? r.p.name,
+      name: withoutMakerNote(nameByKilo(r.p.name) ?? r.p.name),
       size: nameByKilo(r.p.name) ? PER_KILO_NOTE : storedSize(r.p.unitInfo),
       image: resolveImage({ imageUrl: r.p.imageUrl, product: null }),
       brand: r.p.brand,

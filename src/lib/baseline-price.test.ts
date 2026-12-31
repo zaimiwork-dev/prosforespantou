@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeBaseline, shelfPriceFor, usualShelfPrice, isMonoOffer, baselineForCard, BASELINE_MAX_RATIO } from './baseline-price';
+import { computeBaseline, shelfPriceFor, usualShelfPrice, isMonoOffer, baselineForCard, daysAtPrice, isAtUsualPrice, BASELINE_MAX_RATIO } from './baseline-price';
 
 const now = new Date('2026-09-16T12:00:00Z');
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86400000).toISOString();
@@ -191,5 +191,23 @@ describe('the card claim is capped', () => {
   it('suppresses implausibly deep savings (bad shelf reads, shared product records)', () => {
     expect(baselineForCard({ baselinePrice: 17.98, impliedPercent: 64 })).toBeNull();
     expect(baselineForCard({ baselinePrice: 4.98, impliedPercent: 50 })?.percent).toBe(50);
+  });
+});
+
+describe('isAtUsualPrice (persona test r9: «ΠΡΟΣΦΟΡΑ» on a price that is the usual one)', () => {
+  const read = (price: number, from: string, to: string | null) => ({ supermarket: 'bazaar', price, recordedAt: new Date(from), lastSeenAt: to ? new Date(to) : null });
+  const month = [read(16.25, '2026-11-20', '2026-12-28')];
+  it('says so when the regular price was read there for two weeks or more', () => {
+    expect(isAtUsualPrice({ price: 16.25, baseline: { baselinePrice: 16.25 }, normalSnapshots: month })).toBe(true);
+    expect(isAtUsualPrice({ price: 16.9, baseline: { baselinePrice: 16.25 }, normalSnapshots: month })).toBe(true);
+  });
+  it('says nothing about a real cut, or without proof', () => {
+    expect(isAtUsualPrice({ price: 13.49, baseline: { baselinePrice: 16.25 }, normalSnapshots: month })).toBe(false);
+    expect(isAtUsualPrice({ price: 16.25, baseline: { baselinePrice: 16.25 }, normalSnapshots: [read(16.25, '2026-12-28', '2026-12-29')] })).toBe(false);
+    expect(isAtUsualPrice({ price: 16.25, baseline: { baselinePrice: 16.25 }, normalSnapshots: [read(16.25, '2026-11-20', null)] })).toBe(false);
+    expect(isAtUsualPrice({ price: 16.25, baseline: null, normalSnapshots: month })).toBe(false);
+  });
+  it('adds up the days of a price that came back', () => {
+    expect(Math.round(daysAtPrice([read(2, '2026-11-01', '2026-11-09'), read(1.5, '2026-11-10', '2026-11-20'), read(2, '2026-11-21', '2026-11-29')], 2))).toBe(16);
   });
 });

@@ -9,6 +9,7 @@
 // ProductCard): the current offer, else the last regular price with the date
 // we saw it. API v1: fields are only ever added.
 import { storedSize } from '../pack-info.ts';
+import { brandKey, tidyLabel, withoutMakerNote } from '../product-list.ts';
 import { resolveImage } from './deal-card.ts';
 import { isPaidAtTheTill, isPriceForAll } from '../offer-kinds.ts';
 
@@ -30,6 +31,9 @@ export type ProductRow = {
     // shelf only: when we saw this regular price.
     recordedAt: string | null;
   };
+  // Searches only: a full match for the words typed, not one that was also
+  // found (added 2026-12-31; absent for a branch and on an older server).
+  strong?: boolean;
 };
 
 type CatalogLike = {
@@ -49,6 +53,7 @@ type CatalogLike = {
   };
   shelf: null | { price: number; recordedAt: string; supermarket: string };
   item: null | { chain: string; code: string };
+  strong?: boolean;
 };
 
 const clean = (s: string | null) => {
@@ -63,7 +68,8 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 // no store-written price per kilo («12.40€/κιλ» — our own unit prices are
 // formatted «12,40 €/κιλό»; a stale copy of theirs would contradict them).
 function metaFor(name: string, brand: string | null, unitInfo: string | null) {
-  const b = clean(brand);
+  // «NO BRAND», «MR GRAND ΙΔΙΩΤΙΚΗ ΕΤΙΚΕΤΑ»: the stores' bookkeeping, not a maker.
+  const b = brandKey(clean(brand)) ? tidyLabel(brand!) : null;
   return {
     brand: b && !fold(name).includes(fold(b)) ? b : null,
     unitInfo: storedSize(unitInfo),
@@ -84,7 +90,7 @@ export function toProductRow(p: CatalogLike): ProductRow | null {
     // points offer: its price IS today's regular price
     : o && o.supermarket && (isPaidAtTheTill(o.offerType) || o.originalPrice) ? { value: isPaidAtTheTill(o.offerType) ? o.discountedPrice : o.originalPrice!, chain: o.supermarket, kind: 'shelf' as const, offerId: null, originalPrice: null, recordedAt: null }
     : null;
-  const name = o?.productName || p.name;
+  const name = withoutMakerNote(o?.productName || p.name);
   return {
     productId: p.id,
     name,
@@ -92,5 +98,6 @@ export function toProductRow(p: CatalogLike): ProductRow | null {
     imageUrl: resolveImage({ imageUrl: o?.imageUrl ?? null, product: { imageUrl: p.imageUrl } }),
     item: p.item,
     price: offerPrice ?? shelfPrice,
+    ...(p.strong === undefined ? {} : { strong: p.strong }),
   };
 }

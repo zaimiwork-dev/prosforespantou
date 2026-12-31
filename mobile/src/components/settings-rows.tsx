@@ -60,7 +60,8 @@ export function SettingsRow({
   tone?: 'ink' | 'brand';
 }) {
   const { T, s } = useRowStyles();
-  const big = T.text.body.fontSize > TextRoles.body.fontSize;
+  // A long value too: two stores' names left the title in three lines and were cut (persona test r9).
+  const stacked = T.text.body.fontSize > TextRoles.body.fontSize || (value?.length ?? 0) > 14;
   const titleColor = { color: tone === 'brand' ? T.c.brandText : T.c.ink };
   return (
     <Pressable
@@ -71,7 +72,7 @@ export function SettingsRow({
       style={({ pressed }) => [s.row, pressed && s.pressed]}>
       <IconBox icon={icon} />
       {/* Large text: the value goes under the title («Σκλαβ…» beside a title in three lines). */}
-      {big ? (
+      {stacked ? (
         <View style={s.stacked}>
           <Text style={[T.text.body, titleColor]}>{title}</Text>
           {value ? <Text style={[T.text.body, s.under]}>{value}</Text> : null}

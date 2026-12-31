@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { packsForAmount, writtenAmount } from './written-amount';
+import { amountsAsNumbers, packsForAmount, writtenAmount } from './written-amount';
 import { parseQuery } from './search-query';
 
 const litre = (price: number, value: number) => ({ price, unit: { value, per: 'λίτρο' } });
@@ -33,5 +33,14 @@ describe('amounts on a shopping list (tester 2026-12-22)', () => {
       expect(p.words.map((w) => w.text), q).toEqual([word]);
       expect(p.numbers, q).toEqual([n]);
     }
+  });
+});
+
+describe('packs by their word (persona test r9, 2026-12-31)', () => {
+  it('«εξάδα», «δωδεκάδα» are a pack of so many', () => {
+    expect(amountsAsNumbers('αυγα εξαδα')).toBe('αυγα 6 τεμ');
+    expect(amountsAsNumbers('μια ντουζινα αυγα')).toBe('μια 12 τεμ αυγα');
+    expect(amountsAsNumbers('νερα δωδεκαδα')).toBe('νερα 12 τεμ');
+    expect(amountsAsNumbers('εβδομαδα')).toBe('εβδομαδα');
   });
 });

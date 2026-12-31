@@ -7,8 +7,7 @@
 // shown price in the list; a tap opens the store item with every price.
 import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
-import { ProductPhoto } from '@/components/product-photo';
+import { ChainLogo, ProductPhoto } from '@/components/product-photo';
 import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import type { ListProduct } from '@/lib/api';
@@ -16,7 +15,7 @@ import { useChains } from '@/lib/chains';
 import { fitFontSize } from '@/lib/fit-text';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { listTarget, openTarget, pctOf, shortName, trailingSize, unitOf } from '@/lib/product-list-view';
-import { addNote, addShelfToList, addToList, removeFromList, type ListItem } from '@/lib/shopping-list';
+import { addNote, addShelfToList, addToList, amountOf, changeQuantity, isByKilo, type ListItem } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
 import { FollowHeart } from '@/components/watch-sheet';
 import { showToast } from '@/components/ui/toast';
@@ -74,7 +73,9 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
   const add = () => {
     tap();
     if (inList) {
-      showToast({ message: 'Είναι ήδη στη λίστα.', actionLabel: 'Αφαίρεση', onAction: () => void removeFromList(inList.id) });
+      // One more, as on the offers' cards: the same ✓ meant two things (persona test r9).
+      void changeQuantity(inList.id, 1);
+      showToast({ message: `Στη λίστα: ${amountOf(inList.quantity + 1, isByKilo(inList))}`, actionLabel: 'Αναίρεση', onAction: () => void changeQuantity(inList.id, -1) });
       return;
     }
     const t = listTarget(p);
@@ -110,7 +111,7 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
           ) : null}
           {store?.logoUrl ? (
             <View style={s.logoBox} pointerEvents="none">
-              <Image source={{ uri: store.logoUrl }} style={s.logo} contentFit="contain" accessible={false} />
+              <ChainLogo uri={store.logoUrl} style={s.logo} />
             </View>
           ) : null}
         </View>
@@ -138,7 +139,7 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
         />
       </View>
       <Pressable onPress={add} hitSlop={dense ? 6 : 4} accessibilityRole="button"
-        accessibilityLabel={inList ? `Είναι ήδη στη λίστα: ${p.name}` : `Πρόσθεσε στη λίστα: ${p.name}`}
+        accessibilityLabel={inList ? `Στη λίστα, πρόσθεσε άλλο ένα: ${p.name}` : `Πρόσθεσε στη λίστα: ${p.name}`}
         style={({ pressed }) => [s.add, inList && s.addOn, pressed && s.pressed]}>
         <Svg width={dense ? 18 : 22} height={dense ? 18 : 22} viewBox="0 0 24 24" fill="none" stroke={inList ? C.brandText : '#fff'} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
           <Path d={inList ? 'M5 12.5l4.5 4.5L19 7.5' : 'M12 5v14M5 12h14'} />

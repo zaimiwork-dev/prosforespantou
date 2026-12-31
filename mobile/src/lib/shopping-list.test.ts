@@ -15,7 +15,7 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 vi.mock('./analytics', () => ({ track: () => {} }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addNote, addToList, buildShareText, groupByChain, isExpired, listedQuantity, listName, putBack, removeFromList, replaceNoteWithOffer, withPriceNow, type ListItem } from './shopping-list';
+import { addNote, addToList, amountOf, buildShareText, groupByChain, isByKilo, isExpired, listedQuantity, listName, putBack, removeFromList, replaceNoteWithOffer, replaceNoteWithShelf, shelfRef, withPriceNow, type ListItem } from './shopping-list';
 
 const item = (o: Partial<ListItem>): ListItem => ({
   id: 'x', productId: null, name: 'Γάλα', chain: 'ab', price: 2, imageUrl: null,
@@ -29,6 +29,30 @@ describe('isExpired', () => {
     expect(isExpired({ validUntil: '2026-11-01T00:00:00Z', datesFromSource: false }, NOW)).toBe(false);
     expect(isExpired({ validUntil: '2026-12-01T00:00:00Z', datesFromSource: true }, NOW)).toBe(false);
     expect(isExpired({ validUntil: 'garbage', datesFromSource: true }, NOW)).toBe(false);
+  });
+});
+
+describe('sold by weight', () => {
+  it('is known by the store\'s own «Το κιλό», and counted in kilos', () => {
+    expect(isByKilo({ name: listName({ name: 'Κιμάς βόειος XXL', title: 'Κιμάς βόειος XXL', size: 'Το κιλό' }) })).toBe(true);
+    expect(isByKilo({ name: 'Ρύζι 1 κιλό' })).toBe(false);
+    expect(isByKilo({ name: 'κιμάς το κιλό', note: true })).toBe(false);
+    expect([amountOf(1, true), amountOf(2, true), amountOf(1, false), amountOf(3, false)]).toEqual(['1 κιλό', '2 κιλά', '1 τεμάχιο', '3 τεμάχια']);
+  });
+});
+
+describe('a typed line that becomes a product at its regular price', () => {
+  it('keeps its count and tick, and can be asked for by store and code', async () => {
+    await addNote('κιμάς κοτόπουλο');
+    const read = async () => JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1')) ?? '[]') as ListItem[];
+    const note = (await read()).find((i) => i.name === 'κιμάς κοτόπουλο')!;
+    await replaceNoteWithShelf(note.id, { chain: 'ab', code: '71', name: 'Κιμάς Κοτόπουλου 700g', price: 5.76, imageUrl: null, productId: 'p' }, 2);
+    const now = await read();
+    expect(now.some((i) => i.id === note.id)).toBe(false);
+    expect(now.find((i) => i.id === 'shelf:ab:71')).toMatchObject({ price: 5.76, quantity: 2, chain: 'ab' });
+    expect(shelfRef('shelf:ab:71')).toEqual({ chain: 'ab', code: '71' });
+    expect(shelfRef(note.id)).toBeNull();
+    await removeFromList('shelf:ab:71');
   });
 });
 
@@ -111,6 +135,16 @@ describe('listName', () => {
     expect(listName({ name: 'ΝΟΥΝΟΥ Στραγγιστό 5% 1kg', title: 'ΝΟΥΝΟΥ Στραγγιστό 5%', size: '1kg' })).toBe('ΝΟΥΝΟΥ Στραγγιστό 5% 1kg');
     expect(listName({ name: 'Γάλα 1 lt', title: 'Γάλα 1 lt', size: '1lt' })).toBe('Γάλα 1 lt');
     expect(listName({ name: 'Μπανάνες', title: '', size: null })).toBe('Μπανάνες');
+  });
+
+  it('says what the price asks for last, and not that the e-shop has none left', () => {
+    const salad = { name: 'Φρεσκούλης Ιταλική 425g', title: 'Φρεσκούλης Ιταλική' };
+    expect(listName({ ...salad, size: 'Εξαντλημένο online · 425g', condition: 'Εξαντλημένο online' })).toBe('Φρεσκούλης Ιταλική 425g');
+    expect(listName({ ...salad, size: 'Με Lidl Plus · 425g', condition: 'Με Lidl Plus' })).toBe('Φρεσκούλης Ιταλική 425g (με Lidl Plus)');
+    expect(listName({ ...salad, size: 'Με ΑΒ Plus, εξαντλημένο online', condition: 'Με ΑΒ Plus, εξαντλημένο online' })).toBe('Φρεσκούλης Ιταλική (με ΑΒ Plus)');
+    const meat = listName({ name: 'Κιμάς', title: 'Κιμάς', size: 'Σε επιλεγμένα καταστήματα · Το κιλό', condition: 'Σε επιλεγμένα καταστήματα' });
+    expect(meat).toBe('Κιμάς Το κιλό (σε επιλεγμένα καταστήματα)');
+    expect(isByKilo({ name: meat })).toBe(true);
   });
 });
 

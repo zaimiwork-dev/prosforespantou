@@ -6,11 +6,12 @@
 // (~10k products). AB exposes no GTIN → SKU-keyed Products (code) via
 // ingestCatalog. `price.value` is the regular shelf price (current promos are
 // captured separately by the offers adapter), so every category product yields
-// a 'normal' baseline.
+// a 'normal' baseline, except what ΑΒ has on offer here without listing it (shelfItems).
 //
 // Usage (runs in CI):
 //   node src/scripts/ab-catalog.mjs
 //   DRY_RUN=1 / LIMIT=N for smoke tests.
+//   AB_SHELF=1 writes the offers of shelfItems; without it the run only says what they are.
 //
 // dotenv first (ESM hoist trap — DB import comes later via ingest-catalog).
 import 'dotenv/config';
@@ -20,12 +21,18 @@ dotenv.config();
 
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { abPhoto } from '../lib/chain-images.ts';
+import { parseAbDate } from './adapters/ab.mjs';
 import { abItemName } from './lib/ab-name.mjs';
+import { shelfLabel, shelfOffers } from './lib/ab-shelf.mjs';
+import { ingestOffers, printReport, withDbRetry } from './lib/ingest-offers.mjs';
+import { fetchRegularReadings } from './lib/snapshot-seen.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
 import { KNOWN_PQ_HASH, resolvePqHash } from './lib/ab-persisted-query.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const LIMIT = process.env.LIMIT ? parseInt(process.env.LIMIT, 10) : Infinity;
+const SHELF = process.env.AB_SHELF === '1';
+const LABELS_FROM = 1000; // «Μόνο» stood on 4,163 to 4,210 products every night of 12/2026
 const PACE_MS = envInt('PACE_MS', 900);
 const JITTER_MS = envInt('JITTER_MS', 500);
 const PAGE_SIZE = 50;
@@ -90,32 +97,39 @@ function toCatalogItem(p) {
   };
 }
 
-// Does ΑΒ mark its silent price cuts? On 2026-12-24 some 1,390 items cost exactly
-// 15, 20, 25, 30 or 40 % less than days before, and are not among the ~960 of its
-// list of promotions. ab.gr answers only GitHub, so the run prints what the store
-// says about such prices. Nothing is stored; to be decided from the log.
-async function printPriceMarks(products) {
-  const euro = (s) => parseFloat(String(s ?? '').replace(/[^\d.,]/g, '').replace(',', '.'));
-  const count = (test) => products.filter(test).length;
-  const promos = {};
-  for (const p of products) for (const t of new Set((p.potentialPromotions ?? []).map((x) => x.promotionType))) promos[t] = (promos[t] ?? 0) + 1;
-  console.log(`   price marks on ${products.length} products: wasPrice ${count((p) => p.price?.wasPrice != null)}, showStrikethroughPrice ${count((p) => p.price?.showStrikethroughPrice)}, a lower discounted price ${count((p) => euro(p.price?.discountedPriceFormatted) < p.price?.value - 0.005)}, promotions ${JSON.stringify(promos)}`);
+/**
+ * What ΑΒ has on offer without listing it: its label «Μόνο», checked against our own
+ * readings (lib/ab-shelf). Offers of their own kind, source 'shelf': the list of promotions
+ * is read by another run, which would end them. Only what neither that list nor the paper
+ * leaflet has. No day is shown when ΑΒ gives none, or one far away («Μόνο» for good).
+ */
+async function shelfItems(products) {
   const { default: prisma } = await import('../lib/prisma.ts');
-  const fell = await prisma.$queryRaw`
-    SELECT code, was, price FROM (
-      SELECT chain_itemcode AS code, price, recorded_at, lag(price) OVER w AS was, lead(price) OVER w AS next
-      FROM price_snapshots WHERE supermarket = 'ab' AND kind = 'normal' AND recorded_at > now() - interval '60 days'
-      WINDOW w AS (PARTITION BY product_id, chain_itemcode ORDER BY recorded_at)) s
-    WHERE next IS NULL AND price < was * 0.86 AND recorded_at > now() - interval '21 days'`;
-  const byCode = new Map(products.map((p) => [String(p.code), p]));
-  const seen = fell.filter((f) => byCode.has(f.code));
-  console.log(`   the answer's fields: ${Object.keys(products[0] ?? {}).join(', ')}`);
-  console.log(`   ${seen.length} of them fell by 15 % or more in three weeks; what ΑΒ says about eight:`);
-  for (const f of seen.filter((_, i) => i % Math.ceil(seen.length / 8) === 0)) {
-    const p = byCode.get(f.code);
-    const { value, wasPrice, showStrikethroughPrice, discountedPriceFormatted, priceType } = p.price ?? {};
-    console.log(`      ${f.code} «${p.name}» ${f.was} → ${f.price}: ${JSON.stringify({ value, wasPrice, showStrikethroughPrice, discountedPriceFormatted, priceType, promotions: (p.potentialPromotions ?? []).map((x) => x.title || x.description || x.promotionType), badges: p.badges ?? p.badgeBrand ?? null })}`);
-  }
+  const now = new Date();
+  const readings = await fetchRegularReadings(prisma, 'ab', products.filter(shelfLabel).map((p) => String(p.code)), withDbRetry);
+  const live = await withDbRetry('ΑΒ offers', () => prisma.discount.findMany({
+    where: { supermarket: 'ab', source: { in: ['web', 'leaflet'] }, isActive: true, validUntil: { gt: now } },
+    select: { chainItemcode: true, offerType: true },
+  }));
+  const known = new Set(live.filter((d) => d.offerType !== 'points').map((d) => d.chainItemcode));
+  const { offers, labelled, left } = shelfOffers(products, { readings, known, now });
+  const lastDay = (label) => {
+    const at = parseAbDate(label.endDate, { endOfDay: true });
+    return at && at > now && at.getTime() - now.getTime() < 60 * 86400000 ? at.toISOString() : undefined;
+  };
+  const items = offers.map(({ product: p, label, price, before }) => ({
+    before,
+    name: abItemName(p),
+    price,
+    chainItemcode: String(p.code),
+    brand: p.manufacturerName?.trim() || null,
+    unit: p.price?.supplementaryPriceLabel2?.trim() || null,
+    category: p.firstLevelCategory?.name?.trim() || 'Άλλο',
+    offerType: 'mono',
+    validUntil: lastDay(label),
+  })).filter((it) => it.name);
+  console.log(`   «Μόνο» on ${labelled} products: ${items.length} are offers, ${items.filter((i) => i.validUntil).length} with a last day; left out ${JSON.stringify(left)}`);
+  return { items, labelled };
 }
 
 async function getRoots() {
@@ -168,16 +182,35 @@ async function run() {
     if (byCode.size >= LIMIT) break;
   }
 
-  let items = [...byCode.values()].map(toCatalogItem).filter(Boolean);
+  const shelf = await shelfItems([...byCode.values()]);
+  const onOffer = new Set(SHELF ? shelf.items.map((i) => i.chainItemcode) : []);
+  let items = [...byCode.values()].map(toCatalogItem).filter(Boolean).map((it) => (onOffer.has(it.chainItemcode) ? { ...it, baseline: false } : it));
   if (items.length > LIMIT) items = items.slice(0, LIMIT);
   console.log(`   ${items.length} catalog products ready`);
 
-  await printPriceMarks([...byCode.values()]).catch((e) => console.log(`   price marks: ${e.message}`));
-
   const report = await ingestCatalog({ chain: 'ab', items, dryRun: DRY_RUN, extraWarnings });
   console.log(`\n✅ AB catalog — created=${report.created} existing=${report.existing} mapped=${report.mapped} snapshots=${report.snapshots} err=${report.errors} (of ${report.total})`);
+
+  // A catalogue that was not read whole, or without its labels, ends no offer.
+  const whole = report.healthOk && !extraWarnings.length && shelf.labelled >= LABELS_FROM;
+  const offers = await ingestOffers({
+    chain: 'ab',
+    source: 'shelf',
+    items: shelf.items.map(({ before: _, ...item }) => item),
+    dryRun: DRY_RUN || !SHELF,
+    partial: !whole || Number.isFinite(LIMIT),
+    siteTotal: whole ? shelf.items.length : null,
+    extraWarnings: shelf.labelled >= LABELS_FROM ? [] : [`ΑΒ's label «Μόνο» is on ${shelf.labelled} products only.`],
+  });
+  printReport(offers);
+  if (!SHELF) {
+    const some = shelf.items.filter((_, i) => i % Math.ceil(shelf.items.length / 40) === 0);
+    for (const i of some) console.log(`      ${i.chainItemcode} «${i.name}» ${i.before} → ${i.price}, ${i.category}, ${i.validUntil?.slice(0, 10) ?? 'no last day'}`);
+    const label = shelfLabel(byCode.get(shelf.items[0]?.chainItemcode) ?? {});
+    console.log(`   the label itself: ${JSON.stringify(label)}`);
+  }
   // Red when a list was missing or rows failed, like the other stores' catalogues.
-  process.exit(report.healthOk || DRY_RUN || Number.isFinite(LIMIT) ? 0 : 1);
+  process.exit((report.healthOk && (offers.healthOk || !SHELF)) || DRY_RUN || Number.isFinite(LIMIT) ? 0 : 1);
 }
 
 run().catch((e) => { console.error(`\n❌ ${e.stack || e.message}`); process.exit(1); });

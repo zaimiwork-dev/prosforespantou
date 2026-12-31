@@ -81,7 +81,8 @@ export function expiryInfo(offer, nowMs = Date.now()) {
       daysLeft: null,
       chip: null,
       status: 'Σε ισχύ',
-      statusSub: checkedFull ? `ελέγχθηκε ${checkedFull}` : null,
+      // «Σε ισχύ» alone did not say that nobody knows until when (persona test r9).
+      statusSub: `Το κατάστημα δεν γράφει μέχρι πότε${checkedFull ? `, ελέγχθηκε ${checkedFull}` : ''}`,
       startFull: null,
     };
   }

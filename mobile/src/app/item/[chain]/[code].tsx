@@ -139,7 +139,7 @@ export default function ItemScreen() {
 
       {timeline && timeline.quality !== 'none' && ownPrice != null ? (
         <View style={styles.section}>
-          <Text style={styles.h2}>Ιστορικό τιμής</Text>
+          <Text style={styles.h2}>Ιστορικό τιμής{prices.length > 1 ? ` · ${nameOf(item.chain)}` : ''}</Text>
           <PriceHistory timeline={timeline} price={ownPrice} />
         </View>
       ) : null}
@@ -297,8 +297,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     h2: { ...T.text.h2, color: C.ink, marginBottom: Space[3] },
     empty: { ...T.text.body, color: C.ink2 },
     list: { gap: Space[1] },
-    showAll: { marginTop: Space[3], minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface },
-    showAllText: { ...T.text.button, color: C.brandText },
+    showAll: { marginTop: Space[3], minHeight: 52, paddingHorizontal: Space[4], paddingVertical: Space[2], alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface },
+    showAllText: { ...T.text.button, color: C.brandText, textAlign: 'center' },
     row: {
       minHeight: 64,
       gap: Space[1],

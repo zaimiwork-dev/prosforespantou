@@ -55,10 +55,25 @@ export const withSoldOut = (description: string | null | undefined): string =>
 // comparisons.
 export const ONLINE_ONLY = 'Μόνο online';
 const CONDITION = /^(?:με\s+(?:Lidl|[ΑA][ΒB])\s+Plus|μόνο\s+online)(?=$|\s*[,·])/i;
+// Not in every shop of the store (Μασούτης, ΑΒ, Γαλαξίας). As the red badge it was cut to
+// «ΕΠΙΛΕΓΜΕΝΑ Κ…» over the photo (persona test r9, 2026-12-31): it is something to know, not a deal.
+export const SOME_SHOPS = 'Σε επιλεγμένα καταστήματα';
+const SOME = /^(?:σε\s+)?επιλεγμένα\s+καταστήματα(?=$|\s*[,·])/i;
 export function priceCondition(description: string | null | undefined): string | null {
-  const asks = withoutSoldOut(description)?.match(CONDITION)?.[0] ?? null;
+  const said = withoutSoldOut(description) ?? '';
+  const asks = SOME.test(said) ? SOME_SHOPS : said.match(CONDITION)?.[0] ?? null;
   if (!isSoldOutOnline(description)) return asks;
   return asks ? `${asks}, εξαντλημένο online` : SOLD_OUT_ONLINE;
+}
+
+/** What those words mean for someone about to go there, for the offer's own page. */
+export function conditionHelp(condition: string | null | undefined): string | null {
+  if (!condition) return null;
+  const out: string[] = [];
+  if (/επιλεγμένα/i.test(condition)) out.push('Δεν ισχύει σε όλα τα καταστήματα. Ρώτα στο δικό σου πριν πας.');
+  if (/μόνο online/i.test(condition)) out.push('Ισχύει στο e-shop, όχι στο ράφι.');
+  if (/εξαντλημένο/i.test(condition)) out.push('Στο e-shop έχει τελειώσει. Στο κατάστημα μπορεί να υπάρχει ακόμα.');
+  return out.join(' ') || null;
 }
 
 /** The name with those words, for a place that has no second line. */
@@ -71,5 +86,5 @@ export function nameWithNote(name: string, description: string | null | undefine
 // 24-character rule as before —, or only a size).
 export function stickerText(description: string | null | undefined): string | null {
   const s = splitNote(description).sticker;
-  return s && s.length <= 24 ? s : null;
+  return s && s.length <= 24 && !SOME.test(s) ? s : null;
 }

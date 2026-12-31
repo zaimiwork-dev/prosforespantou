@@ -49,6 +49,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         supermarket: offer.supermarket,
         chainItemcode: offer.chainItemcode ?? null,
         currentPrice: Number(offer.discountedPrice),
+        originalPrice: offer.originalPrice == null ? null : Number(offer.originalPrice),
       }),
       getPriceTimeline(offer.productId, {
         supermarket: offer.supermarket,
@@ -95,8 +96,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         .filter((r) => r.rowType === 'shelf' || r.supermarket !== offer.supermarket)
         .map((r) =>
         r.rowType === 'shelf'
-          ? { type: 'shelf', chain: r.supermarket, price: r.price, recordedAt: r.recordedAt, checkedAt: r.checkedAt, name: r.name ?? null, code: r.code ?? null }
-          : { type: 'offer', deal: { ...toDealCard(r as never), ...(r.otherWeight ? { unit: null } : {}), ...(r.sizeNote ? { size: r.sizeNote } : {}) } },
+          ? { type: 'shelf', chain: r.supermarket, price: r.price, recordedAt: r.recordedAt, checkedAt: r.checkedAt, name: r.name ?? null, code: r.code ?? null, ...(r.member ? { member: r.member } : {}) }
+          : { type: 'offer', ...(r.member ? { member: r.member } : {}), deal: { ...toDealCard(r as never), ...(r.otherWeight ? { unit: null } : {}), ...(r.sizeNote ? { size: r.sizeNote } : {}) } },
       ),
       history,
       timeline,

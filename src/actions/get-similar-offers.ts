@@ -9,13 +9,13 @@ import { nameSimilarity } from '@/lib/offer-similarity';
 import { dedupeDeals } from '@/lib/dedupe-deals';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { dietTier, isLactoseFree, wantsPlantDrinks } from '@/lib/similar-diet';
-import { similarPool, type SimilarCandidate } from '@/lib/similar-pool';
+import { SAME_SHELF, similarPool, type SimilarCandidate } from '@/lib/similar-pool';
 
 const InputSchema = z.string().uuid();
 
 // "Παρόμοιες προσφορές" under the offer detail: other active offers from the
 // same department, ranked by how alike their names are to this offer (same
-// brand/type floats first), topped up with the department's hottest deals.
+// brand/type floats first) and whether they stand on the same shelf.
 // Same-product rows are excluded — those belong to ΣΥΓΚΡΙΣΗ ΤΙΜΗΣ above.
 export async function getSimilarOffers(discountId: string, limit = 8) {
   return await Sentry.withServerActionInstrumentation(
@@ -43,14 +43,16 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
         // lactose-free one (live check 12-07), and plant milks may be filed in
         // another aisle («Σνακ & γλυκά»): both are added.
         const candidates = new Map([
-          ...others(pool.aisle[aisle]).slice(0, 120),
+          ...others(pool.aisle[aisle]),
           ...(isLactoseFree(source.productName) ? others(pool.lactoseFree[aisle]) : []),
           ...(wantsPlantDrinks(source.productName) ? others(pool.plant) : []),
         ].map((c) => [c.id, c]));
 
+        const shelf = source.product?.browseSub;
+        const alike = (c: SimilarCandidate) => nameSimilarity(source.productName, c.productName) + (shelf && c.shelf === shelf ? SAME_SHELF : 0);
         const ranked = dedupeDeals(
           [...candidates.values()]
-            .map((c) => ({ ...c, sim: nameSimilarity(source.productName, c.productName), tier: dietTier(source.productName, c.productName) }))
+            .map((c) => ({ ...c, sim: alike(c), tier: dietTier(source.productName, c.productName) }))
             .sort((x, y) => (x.tier - y.tier) || (y.sim - x.sim) || y.hotScore - x.hotScore)
         );
         // A few more than shown: an offer may have ended since the list was built.

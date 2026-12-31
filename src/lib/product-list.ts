@@ -84,7 +84,19 @@ const APOSTROPHE = /['’‘΄`´]/g;
 const detail = (s: string) => (s.match(APOSTROPHE)?.length ?? 0)
   + (hasLower(s) ? s.normalize('NFD').length - s.normalize('NFC').length : 0);
 // «L΄OR» (Greek tonos for an apostrophe) is shown «L’OR»; «… ΙΔΙΩΤΙΚΗ ΕΤΙΚΕΤΑ» dropped.
-const tidyLabel = (s: string) => s.trim().replace(/\s+/g, ' ').replace(APOSTROPHE, '’').replace(/\s+ιδιωτικη\s+ετικετα$/i, '').replace(/\s+ΙΔΙΩΤΙΚΗ\s+ΕΤΙΚΕΤΑ$/, '');
+export const tidyLabel = (s: string) => s.trim().replace(/\s+/g, ' ').replace(APOSTROPHE, '’').replace(/\s+ιδιωτικη\s+ετικετα$/i, '').replace(/\s+ΙΔΙΩΤΙΚΗ\s+ΕΤΙΚΕΤΑ$/, '');
+
+/**
+ * A name without the stores' own bookkeeping in front: «NO BRAND Bond London Dry Τζιν»,
+ * «MR GRAND ΙΔΙΩΤΙΚΗ ΕΤΙΚΕΤΑ MrGrand Fish Sticks» (132 products, persona test r9).
+ */
+export function withoutMakerNote(name: string): string {
+  const bare = name.replace(/^\s*no\s?brand\s+(?=\S)/i, '');
+  const m = bare.match(/^\s*(\S.*?)\s+ΙΔΙΩΤΙΚΗ\s+ΕΤΙΚΕΤΑ\s+(\S.*)$/i);
+  if (!m) return bare;
+  const squash = (s: string) => fold(s).replace(/ /g, '');
+  return squash(m[2]).startsWith(squash(m[1])) ? m[2] : `${m[1]} ${m[2]}`;
+}
 
 /**
  * Brands for a list: each product's brand key (merged: «STARBUCKS ΚΑΦΕΔΕΣ» is

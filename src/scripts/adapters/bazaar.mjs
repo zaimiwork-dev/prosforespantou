@@ -124,6 +124,14 @@ export async function readShop({ limit = Infinity, offersOnly = false, now = new
   return { cards: priced.cards, seen: cards.size, periods, problems };
 }
 
+/**
+ * Such a reading ends no offer: a list was cut short, or the shop itself showed far fewer
+ * products than it has (on 31/12/2026 2,300 of 6,300 all morning, each list as long as the
+ * shop said it was: only an empty department gave it away). ingestCatalog compares with
+ * the readings before.
+ */
+export const isPartial = ({ offersOnly, problems, catalog }) => offersOnly || problems.length > 0 || !catalog?.healthOk;
+
 export async function runBazaarAdapter({ dryRun = DRY_RUN, limit = LIMIT, offersOnly = OFFERS_ONLY } = {}) {
   console.log(`🛒 Bazaar${dryRun ? ' (DRY_RUN)' : ''}, a page every ${PACE.paceMs}–${PACE.paceMs + PACE.jitterMs} ms`);
   installProxyFromEnv();
@@ -147,15 +155,16 @@ export async function runBazaarAdapter({ dryRun = DRY_RUN, limit = LIMIT, offers
 
   // The shop serves its own photos; we keep a copy. No-op without the storage keys.
   const mirror = dryRun ? { warnings: [] } : await mirrorImages({ chain: 'bazaar', items: offers, match: (u) => u.includes('bazaar-online.gr') });
+  const partial = isPartial({ offersOnly, problems, catalog });
   const report = await ingestOffers({
     chain: 'bazaar',
     source: 'web',
     items: offers,
     dryRun,
     extraWarnings: mirror.warnings,
-    partial: offersOnly || problems.length > 0,
+    partial,
     // Everything read and nothing contradicts it: far fewer offers are the end of a leaflet.
-    siteTotal: offersOnly || problems.length ? null : offers.length,
+    siteTotal: partial ? null : offers.length,
   });
   printReport(report);
   return { healthOk: !problems.length && (offersOnly || (catalog.healthOk && report.healthOk)) };

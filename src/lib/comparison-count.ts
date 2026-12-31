@@ -8,6 +8,7 @@
 import { sameProvenPack, sameSize } from './packaging.ts';
 import { nameBeside, sameNetSize, sameTin } from './pack-info.ts';
 import { filterComparable } from './offer-similarity.ts';
+import { eachWithGift } from './offer-unit.ts';
 import { pickShelfRows, type ShelfSnapshotInput } from './shelf-comparison.ts';
 import type { FreshChains } from './feed-freshness.ts';
 import { filterByVerdict, pairKeyOf, type VerdictLookup } from './comparison-verdict.ts';
@@ -21,6 +22,8 @@ export type ComparisonCandidate = {
   chainItemcode?: string | null;
   // The offer price the sheet prints for this row (Discount.discountedPrice).
   discountedPrice?: number | null;
+  // The store's words on it («2+1 Δώρο»).
+  description?: string | null;
 };
 
 // One row the comparison sheet renders for ANOTHER chain.
@@ -28,6 +31,8 @@ export type RivalRow = {
   supermarket: string;
   price: number | null;
   rowType: 'offer' | 'shelf';
+  // Offer rows with a gift: what one costs when all are taken («2+1» at 0,78 € → 0,52 €).
+  each?: number;
   // The rival offer (offer rows whose candidate carried an id) — lets the
   // shopping list link to it (lib/list-prices).
   offerId?: string;
@@ -120,7 +125,8 @@ export function comparisonRivals({
   const comparable = cheapestPerChain([...trusted, ...guarded]).slice(0, 8);
   for (const d of comparable) {
     if (d.supermarket && d.supermarket !== source.supermarket) {
-      rows.push({ supermarket: d.supermarket, price: d.discountedPrice ?? null, rowType: 'offer', ...(d.id ? { offerId: d.id } : {}), name: nameBeside(source.productName, d.productName) });
+      const gift = eachWithGift(d.productName, d.description, d.discountedPrice);
+      rows.push({ supermarket: d.supermarket, price: d.discountedPrice ?? null, rowType: 'offer', ...(gift ? { each: gift.each } : {}), ...(d.id ? { offerId: d.id } : {}), name: nameBeside(source.productName, d.productName) });
     }
   }
 
@@ -179,12 +185,17 @@ export function comparisonChainCount(args: ComparisonArgs): number {
 // «Cheapest here» (W3a, 2026-09-16): the source offer costs no more than ANY
 // row its comparison sheet shows for another chain — rival offers and rival
 // shelf prices alike (the pack guard already made the sizes equal). Needs at
-// least one rival: with nothing to beat, there is no claim. A rival row with
-// an unknown price blocks the claim rather than being skipped.
+// least one dearer rival: with nothing to beat, or the same price everywhere,
+// there is no claim. A rival row with an unknown price blocks the claim rather
+// than being skipped, and so does one that gives it for less with a gift («2+1» at
+// the same price, 2026-12-31); `sourceEach`: the same for the offer itself. Stores may tie at the lowest price, so whoever prints this
+// says «το φθηνότερο σε N», never «φθηνότερο από N άλλα».
 export const CHEAPEST_EPSILON = 0.005;
 
-export function isCheapestInCluster(sourcePrice: number | null | undefined, rivals: RivalRow[]): boolean {
+export function isCheapestInCluster(sourcePrice: number | null | undefined, rivals: RivalRow[], sourceEach: number | null = null): boolean {
   if (sourcePrice == null || !Number.isFinite(sourcePrice) || sourcePrice <= 0) return false;
   if (rivals.length === 0) return false;
-  return rivals.every((r) => r.price != null && Number.isFinite(r.price) && sourcePrice <= r.price + CHEAPEST_EPSILON);
+  if (rivals.some((r) => r.each != null && r.each < (sourceEach ?? sourcePrice) - CHEAPEST_EPSILON)) return false;
+  return rivals.every((r) => r.price != null && Number.isFinite(r.price) && sourcePrice <= r.price + CHEAPEST_EPSILON)
+    && rivals.some((r) => r.price != null && r.price > sourcePrice + CHEAPEST_EPSILON);
 }

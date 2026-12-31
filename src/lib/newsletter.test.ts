@@ -8,7 +8,7 @@ const card = (over: Partial<DealCard> = {}): DealCard => ({
   id: `d${++n}`, productId: null, chain: 'ab', name: 'Γάλα 1lt', title: 'Γάλα', size: '1lt', category: 'Γαλακτοκομικά',
   price: 1.2, originalPrice: null, percent: null, unit: null, piece: null, baseline: null, verdict: null, compareChains: 1,
   isCheapest: false, imageUrl: 'https://x/img.jpg', validFrom: '', validUntil: '', datesFromSource: false, updatedAt: '',
-  sources: [], featured: null, essential: null, sticker: null, points: false, condition: null, ...over,
+  sources: [], featured: null, essential: null, sticker: null, points: false, atUsual: false, condition: null, ...over,
 });
 const section = (id: string, rows: DealCard[]) => ({ id, title: `T-${id}`, subtitle: null, rows });
 
@@ -58,7 +58,7 @@ describe('text', () => {
   it('says what the card says about the saving', () => {
     expect(savingLine(card({ price: 1, originalPrice: 2, percent: 50 }))).toBe(`αντί ${formatPrice(2)} (−50%)`);
     expect(savingLine(card({ baseline: { price: 2.5, percent: 20, checkedAt: null } }))).toBe(`συνήθως ${formatPrice(2.5)} (−20%)`);
-    expect(savingLine(card({ isCheapest: true, compareChains: 4 }))).toBe('φθηνότερο από άλλα 3 καταστήματα');
+    expect(savingLine(card({ isCheapest: true, compareChains: 4 }))).toBe('το φθηνότερο σε 4 καταστήματα');
     expect(savingLine(card({ sticker: '1+1' }))).toBe('1+1');
     expect(savingLine(card({ unit: { value: 0.83, per: 'λίτρο' } }))).toBe(`${formatPrice(0.83)}/λίτρο`);
     expect(savingLine(card())).toBeNull();

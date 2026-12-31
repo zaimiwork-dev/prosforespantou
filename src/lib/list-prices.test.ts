@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadItemPrices, type ListPricesReader } from './list-prices';
+import { loadItemPrices, loadShelfListPrices, type ListPricesReader } from './list-prices';
 
 const NOW = new Date('2026-12-25T10:00:00Z');
 const day = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
@@ -32,5 +32,15 @@ describe("loadItemPrices: the item's own regular price", () => {
 
   it('is a reading without a code when nothing else is on the record', async () => {
     expect(await ownPrice([{ chainItemcode: null, price: 2.1, recordedAt: day(5) }])).toEqual([2.1]);
+  });
+});
+
+describe('loadShelfListPrices: a list line at a regular price', () => {
+  it('has the price of its own store today', async () => {
+    const got = await loadShelfListPrices(reader([{ chainItemcode: 'small', price: 2, recordedAt: day(30) }]), [{ chain: 'mymarket', code: 'small' }], NOW);
+    expect(got).toEqual({ 'mymarket:small': { chain: 'mymarket', price: 2, live: true, elsewhere: [] } });
+  });
+  it('is absent when its store shows no price for it, so the list keeps the one it has', async () => {
+    expect(await loadShelfListPrices(reader([]), [{ chain: 'mymarket', code: 'small' }], NOW)).toEqual({});
   });
 });

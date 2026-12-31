@@ -78,7 +78,7 @@ export async function getPriceHistory(
   productId: string | null | undefined,
   // chainItemcode: the offer's own item. A product record can hold several items
   // of one chain; lockstep with recompute-price-verdicts.mjs.
-  options: { days?: number; supermarket?: string | null; chainItemcode?: string | null; currentPrice?: number | null } = {}
+  options: { days?: number; supermarket?: string | null; chainItemcode?: string | null; currentPrice?: number | null; originalPrice?: number | null } = {}
 ): Promise<PriceHistory> {
   return await Sentry.withServerActionInstrumentation(
     'getPriceHistory',
@@ -89,15 +89,17 @@ export async function getPriceHistory(
         const days = options.days ?? 90;
         const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-        const rows = possiblyItemSnapshots(await prisma.priceSnapshot.findMany({
+        // Every price we hold: «η χαμηλότερη που είχε εδώ» is judged on all of
+        // them, everything else on the window.
+        const all = possiblyItemSnapshots(await prisma.priceSnapshot.findMany({
           where: {
             productId,
-            recordedAt: { gte: since },
             ...(options.supermarket ? { supermarket: options.supermarket } : {}),
           },
           orderBy: { recordedAt: 'asc' },
           select: { recordedAt: true, price: true, supermarket: true, kind: true, chainItemcode: true },
         }), options.chainItemcode);
+        const rows = all.filter((r) => r.recordedAt >= since);
 
         if (rows.length === 0) return FALLBACK;
 
@@ -135,7 +137,11 @@ export async function getPriceHistory(
         // caller doesn't pass one. (Judging the last snapshot of a cross-chain
         // series is what produced false "lowest price" badges — see lib/price-verdict.)
         const current = options.currentPrice ?? prices[prices.length - 1];
-        const v = computeVerdict(current, prices);
+        const lows = all.map((r) => r.price).filter((p) => p > 0);
+        const v = computeVerdict(current, prices, {
+          everMin: lows.length ? Math.min(...lows) : null,
+          usual: options.originalPrice ?? shelf?.price ?? null,
+        });
 
         return {
           points: rows.map((r) => ({

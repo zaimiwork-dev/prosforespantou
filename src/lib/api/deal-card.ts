@@ -26,8 +26,9 @@ export const SITE_ORIGIN = 'https://prosforespantou.gr';
 // Collection-method labels that must not reach a shopper ('wolt' is how a row
 // was scraped, not something the chain published) — same set as the card.
 const USER_FACING_SOURCES = new Set(['web', 'leaflet', 'manual']);
-// How we read a leaflet is our business: an offer of the printed one ('paper') is a leaflet's.
-const shownSource = (s: string): string => (s === 'paper' ? 'leaflet' : s);
+// How we read an offer is our business: one of the printed leaflet ('paper') is a leaflet's,
+// one marked on the item itself ('shelf') is the site's.
+const shownSource = (s: string): string => (s === 'paper' ? 'leaflet' : s === 'shelf' ? 'web' : s);
 
 export type DealCard = {
   id: string;
@@ -64,6 +65,9 @@ export type DealCard = {
   // REGULAR one and the reward is card points (the sticker says how many).
   // Never show it as an offer price. Additive: older apps ignore it.
   points: boolean;
+  // On the store's offer page, at the price the item always has there (lib/baseline-price
+  // isAtUsualPrice): the app does not call it an offer price. Added 2026-12-31.
+  atUsual: boolean;
   // Not everyone pays this price at the till: «Με Lidl Plus», «Μόνο online»
   // (2026-12-24). `size` begins with the same words, so an app that does not
   // know this field shows them too.
@@ -200,6 +204,9 @@ export function toDealCard(row: Row): DealCard {
     essential: row.essential ?? null,
     sticker: stickerOf(row.description),
     points: row.offerType === 'points',
+    // Marked by the nightly pass; the price may have been lowered since.
+    atUsual: row.priceVerdict === 'usual' && row.offerType !== 'points' && original == null && stickerOf(row.description) == null
+      && row.baselinePrice != null && price >= row.baselinePrice - 0.005,
     condition: priceCondition(row.description),
   };
 }

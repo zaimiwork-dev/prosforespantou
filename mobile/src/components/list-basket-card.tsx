@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { basketText, type BasketComparison } from '@shared/list-basket';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
-import type { ListItem } from '@/lib/shopping-list';
+import { isExpired, type ListItem } from '@/lib/shopping-list';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
 // The card says the one thing (the lead) and the per-store rows wait behind a
@@ -60,7 +60,7 @@ export function ListBasketCard({ comparison, items, unpriced = 0 }: { comparison
           <Text style={styles.moreText}>Δες ανά κατάστημα</Text>
         </Pressable>
       ) : null}
-      <Text style={styles.note}>{text.note}</Text>
+      <Text style={styles.note}>{text.note}{all ? ' Κατάστημα που δεν φαίνεται: δεν βρήκαμε εκεί άλλο προϊόν της λίστας σου.' : ''}</Text>
     </View>
   );
 }
@@ -70,8 +70,11 @@ export function ListBasketCard({ comparison, items, unpriced = 0 }: { comparison
 function StoreLines({ lines, items }: { lines: { id: string; price: number }[]; items: ListItem[] }) {
   const T = useType();
   const styles = useMemo(() => makeStyles(T), [T]);
+  // Named, not only counted: «τα 11 από τα 12» left a shopper to look for the feta (Μαρία, 2026-12-31).
+  const missing = items.filter((i) => !isExpired(i) && !lines.some((l) => l.id === i.id));
   return (
     <View>
+      {missing.length > 0 ? <Text style={styles.missing}>Δεν βρήκαμε εκεί: {missing.map((i) => i.name).join(', ')}</Text> : null}
       {lines.map((l) => {
         const item = items.find((i) => i.id === l.id);
         if (!item) return null;
@@ -107,6 +110,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     moreText: { ...T.text.bodyStrong, fontFamily: Fonts.sans700, color: C.brandText },
     which: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center', paddingRight: Space[4] },
     line: { flexDirection: 'row', alignItems: 'flex-start', gap: Space[3], paddingVertical: Space[2], borderTopWidth: 1, borderTopColor: C.line },
+    missing: { ...T.text.secondary, color: C.ink2, paddingBottom: Space[2] },
     lineName: { ...T.text.secondary, color: C.ink, flex: 1, minWidth: 0 },
     linePrices: { alignItems: 'flex-end' },
     linePrice: { ...T.text.bodyStrong, color: C.ink, fontVariant: ['tabular-nums'] },

@@ -124,7 +124,7 @@ async function fetchPage(pageNumber, how) {
 // (20:59 in May, 16:59 Athens in December — before the evening shop), so an
 // END date is kept until 23:59:59 Athens on that day (athensEndOfDay). A start
 // keeps its time, read in Athens time.
-function parseAbDate(s, { endOfDay = false } = {}) {
+export function parseAbDate(s, { endOfDay = false } = {}) {
   if (!s) return null;
   const m = String(s).match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}):(\d{2}))?/);
   if (!m) return null;
@@ -240,18 +240,28 @@ export async function collectPromotions({ getPage, limit = Infinity, maxPages = 
   return { products: [...byCode.values()], total, partial: why.length > 0, warnings };
 }
 
+/** The list, read a second time when items slipped between its pages (661 of 664 on 2026-12-31). whole: we hold every one it counts. */
+export async function readWhole(o) {
+  const first = await collectPromotions(o);
+  if (first.partial || !first.total || first.products.length >= first.total) return { ...first, whole: !first.partial && first.total > 0 };
+  const again = await collectPromotions(o);
+  const products = [...new Map([...again.products, ...first.products].map((p) => [String(p.code), p])).values()];
+  return { ...first, products, whole: !again.partial && products.length >= Math.max(first.total, again.total ?? 0) };
+}
+
 /**
  * The same list with what ΑΒ's e-shop has none of now: 714 promotions instead of 657 on
  * 2026-12-31. Its offers run on in the shops, and until that day each one ended in the app
  * when the item sold out online. They say so (lib/sticker withSoldOut); one that only the
- * e-shop sells is over. ΑΒ still calls some `available`: the first reading missed those
- * between two pages, and nothing is said of them.
+ * e-shop sells is over. What counts is that the ordinary list leaves the item out: ΑΒ's own
+ * `available` says true for every one of them (the first run, 52 of 52). Items also slip
+ * between two pages while we read, so nothing is said unless that list was read whole.
  */
-export function withUnavailable(available, everything) {
+export function withUnavailable(available, everything, { whole }) {
   const there = new Set(available.map((p) => String(p.code)));
   const soldOut = (p) => {
     const it = toOfferItem(p);
-    if (!it || p.available === true) return it;
+    if (!it || !whole) return it;
     return it.offerType === 'online' ? null : { ...it, description: withSoldOut(it.description) };
   };
   return [...available.map(toOfferItem), ...everything.filter((p) => !there.has(String(p.code))).map(soldOut)].filter((it) => it && it.name);
@@ -270,8 +280,8 @@ async function run() {
     PQ_HASH = await resolvePqHash(prisma, (m) => console.log(`   ${m}`));
   }
 
-  const { products, total, ...first } = await collectPromotions({ getPage: (page) => fetchPage(page), limit: LIMIT });
-  const all = await collectPromotions({ getPage: (page) => fetchPage(page, { unavailable: true }), limit: LIMIT });
+  const { products, total, whole, ...first } = await readWhole({ getPage: (page) => fetchPage(page), limit: LIMIT });
+  const all = await readWhole({ getPage: (page) => fetchPage(page, { unavailable: true }), limit: LIMIT });
   // Without the second list whole, a sold-out item's offer would end as if ΑΒ had ended it.
   const partial = first.partial || all.partial;
   const warnings = [...first.warnings, ...all.warnings.map((w) => `With the unavailable ones: ${w}`)];
@@ -281,7 +291,7 @@ async function run() {
     console.log(`   visible: ${products.length} of ${total} listed promotions (${Math.round((100 * products.length) / total)}%)`);
   }
 
-  let items = withUnavailable(products, all.products);
+  let items = withUnavailable(products, all.products, { whole });
   console.log(`   ${all.products.length} promotions with the unavailable ones; ${items.filter((it) => isSoldOutOnline(it.description)).length} of ${items.length} offers are sold out online`);
   if (items.length > LIMIT) items = items.slice(0, LIMIT);
   console.log(`   ${items.length} price-affecting offers (filtered from ${products.length} total promo rows), ${items.filter((it) => it.offerType === 'member').length} only with ΑΒ Plus, ${items.filter((it) => it.offerType === 'online').length} only online`);

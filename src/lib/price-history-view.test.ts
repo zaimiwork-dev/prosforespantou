@@ -63,6 +63,32 @@ describe('headlineFor — the lead sentence', () => {
     expect(only(2.99)).toBe('Χαμηλότερη που έχουμε δει: 2,99 € (13 Σεπ).');
   });
 
+  it('a price that moves inside an offer is still one offer (Lurpak, 2026-12-31)', () => {
+    const promo = (from: number, to: number, price: number, ongoing = false) => ({ at: iso(from), until: iso(to), price, kind: 'mono' as const, ongoing });
+    const t = tl({ promos: [promo(26, 25, 4.99), promo(14, 5, 5.44), promo(4, 2, 6.99), promo(1, 0, 5.38, true)] }, { shelfUsual: 9.17, promoCount: 4, lowest: { price: 4.99, at: iso(26) } });
+    expect(headlineFor(t, fmt, NOW).sentence).toBe('Συνήθως 9,17 €. Σε προσφορά 2 φορές από τον Οκτώβριο, με χαμηλότερη τιμή 4,99 €.');
+    expect(payLine(t, { t0: NOW - 14 * DAY, t1: NOW }).map((s) => s.kind)).toEqual(['offer', 'offer', 'offer']);
+  });
+
+  it('an item that is almost always on offer does not «usually» cost its regular price (Zewa, 2026-12-31)', () => {
+    const t = tl({
+      since: iso(38), shelf: [{ from: iso(38), to: iso(0), price: 9.13 }],
+      promos: [{ at: iso(38), until: iso(18), price: 3.99, kind: 'strikethrough', ongoing: false }, { at: iso(17), until: iso(0), price: 3.83, kind: 'strikethrough', ongoing: true }],
+    }, { shelfUsual: 9.13, shelfNow: 9.13, promoCount: 2, currentPrice: 3.83, currentIsLowest: false, lowest: { price: 3.83, at: iso(17) } });
+    expect(headlineFor(t, fmt, NOW).sentence).toBe('Κανονική τιμή 9,13 €. Τις περισσότερες μέρες είναι σε προσφορά, με χαμηλότερη τιμή 3,83 €.');
+  });
+
+  it('«most days» holds for the whole line, not only for the last three months (Barilla, 2026-12-31)', () => {
+    const promo = (from: number, to: number) => ({ at: iso(from), until: iso(to), price: 0.95, kind: 'mono' as const, ongoing: false });
+    const t = tl({ since: iso(207), shelf: [{ from: iso(207), to: iso(0), price: 1.35 }], promos: [promo(200, 190), promo(74, 59), promo(47, 27), promo(16, 1)] },
+      { shelfUsual: 1.35, shelfNow: 1.35, promoCount: 4, currentPrice: 1.35, currentIsLowest: false, lowest: { price: 0.95, at: iso(200) } });
+    expect(headlineFor(t, fmt, NOW).sentence).toMatch(/^Συνήθως 1,35 €\. Σε προσφορά 4 φορές από τον /);
+  });
+
+  it('does not call the regular price the lowest one', () => {
+    expect(headlineFor(tl({}, { lowest: { price: 2.57, at: iso(80) } }), fmt, NOW).sentence).toBe('Συνήθως 2,57 €. Σε προσφορά 3 φορές από τον Σεπτέμβριο.');
+  });
+
   it('uses the year when the month is from last year', () => {
     const old = tl({ since: '2025-10-03T12:00:00Z', promos: [{ at: '2025-10-03T12:00:00Z', until: null, price: 1.5, kind: 'mono', ongoing: false }, { at: iso(3), until: null, price: 1.9, kind: 'mono', ongoing: false }] });
     expect(headlineFor(old, fmt, NOW).sentence).toContain('από τον Οκτώβριο 2025');
@@ -136,6 +162,12 @@ describe('payLine — the price you would pay, day by day (owner 2026-12-03)', (
       [20, 5, 2.57, 'regular', false],
       [5, 0, 1.93, 'offer', false], // the offer on screen
     ]);
+  });
+
+  it('a running offer reaches «Σήμερα» on an answer kept for hours (Ρούλα, 2026-12-31)', () => {
+    const kept = tl({ promos: [{ at: iso(5), until: iso(0.4), price: 1.18, kind: 'mono', ongoing: true }], shelf: [{ from: iso(80), to: iso(0.4), price: 1.7 }] });
+    const line = payLine(kept, all);
+    expect(line[line.length - 1]).toMatchObject({ to: NOW, price: 1.18, kind: 'offer' });
   });
 
   it('before the first regular-price reading the usual price stands in, marked as an estimate', () => {

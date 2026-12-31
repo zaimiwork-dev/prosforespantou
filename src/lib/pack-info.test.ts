@@ -185,6 +185,11 @@ describe('net size (persona test round 2, 2026-12-02)', () => {
     expect(unitPrice('Babycare Sensitive Plus Μωρομάντηλα 3x54τεμ.', 2.64)).toEqual({ per: '100 τεμ.', value: 1.63 });
     expect(unitPrice('BabyCare Sensitive Plus Μωρομάντηλα TRIPLE PACK 162 τεμαχίων (3X54)', 2.22)).toEqual({ per: '100 τεμ.', value: 1.37 });
     expect(unitPrice('Babycare Family Μωρομάντηλα Karite 90τεμ.', 1.49)).toEqual({ per: '100 τεμ.', value: 1.66 });
+    // The same shelf, the same words (persona test r9).
+    expect(unitPrice('SANITAS Σακούλες Απορριμμάτων Αρωματικές Μικρές 46x56cm 30τεμ', 0.99)).toEqual({ per: 'τεμ.', value: 0.03 });
+    expect(unitPrice('Sanitas Flex Σακούλες Απορριμμάτων 30lt 10τεμ', 1.49)).toEqual({ per: 'τεμ.', value: 0.15 });
+    expect(unitPrice('Always Dailies Σερβιετάκια 50τεμ', 4.02)).toEqual({ per: 'τεμ.', value: 0.08 });
+    expect(unitPrice('Septona Ωτοκαθαριστές Βιοδιασπώμενοι Σακουλάκι 100τεμ', 0.49)).toEqual({ per: '100 τεμ.', value: 0.49 });
     expect(unitPrice('Pampers Premium Care Νο4 (9-14kg) 2x52τεμ', 26)).toEqual({ per: 'τεμ.', value: 0.25 });
   });
 

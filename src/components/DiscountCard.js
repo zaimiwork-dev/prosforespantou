@@ -56,8 +56,8 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
   // the row reached us and shouldn't leak into the UI as a tag.
   const USER_FACING_SOURCES = new Set(['web', 'leaflet']);
   const rawSources = d.sources && d.sources.length > 0 ? d.sources : (d.source ? [d.source] : []);
-  // 'paper' is the printed leaflet read from its pictures: a leaflet all the same.
-  const sources = [...new Set(rawSources.map((s) => (s === 'paper' ? 'leaflet' : s)))].filter((s) => USER_FACING_SOURCES.has(s));
+  // 'paper' is the printed leaflet read from its pictures: a leaflet all the same. 'shelf': marked on the item itself.
+  const sources = [...new Set(rawSources.map((s) => (s === 'paper' ? 'leaflet' : s === 'shelf' ? 'web' : s)))].filter((s) => USER_FACING_SOURCES.has(s));
   const sourceLabel = (s) => (s === 'web' ? 'Εβδομαδιαία' : 'Φυλλάδιο');
 
   // Raw offer name first: it matches this offer's price/pack ("9+3 Δώρο");

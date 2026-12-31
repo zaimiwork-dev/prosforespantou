@@ -18,7 +18,7 @@ describe('expiryInfo — fabricated dates (datesFromSource=false)', () => {
     expect(e.real).toBe(false);
     expect(e.chip).toBeNull();
     expect(e.status).toBe('Σε ισχύ');
-    expect(e.statusSub).toBe('ελέγχθηκε 06/07/2026');
+    expect(e.statusSub).toBe('Το κατάστημα δεν γράφει μέχρι πότε, ελέγχθηκε 06/07/2026');
     expect(e.startFull).toBeNull();
   });
 
@@ -32,7 +32,7 @@ describe('expiryInfo — fabricated dates (datesFromSource=false)', () => {
     const e = expiryInfo({ ...base, updatedAt: null }, NOW);
     expect(e.chip).toBeNull();
     expect(e.status).toBe('Σε ισχύ');
-    expect(e.statusSub).toBeNull();
+    expect(e.statusSub).toBe('Το κατάστημα δεν γράφει μέχρι πότε');
   });
 });
 

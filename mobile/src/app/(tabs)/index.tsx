@@ -200,7 +200,8 @@ export default function HomeScreen() {
       {feed.stale ? <StaleBanner updatedAt={feed.updatedAt} onRetry={refresh} /> : null}
       <HomeHeader listCount={listCount} />
       {/* «Μόνο τα καταστήματά μου»: their count, not «9 αλυσίδες» (round 2). */}
-      <HomeHero total={data?.total ?? meta?.total ?? 0} chainCount={only ? myChains.length : meta?.chains.length ?? 0} />
+      {/* Until their feed is here no number: every store's 20.195 stood beside «2 αλυσίδες» (r9). */}
+      <HomeHero total={(feed.placeholder ? null : data?.total) ?? (only ? null : meta?.total ?? null)} chainCount={only ? myChains.length : meta?.chains.length ?? 0} />
       {metaError ? <MetaFallback onRetry={retryMeta} /> : null}
     </View>
   );

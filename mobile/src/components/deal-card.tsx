@@ -8,8 +8,7 @@
 // leave it out in a grid cell (the card fills its parent).
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
-import { ProductPhoto } from '@/components/product-photo';
+import { ChainLogo, ProductPhoto } from '@/components/product-photo';
 import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import { expiryInfo } from '@shared/expiry-label';
@@ -21,7 +20,7 @@ import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
 import { dietLabels } from '@/lib/diet';
 import { fitFontSize } from '@/lib/fit-text';
 import { useSettings } from '@/lib/settings';
-import { addToList, changeQuantity, listedQuantity, useIsListed } from '@/lib/shopping-list';
+import { addToList, amountOf, changeQuantity, isByKilo, listedQuantity, listName, useIsListed } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
 import { noteRailTap } from '@/lib/for-you';
 import { Tag } from '@/components/ui/tag';
@@ -35,8 +34,8 @@ const ADD_SIZE = 48;
 // nothing here is invented.
 function tagFor(deal: Deal): { text: string; tone: 'good' | 'neutral' } | null {
   if (deal.isCheapest && deal.compareChains >= 2) {
-    const others = deal.compareChains - 1;
-    return { text: others === 1 ? 'Φθηνότερο από 1 άλλο' : `Φθηνότερο από ${others} άλλα`, tone: 'good' };
+    // Another store may have the same lowest price: «φθηνότερο από 3 άλλα» counted it as dearer.
+    return { text: `Το φθηνότερο σε ${deal.compareChains} καταστήματα`, tone: 'good' };
   }
   // Its own history at this store, not a comparison (see offer/[id] VERDICT_LABEL).
   if (deal.verdict === 'lowest') return { text: 'Η χαμηλότερη τιμή που είχε εδώ', tone: 'good' };
@@ -58,7 +57,7 @@ export function useCardActions(
     const have = listedQuantity(deal.id);
     void addToList(deal);
     showToast({
-      message: have ? `Στη λίστα: ${have + 1} τεμάχια` : 'Προστέθηκε στη λίστα',
+      message: have ? `Στη λίστα: ${amountOf(have + 1, isByKilo({ name: listName(deal) }))}` : 'Προστέθηκε στη λίστα',
       actionLabel: 'Αναίρεση',
       onAction: () => void changeQuantity(deal.id, -1),
     });
@@ -80,11 +79,11 @@ export function useCardActions(
   return { open, add, added };
 }
 
-/** The badge on the photo: «−N%» when a real old price exists, else the chain's sticker, else «ΠΡΟΣΦΟΡΑ». */
+/** The badge on the photo: «−N%» when a real old price exists, else the chain's sticker, else «ΠΡΟΣΦΟΡΑ» — our own word, so never on a price the item always has there. */
 export function badgeOf(deal: Deal): string | null {
   return deal.percent
     ? `−${deal.percent}%`
-    : !deal.originalPrice ? (deal.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
+    : !deal.originalPrice && !deal.atUsual ? (deal.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
 }
 
 export function DealCardView({
@@ -202,7 +201,7 @@ export function DealCardView({
                 enough from a dot and small text (owner 2026-12-10). */}
             {chain?.logoUrl ? (
               <View style={styles.chainLogoBox}>
-                <Image source={{ uri: chain.logoUrl }} style={styles.chainLogo} contentFit="contain" accessible={false} />
+                <ChainLogo uri={chain.logoUrl} style={styles.chainLogo} />
               </View>
             ) : (
               <View style={[styles.chainDot, { backgroundColor: chain?.color ?? C.ink3 }]} />

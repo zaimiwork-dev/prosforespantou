@@ -10,12 +10,14 @@ import * as WebBrowser from 'expo-web-browser';
 import Svg, { Path } from 'react-native-svg';
 import { expiryInfo, formatFullDate, isEnded } from '@shared/expiry-label';
 import { atChain } from '@shared/list-basket';
+import { eachWithGift } from '@shared/offer-unit';
+import { conditionHelp } from '@shared/sticker';
 import { api, ApiError, type OfferResponse } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
 import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
-import { addToList, changeQuantity, useShoppingList } from '@/lib/shopping-list';
+import { addToList, amountOf, changeQuantity, isByKilo, useShoppingList } from '@/lib/shopping-list';
 import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
 import { ShareOfferButton } from '@/components/share-offer';
@@ -138,12 +140,13 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
   // memory, and yesterday's offer still said active.
   const muted = isEnded({ isActive: offer.active, validUntil: offer.validUntil });
   const struck = offer.originalPrice != null;
+  const help = conditionHelp(offer.condition);
   const usual = usualPriceOf(offer);
   const shelf = offer.aisle || (offer.category !== 'Άλλο' ? offer.category : null);
   // Same badge rule as the card: «−N%», else the chain's own sticker, else ΜΟΝΟ.
   const badge = offer.percent
     ? `−${offer.percent}%`
-    : !offer.originalPrice ? (offer.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
+    : !offer.originalPrice && !offer.atUsual ? (offer.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
   const updated = formatFullDate(offer.updatedAt);
 
   // Once per loaded offer (not per focus): on-device signals only; the consent
@@ -188,7 +191,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
 
       {/* A points offer is at the regular price: never call it an offer price. */}
       <Text style={styles.priceLabel}>
-        {offer.points ? 'ΤΙΜΗ' : 'ΤΙΜΗ ΠΡΟΣΦΟΡΑΣ'}
+        {offer.points || offer.atUsual ? 'ΤΙΜΗ' : 'ΤΙΜΗ ΠΡΟΣΦΟΡΑΣ'}
         {chain ? ` ${atChain(chain.id, chain.name).toLocaleUpperCase('el')}` : ''}
       </Text>
       <View style={styles.priceRow}>
@@ -202,6 +205,10 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
           Προσφορά πόντων για μέλη της κάρτας, η τιμή δεν αλλάζει{offer.sticker ? `: «${offer.sticker}»` : ''}.
         </Text>
       ) : null}
+      {help && !muted ? <Text style={styles.baseline}>{help}</Text> : null}
+      {offer.atUsual && !muted ? (
+        <Text style={styles.baseline}>Το κατάστημα το έχει στις προσφορές, αλλά η τιμή είναι η συνηθισμένη.</Text>
+      ) : null}
       {usual !== null ? (
         <Text style={styles.baseline}>συνήθως {formatPrice(usual)}</Text>
       ) : null}
@@ -209,7 +216,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
         <View style={styles.unitBox}>
           {offer.piece ? (
             <Text style={styles.unitText}>
-              {offer.piece.units} τεμάχια · {formatPiecePrice(offer.piece)}
+              {offer.piece.units} τεμάχια{eachWithGift(offer.name, offer.sticker, offer.price) ? ' με το δώρο' : ''} · {formatPiecePrice(offer.piece)}
             </Text>
           ) : null}
           <Text style={offer.piece ? styles.unitSub : styles.unitText}>{formatUnitPrice(offer.unit)}</Text>
@@ -317,7 +324,7 @@ function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
           void addToList(offer, 1);
           noteInterest('list_add', { category: offer.category, chain: offer.chain });
           showToast({
-            message: have ? `Στη λίστα: ${have.quantity + 1} τεμάχια` : 'Προστέθηκε στη λίστα',
+            message: have ? `Στη λίστα: ${amountOf(have.quantity + 1, isByKilo(have))}` : 'Προστέθηκε στη λίστα',
             actionLabel: 'Αναίρεση',
             onAction: () => void changeQuantity(offer.id, -1),
           });

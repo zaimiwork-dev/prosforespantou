@@ -20,10 +20,11 @@ import { sizeConflict, sizeLinkAction } from '../../lib/pack-info.ts';
 import { productIdsByBarcode } from '../../lib/barcode-products.ts';
 import { isSoldOutOnline } from '../../lib/sticker.ts';
 import { recountAfterImport } from './comparison-marks.mjs';
-import { chunked, snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, isOffersOwnReading, isPlainOffer, offerReappeared } from './snapshot-seen.mjs';
+import { chunked, snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, isOffersOwnReading, isPlainOffer, offerReappeared, PROVEN_DAYS } from './snapshot-seen.mjs';
 import { PART, readAhead } from './read-ahead.mjs';
 import { pickUnchanged, saveUnchanged } from './unchanged-offers.mjs';
 import { revalidateSite } from './revalidate-site.mjs';
+import { CUTS_NAMES, readableName } from './readable-name.mjs';
 
 // CAPTURE_DIR = only look (the daily data check). Every store reader loads this file
 // before it reads its own switches, so a forgotten DRY_RUN writes nothing either
@@ -113,6 +114,13 @@ async function loadProductInfo(prisma, ids) {
     for (const r of rows) productInfo.set(r.id, { name: r.name, unitInfo: r.unitInfo });
   }
 }
+// Items whose product is known by their barcode: only they may take its written-out name.
+const provenLinks = new Set();
+function shownName(item, productId, chain) {
+  const own = oneAlphabet(item.name);
+  if (!CUTS_NAMES.has(chain) || !productId || !provenLinks.has(`${chain}|${item.chainItemcode}|${productId}`)) return own;
+  return readableName(own, productInfo.get(productId)?.name);
+}
 async function preloadProductInfo(prisma, chain, items) {
   const codes = items.map((i) => (i.chainItemcode != null ? String(i.chainItemcode) : null)).filter(Boolean);
   const names = [...new Set(items.map((i) => i.name))];
@@ -121,7 +129,7 @@ async function preloadProductInfo(prisma, chain, items) {
   for (let i = 0; i < codes.length; i += 500) {
     const rows = await withDbRetry('size preload mappings', () => prisma.chainProductMapping.findMany({
       where: { supermarket: chain, chainItemcode: { in: codes.slice(i, i + 500) } }, select: { chainItemcode: true, productId: true, matchedVia: true } }));
-    for (const r of rows) { ids.add(r.productId); mappings.set(r.chainItemcode, r); }
+    for (const r of rows) { ids.add(r.productId); mappings.set(r.chainItemcode, r); provenLinks[r.matchedVia === 'barcode' ? 'add' : 'delete'](`${chain}|${r.chainItemcode}|${r.productId}`); }
   }
   for (let i = 0; i < names.length; i += 500) {
     const rows = await withDbRetry('size preload cache', () => prisma.matchCache.findMany({
@@ -298,7 +306,7 @@ function offerData(item, productId, storeId, chain, source, now, unmappedLabels)
   const { dept, mapped } = categorizeForChain(chain, item.name, nativeCat);
   if (!mapped && nativeCat && hasChainMap(chain) && unmappedLabels) unmappedLabels.add(nativeCat);
   return {
-    productName: oneAlphabet(item.name),
+    productName: shownName(item, productId, chain),
     category: dept,
     subcategory: nativeCat,
     discountedPrice: item.price,
@@ -434,7 +442,7 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
   // nightly. The caller collects these and fires the keyword-alert engine once.
   // Nor is one that is sold out online: nobody is sent off for it.
   const alert = (!existing || item.price < existing.discountedPrice) && !isSoldOutOnline(data.description)
-    ? { discountId, productName: item.name, supermarket: chain, category: dept,
+    ? { discountId, productName: data.productName, supermarket: chain, category: dept,
         discountedPrice: item.price, originalPrice, discountPercent }
     : null;
 
@@ -457,7 +465,7 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
     const early = last?.kind === 'normal' && last.price === item.price && isPlainOffer(data) && isOffersOwnReading(last, await withDbRetry('regular price before', () => prisma.priceSnapshot.findFirst({
       where: { ...snapshotLookupWhere(productId, chain, last.chainItemcode), kind: 'normal', recordedAt: { lt: last.recordedAt } },
       orderBy: { recordedAt: 'desc' },
-    })), item.price, now);
+    })), item.price, now, source === 'shelf' ? PROVEN_DAYS : undefined);
     if (early) {
       known.savedSnapshot(await withDbRetry(`price of ${item.name}`, () => prisma.priceSnapshot.update({ where: { id: last.id }, data: { kind: data.offerType, isDiscounted: !!originalPrice, lastSeenAt: now } })));
       snapshotWritten = true;
@@ -717,7 +725,8 @@ export const forTests = { preloadProductInfo, writeUnchanged, matchItem, writeOf
 export async function ingestOffers({ chain, source, items, dryRun = false, showUnmatched = true, extraWarnings = [], partial = false, siteTotal = null }) {
   if (!chain || !SM_MAPPING[chain]) throw new Error(`Unknown chain slug: "${chain}"`);
   // 'paper': only on the printed leaflet, for a store whose site has a leaflet list too (scripts/masoutis-paper).
-  if (!['web', 'leaflet', 'paper'].includes(source)) throw new Error(`source must be 'web', 'leaflet' or 'paper', got "${source}"`);
+  // 'shelf': marked only on the item in the store's catalogue, not in its list of offers (scripts/ab-catalog).
+  if (!['web', 'leaflet', 'paper', 'shelf'].includes(source)) throw new Error(`source must be 'web', 'leaflet', 'paper' or 'shelf', got "${source}"`);
   if (!Array.isArray(items)) throw new Error('items must be an array');
 
   const report = {

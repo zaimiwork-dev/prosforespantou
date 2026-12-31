@@ -417,19 +417,22 @@ export function unitPrice(name: string | null | undefined, price: number | null 
   // Last resort: piece count alone (diapers, cups) → €/τεμ.
   const mc = n.match(MULTI_COUNT_RE);
   const total = mc ? parseInt(mc[1], 10) * parseInt(mc[2], 10) : 0;
-  if (total >= 2 && total <= 2000) return perPieces(price, total);
+  if (total >= 2 && total <= 2000) return perPieces(price, total, n);
   const pack = parsePack(name);
   if (!pack) return null;
   const each = n.match(COUNT_RE);
   const pieces = each ? parseInt(each[1], 10) : 0;
-  return perPieces(price, pieces >= 2 && pieces <= 200 ? Math.max(pack.units, pieces * giftPacks(n, pieces)) : pack.units);
+  return perPieces(price, pieces >= 2 && pieces <= 200 ? Math.max(pack.units, pieces * giftPacks(n, pieces)) : pack.units, n);
 }
 
 // «0,01 €/τεμ.» compares nothing (a wipe, a napkin): under 0,10 € a piece the
 // price is given per 100 pieces, as shelf labels do — «1,33 €/100 τεμ.».
-function perPieces(price: number, units: number): UnitPrice {
+// Bin bags, liners and baking sheets cost 0,03 to 0,35 € each: «0,15 €/τεμ.» stood beside
+// «3,53 €/100 τεμ.» on the same shelf (persona test r9, 2026-12-31). Always one piece.
+const ONE_BY_ONE_RE = /σακουλε|σερβιετ|αντικολλητικ/;
+function perPieces(price: number, units: number, n = ''): UnitPrice {
   const each = price / units;
-  return each < 0.1 ? { per: '100 τεμ.', value: round2(each * 100) } : { per: 'τεμ.', value: round2(each) };
+  return each < (ONE_BY_ONE_RE.test(n) ? 0.015 : 0.1) ? { per: '100 τεμ.', value: round2(each * 100) } : { per: 'τεμ.', value: round2(each) };
 }
 
 // The price of ONE piece when the shelf price buys several: «(9+3 Δώρο) 330ml»

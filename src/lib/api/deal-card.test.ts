@@ -29,6 +29,16 @@ describe('toDealCard', () => {
     expect(toDealCard(base).condition).toBeNull();
   });
 
+  it('says when the «offer» is the price the item always has at this store', () => {
+    const row = { ...base, originalPrice: null, description: null, offerType: 'mono', discountedPrice: 16.25, priceVerdict: 'usual', baselinePrice: 16.25 };
+    expect(toDealCard(row)).toMatchObject({ atUsual: true, verdict: null });
+    // Lowered since the nightly pass, a gift, points: an offer again.
+    expect(toDealCard({ ...row, discountedPrice: 13.49 }).atUsual).toBe(false);
+    expect(toDealCard({ ...row, description: '1+1' }).atUsual).toBe(false);
+    expect(toDealCard({ ...row, offerType: 'points' }).atUsual).toBe(false);
+    expect(toDealCard({ ...row, priceVerdict: null }).atUsual).toBe(false);
+  });
+
   it('splits name and size, and prices per litre like the shelf label', () => {
     const c = toDealCard(base);
     expect(c.name).toBe('Γάλα Φρέσκο ΔΕΛΤΑ 1lt');

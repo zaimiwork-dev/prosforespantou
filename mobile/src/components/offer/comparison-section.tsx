@@ -14,7 +14,8 @@ import type { ComparisonRow, DealCard } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { useSettings } from '@/lib/settings';
-import { claimsOf, scopeComparison } from './comparison-scope';
+import { claimsOf, sameMeasure, scopeComparison } from './comparison-scope';
+import { eachWithGift, offerUnitPrice } from '@shared/offer-unit';
 import { prettySize, splitNameAndSize } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
@@ -32,6 +33,22 @@ type Row = {
   // Each store's pack size, so the shopper sees the rows buy the same thing
   // (persona test r3). null when the name states none.
   size: string | null;
+  // «Με 2+1 δώρο: 0,52 € το ένα», «Με Lidl Plus: 5,43 €»: the price beside is
+  // for one, for everyone; these say how it gets lower.
+  extras: string[];
+  lowest?: number;
+};
+
+const extrasOf = (deal: DealCard | null, member?: { price: number; words: string }): Pick<Row, 'extras' | 'lowest'> => {
+  const gift = deal ? eachWithGift(deal.name, deal.sticker, deal.price) : null;
+  const lowest = Math.min(gift?.each ?? Infinity, member?.price ?? Infinity);
+  return {
+    extras: [
+      ...(gift ? [`Με ${gift.pay}+${gift.take - gift.pay} δώρο: ${formatPrice(gift.each)} το ένα`] : []),
+      ...(member ? [`${member.words}: ${formatPrice(member.price)}`] : []),
+    ],
+    ...(Number.isFinite(lowest) ? { lowest } : {}),
+  };
 };
 
 export function ComparisonSection({ current, comparison, ended }: { current: DealCard; comparison: ComparisonRow[]; ended: boolean }) {
@@ -41,24 +58,26 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
   const chains = useChains();
   const { onlyMine, myChains } = useSettings();
   const [showAll, setShowAll] = useState(false);
-  const allRows: Row[] = ([
-    { key: current.id, chain: current.chain, price: current.price, unit: current.unit, kind: 'current' as const, size: current.size, title: current.title || current.name },
+  const allRows: Row[] = sameMeasure(([
+    { key: current.id, chain: current.chain, price: current.price, unit: current.unit, kind: 'current' as const, size: current.size, title: current.title || current.name, ...extrasOf(current) },
     ...comparison.map((r, i): Row =>
       r.type === 'offer'
-        ? { key: r.deal.id, chain: r.deal.chain, price: r.deal.price, unit: r.deal.unit, kind: 'offer', size: r.deal.size, title: r.deal.title || r.deal.name }
+        ? { key: r.deal.id, chain: r.deal.chain, price: r.deal.price, unit: r.deal.unit, kind: 'offer', size: r.deal.size, title: r.deal.title || r.deal.name, ...extrasOf(r.deal, r.member) }
         : {
             key: `shelf-${r.chain}-${i}`,
             chain: r.chain,
             price: r.price,
-            unit: null,
+            // The same rule as the offers' rows: without it only they had «€/κιλό» (persona test r9).
+            unit: r.name ? offerUnitPrice({ name: r.name, price: r.price }) : null,
             kind: 'shelf',
             checkedAt: r.checkedAt || r.recordedAt,
             size: prettySize(splitNameAndSize(r.name).size),
             title: r.name ? splitNameAndSize(r.name).title : null,
             code: r.code ?? null,
+            ...extrasOf(null, r.member),
           },
     ),
-  ] as Row[]).sort((a, b) => a.price - b.price);
+  ] as Row[]).sort((a, b) => a.price - b.price));
   const { shown: rows, hidden } = scopeComparison(allRows, onlyMine ? myChains : null, showAll, ended);
   const { cheapest, lead } = claimsOf(rows, ended);
 
@@ -103,6 +122,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
                     Κανονική τιμή{row.checkedAt ? ` · ελέγχθηκε ${formatShortDate(row.checkedAt)}` : ''}
                   </Text>
                 ) : null}
+                {row.extras.map((text) => <Text key={text} style={styles.extra}>{text}</Text>)}
               </View>
               <View style={styles.right}>
                 <Text style={styles.price}>{formatPrice(row.price)}</Text>
@@ -130,7 +150,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
             key={row.key}
             onPress={open}
             accessibilityRole="button"
-            accessibilityLabel={`${name}${row.title ? `, ${row.title}` : ''}${row.size ? ` ${row.size}` : ''}, ${formatPrice(row.price)}`}
+            accessibilityLabel={`${name}${row.title ? `, ${row.title}` : ''}${row.size ? ` ${row.size}` : ''}, ${formatPrice(row.price)}${row.extras.map((t) => `, ${t}`).join('')}`}
             style={({ pressed }) => [rowStyle, pressed && styles.pressed]}>
             {body}
           </Pressable>
@@ -157,9 +177,12 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
     empty: { ...T.text.body, color: C.ink2 },
+    // Room at the sides: with large letters the words touched the border (persona test r9).
     similar: {
       marginTop: Space[3],
       minHeight: 52,
+      paddingHorizontal: Space[4],
+      paddingVertical: Space[2],
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: Radius.pill,
@@ -167,7 +190,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       borderColor: C.brandText,
       backgroundColor: C.surface,
     },
-    similarText: { ...T.text.button, color: C.brandText },
+    similarText: { ...T.text.button, textAlign: 'center', color: C.brandText },
     leadLine: { ...T.text.bodyStrong, color: C.good, marginBottom: Space[2] },
     list: { gap: Space[1] },
     row: {
@@ -198,6 +221,7 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     itemName: { ...T.text.secondary, color: C.ink2, marginLeft: 12 + Space[3] },
     sub: { ...T.text.secondary, color: C.ink3Text, textAlign: 'right' },
     note: { ...T.text.secondary, color: C.ink3Text },
+    extra: { ...T.text.secondary, color: C.ink2 },
     current: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.brandText },
     best: { ...T.text.badge, color: C.good },
     right: { alignItems: 'flex-end', flexShrink: 0 },

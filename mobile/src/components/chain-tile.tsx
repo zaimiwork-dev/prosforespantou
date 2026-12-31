@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 // `children` replaces the logo (the «Τα καταστήματά μου» tile has no chain).
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { ChainLogo } from '@/components/product-photo';
 import Svg, { Path } from 'react-native-svg';
 import type { Chain } from '@/lib/api';
 import { FitText } from '@/components/fit-text';
@@ -42,7 +42,7 @@ export function ChainTile({
       <View style={styles.logoBox}>
         {children ??
           (chain?.logoUrl ? (
-            <Image source={{ uri: chain.logoUrl }} style={styles.logo} contentFit="contain" accessibilityLabel={name} />
+            <ChainLogo uri={chain.logoUrl} style={styles.logo} label={name} />
           ) : (
             <Text style={[T.text.h2, { color: readableOn(chain?.color, C.imageBg, C.ink) }]}>{chain?.short ?? name.slice(0, 2)}</Text>
           ))}

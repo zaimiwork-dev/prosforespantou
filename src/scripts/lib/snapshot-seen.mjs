@@ -25,14 +25,16 @@ import { splitNote } from '../../lib/sticker.ts';
 export const isPlainOffer = ({ offerType, description }) => isPriceForAll(offerType) && !splitNote(description).sticker;
 
 const EARLY_DAYS = 3;
+/** An offer our own readings prove (ΑΒ's «Μόνο», lib/ab-shelf) owns its low price for as long as it can be one. */
+export const PROVEN_DAYS = 30;
 /**
  * `reading`: the item's last snapshot; `before`: the regular price read before it.
  * True when a new offer at `price` was read by the catalogue as a regular price in
  * the last days: lower than the shop asked until then, or the first we ever read.
  */
-export function isOffersOwnReading(reading, before, price, now = new Date()) {
+export function isOffersOwnReading(reading, before, price, now = new Date(), days = EARLY_DAYS) {
   return reading?.kind === 'normal' && reading.price === price
-    && now.getTime() - new Date(reading.recordedAt).getTime() < EARLY_DAYS * 86400000
+    && now.getTime() - new Date(reading.recordedAt).getTime() < days * 86400000
     && (!before || before.price > price);
 }
 

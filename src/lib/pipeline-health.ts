@@ -9,8 +9,9 @@
 /** How a run's warning begins when the shop itself has closed its website (polite-http closedNotice). */
 export const SITE_CLOSED = "The store's own website is closed";
 
-// 'web' | 'leaflet' | 'paper' are the OFFER feeds ('paper': what only the printed
-// leaflet has, for a store whose site has a list of leaflet offers too). The rest write no Discount rows but
+// 'web' | 'leaflet' | 'paper' | 'shelf' are the OFFER feeds ('paper': what only the printed
+// leaflet has, for a store whose site has a list of leaflet offers too; 'shelf': what the
+// store marks on the item in its catalogue and leaves out of its list of offers). The rest write no Discount rows but
 // are just as load-bearing: 'catalog' is a chain's own full-catalog walk (it
 // grows the Product catalog and writes the kind='normal' shelf prices the
 // «κανονικά ~Y€» comparison depends on), 'baseline' is the shelf-price series a
@@ -20,7 +21,7 @@ export const SITE_CLOSED = "The store's own website is closed";
 // recorded health_ok=true and nobody heard about it.
 export type FeedSpec = {
   chain: string;
-  source: 'web' | 'leaflet' | 'paper' | 'catalog' | 'baseline' | 'wolt';
+  source: 'web' | 'leaflet' | 'paper' | 'shelf' | 'catalog' | 'baseline' | 'wolt';
   maxAgeHours: number;
   schedule: string; // human-readable — where/when this runs
   // A feed added to this list BEFORE its first scheduled run would read
@@ -53,6 +54,8 @@ export const EXPECTED_FEEDS: FeedSpec[] = [
   // ΑΒ's paper leaflets (added 2026-12-23): between two leaflets nothing holds
   // and no run is recorded, hence three days.
   { chain: 'ab', source: 'leaflet', maxAgeHours: 72, schedule: 'καθημερινά 04:30 UTC, μετά τον κατάλογο — GitHub Actions (ab-leaflet)' },
+  // What it marks «Μόνο» and leaves out of its promotions (added 2026-12-31).
+  { chain: 'ab', source: 'shelf', maxAgeHours: 48, schedule: 'καθημερινά 04:30 UTC, μαζί με τον κατάλογο — GitHub Actions (ab-catalog)', graceUntil: '2027-01-20' },
   { chain: 'masoutis', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 03:30 UTC — GitHub Actions' },
   { chain: 'masoutis', source: 'leaflet', maxAgeHours: 36, schedule: 'καθημερινά 03:15 UTC — GitHub Actions' },
   // What only its printed leaflet has (added 2026-12-31). Between two leaflets nothing

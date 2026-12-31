@@ -92,13 +92,14 @@ async function abItems(prisma) {
   const from = (source) => new Map(live.filter((d) => d.source === source).map((d) => [d.chainItemcode, d]));
   const web = from('web');
   const paper = from('leaflet');
+  const shelf = from('shelf'); // its price is not among the regular ones above
   return known.map(({ code, name, aisle, cat, sub, price }) => {
     const offer = web.get(code);
     const leafletPrice = paper.get(code)?.discountedPrice ?? null;
     return {
       code, name, aisle,
       department: departmentOf(cat, sub, categorizeForChain('ab', name, aisle).dept),
-      prices: [price, offer?.discountedPrice, leafletPrice].filter((p) => p > 0),
+      prices: [price, offer?.discountedPrice, shelf.get(code)?.discountedPrice, leafletPrice].filter((p) => p > 0),
       webPrice: offer && offer.offerType !== 'points' ? offer.discountedPrice : null,
       leafletPrice,
     };

@@ -12,6 +12,7 @@ import type { PriceTimeline } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 import {
+  ESTIMATE_LEGEND,
   RANGES,
   SEEN_LEGEND,
   UNRELIABLE_LINE,
@@ -172,7 +173,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
         {hasEstimate ? (
           <View style={styles.legendItem}>
             <View style={{ width: 18, borderTopWidth: 2, borderStyle: 'dashed', borderColor: C.ink3 }} />
-            <Text style={styles.legendText}>Εκτίμηση</Text>
+            <Text style={styles.legendText}>{ESTIMATE_LEGEND}</Text>
           </View>
         ) : null}
       </View>
@@ -246,9 +247,11 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Space[4], marginTop: Space[2] },
     legendItem: { flexDirection: 'row', alignItems: 'center', gap: Space[2] },
     legendText: { ...T.text.caption, color: C.ink2 },
-    chips: { flexDirection: 'row', gap: Space[2], marginTop: Space[3] },
+    // With large text the four do not fit one line: the last goes under.
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2], marginTop: Space[3] },
     chip: {
-      flex: 1,
+      flexGrow: 1,
+      paddingHorizontal: Space[2],
       minHeight: 44,
       alignItems: 'center',
       justifyContent: 'center',

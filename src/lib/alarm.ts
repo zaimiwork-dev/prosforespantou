@@ -58,7 +58,7 @@ export function feedTroubles(feeds: FeedHealth[], now: Date): Trouble[] {
     const when = lastOkAt ? `The last good reading was on ${onDay(lastOkAt)}.` : 'There has been no good reading yet.';
     const offers = spec.source !== 'catalog';
     const both = offers && feeds.some((f) => f.spec.chain === spec.chain && f.spec.source !== spec.source && (f.spec.source === 'web' || f.spec.source === 'leaflet'));
-    const what = !offers ? 'regular prices' : spec.source === 'paper' ? 'printed-leaflet offers' : both && spec.source === 'leaflet' ? 'leaflet offers' : 'offers';
+    const what = !offers ? 'regular prices' : spec.source === 'paper' ? 'printed-leaflet offers' : spec.source === 'shelf' ? 'offers marked on the shelf' : both && spec.source === 'leaflet' ? 'leaflet offers' : 'offers';
     const closed = feeds.some((f) => f.spec.chain === spec.chain && f.lastRun?.warnings.some((w) => w.startsWith(SITE_CLOSED)));
     const missing = offers ? 'ew offers are missing from the app.' : 'ew products are missing and some regular prices may have changed.';
     const id = `${offers ? 'offers' : 'prices'}:${spec.chain}:${spec.source}`;

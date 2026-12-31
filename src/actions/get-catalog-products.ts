@@ -326,8 +326,11 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         });
         const scored = rankCatalogRows(queries, rows as any[]);
 
-        const page = scored.slice(offset, offset + limit).map((x) => x.p);
-        return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(page), chains), chains), chains), total: scored.length };
+        const onPage = scored.slice(offset, offset + limit);
+        const page = onPage.map((x) => x.p);
+        const strong = new Set(onPage.filter((x) => x.strong).map((x) => x.p.id));
+        const products = await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(page), chains), chains), chains);
+        return { products: products.map((p) => ({ ...p, strong: strong.has(p.id) })), total: scored.length };
       }
 
       if (browse) {

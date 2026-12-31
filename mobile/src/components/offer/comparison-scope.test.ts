@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimsOf, scopeComparison, type ScopedRow } from './comparison-scope';
+import { claimsOf, sameMeasure, scopeComparison, type ScopedRow } from './comparison-scope';
 
 const row = (chain: string, price: number, kind: ScopedRow['kind'] = 'shelf') => ({ chain, price, kind });
 const rows = [row('mymarket', 1.8), row('ab', 2.0, 'current'), row('bazaar', 2.1), row('sklavenitis', 2.2)];
@@ -20,6 +20,28 @@ describe('scopeComparison', () => {
     expect(scopeComparison(rows, ['ab'], true).shown).toHaveLength(4);
     expect(scopeComparison(rows, [], false).shown).toHaveLength(4);
     expect(scopeComparison(rows, null, false).hidden).toBe(0);
+  });
+});
+
+describe('sameMeasure', () => {
+  const at = (per: string | null, kind: ScopedRow['kind'] = 'shelf') => ({ kind, unit: per ? { per, value: 1 } : null });
+  const pers = (rows: { unit: { per: string } | null }[]) => sameMeasure(rows as ReturnType<typeof at>[]).map((r) => r.unit?.per ?? null);
+  it('keeps the measure most rows have', () => {
+    expect(pers([at('κιλό'), at('ρολό', 'current'), at('ρολό'), at(null)])).toEqual([null, 'ρολό', 'ρολό', null]);
+    expect(pers([at('κιλό', 'current'), at('ρολό'), at('ρολό')])).toEqual([null, 'ρολό', 'ρολό']);
+  });
+  it('a tie goes to the offer on the page, and one measure stays as it is', () => {
+    expect(pers([at('ρολό'), at('κιλό', 'current')])).toEqual([null, 'κιλό']);
+    expect(pers([at('κιλό', 'current'), at('κιλό')])).toEqual(['κιλό', 'κιλό']);
+  });
+});
+
+describe('«Φθηνότερο εδώ κατά …»', () => {
+  it('counts a gift or a members\' price at the other store', () => {
+    // Lurpak 500g, 2026-12-31: Lidl 9,16 €, with Lidl Plus 5,43 €.
+    expect(claimsOf([row('mymarket', 5.38, 'current'), { ...row('lidl', 9.16), lowest: 5.43 }], false).lead).toBeCloseTo(0.05);
+    // Whiskas 0,78 € here, 2+1 at Μασούτης at 0,80 €: no saving to speak of.
+    expect(claimsOf([row('galaxias', 0.78, 'current'), { ...row('masoutis', 0.8, 'offer'), lowest: 0.53 }], false).lead).toBe(0);
   });
 });
 

@@ -14,15 +14,18 @@ import { formatPrice } from '@/lib/format';
 import { removeFavourite, useFavourites } from '@/lib/favourites';
 import {
   addNote,
+  amountOf,
   buildShareText,
   changeQuantity,
   groupByChain,
+  isByKilo,
   isExpired,
   withPriceNow,
   isNote,
   putBack,
   removeChecked,
   removeFromList,
+  shelfRef,
   toggleChecked,
   useShoppingList,
   type ListItem,
@@ -235,8 +238,12 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             // the milk and coffee she had written, and nothing said so).
             <Text style={styles.totalNote}>
               {/* Name them (round 4: «which 2?»). */}
-              {`Χωρίς ${notes.map((n) => n.name).slice(0, 4).join(', ')}${notes.length > 4 ? ` και ${notes.length - 4} ακόμα` : ''}: πάτα «Διάλεξε προϊόν» για να μετρήσουν`}
+              {/* Not «Χωρίς ζάχαρη άσπρη»: it read as sugar-free (2026-12-31). */}
+              {`Δεν μετράνε στο σύνολο: ${notes.map((n) => n.name).slice(0, 4).join(', ')}${notes.length > 4 ? ` και ${notes.length - 4} ακόμα` : ''}. Πάτα «Διάλεξε προϊόν».`}
             </Text>
+          ) : null}
+          {offers.some((i) => isByKilo(i) && !isExpired(i)) ? (
+            <Text style={styles.totalNote}>Όσα πάνε με το κιλό τα πληρώνεις όσο ζυγίσουν.</Text>
           ) : null}
           {/* No «έως X € φθηνότερη» line here: each item already says where it is
               cheaper and the store card sums it up (owner 2026-12-09: «I don't
@@ -417,6 +424,8 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
   const chains = useChains();
   const altChain = alt ? chains.find((c) => c.id === alt.chain) : undefined;
   const expired = isExpired(item);
+  const byKilo = isByKilo(item);
+  const shelf = shelfRef(item.id);
   return (
     <View style={[styles.item, first && styles.itemFirst, expired && styles.itemExpired]}>
       <Pressable
@@ -441,7 +450,8 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
       )}
 
       <View style={styles.itemBody}>
-        <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={3}>
+        {/* The size stands last («… Οικογενειακή 425g»): with large letters three lines cut it. */}
+        <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={5}>
           {item.name}
         </Text>
         <View style={styles.priceRow}>
@@ -451,7 +461,9 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
             <View>
               <Text style={[styles.itemPrice, item.checked && styles.done]}>{formatPrice(item.price * item.quantity)}</Text>
               {/* «3 × 3,98 €»: the line total alone did not say what one costs (round 2). */}
-              {item.quantity > 1 ? <Text style={styles.each}>{item.quantity} × {formatPrice(item.price)}</Text> : null}
+              {byKilo ? (
+                <Text style={styles.each}>{item.quantity > 1 ? `${amountOf(item.quantity, true)} × ${formatPrice(item.price)}` : 'για 1 κιλό'}</Text>
+              ) : item.quantity > 1 ? <Text style={styles.each}>{item.quantity} × {formatPrice(item.price)}</Text> : null}
             </View>
           )}
           <Pressable
@@ -466,7 +478,11 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
           // An offer there opens that offer; a regular shelf price opens this
           // item's own page, whose comparison shows it as «Κανονική τιμή».
           <Pressable
-            onPress={() => router.push(`/offer/${alt.kind === 'offer' && alt.offerId ? alt.offerId : item.id}`)}
+            onPress={() => {
+              if (alt.kind === 'offer' && alt.offerId) router.push(`/offer/${alt.offerId}`);
+              else if (shelf) router.push({ pathname: '/item/[chain]/[code]', params: shelf });
+              else router.push(`/offer/${item.id}`);
+            }}
             accessibilityRole="link"
             accessibilityLabel={`Πιο φθηνά ${atChain(alt.chain, altChain?.name ?? alt.chain)}: ${formatPrice(alt.price)}, ${formatPrice(alt.savings)} λιγότερα`}
             style={styles.cheaper}>
@@ -479,7 +495,7 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
         <View style={styles.stepRow}>
           <View style={styles.stepper}>
             <StepButton label="Μείωση ποσότητας" onPress={() => changeQuantity(item.id, -1)} minus />
-            <Text style={styles.qty} accessibilityLabel={`Ποσότητα ${item.quantity}`}>
+            <Text style={styles.qty} accessibilityLabel={`Ποσότητα: ${amountOf(item.quantity, byKilo)}`}>
               {item.quantity}
             </Text>
             <StepButton label="Αύξηση ποσότητας" onPress={() => changeQuantity(item.id, 1)} />

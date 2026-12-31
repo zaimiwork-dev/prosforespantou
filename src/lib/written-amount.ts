@@ -9,6 +9,9 @@ const fold = (s: string) => s.toLowerCase().replace(/ς/g, 'σ').normalize('NFD'
 const WORDS: Record<string, string> = {
   μισο: '0.5', ενα: '1', εναμισι: '1.5', εναμιση: '1.5', δυο: '2', δυομισι: '2.5', τρια: '3', τεσσερα: '4', πεντε: '5',
 };
+// «αυγά εξάδα», «νερά δωδεκάδα», «μια ντουζίνα αυγά»: a pack of so many (stores write «6άδα», «10τεμ»).
+const PACK_OF: Record<string, string> = { τριαδα: '3', τετραδα: '4', εξαδα: '6', οκταδα: '8', δεκαδα: '10', δωδεκαδα: '12', ντουζινα: '12', εικοσαδα: '20', τριανταδα: '30' };
+const PACK_WORD = new RegExp(`(^| )(${Object.keys(PACK_OF).join('|')})(?= |$)`, 'g');
 const WORD_AMOUNT = new RegExp(`(^| )(${Object.keys(WORDS).join('|')}) (κιλο|κιλα|λιτρο|λιτρα)(?= |$)`, 'g');
 
 /** Folded text (no accents, σ for ς) with written amounts as numbers: «μισο κιλο φετα» → «0.5 κιλο φετα». */
@@ -17,6 +20,7 @@ export function amountsAsNumbers(folded: string): string {
     .replace(/(^| )μισοκιλο(?= |$)/g, (_m, sp) => `${sp}0.5 κιλο`)
     .replace(/(^| )(?:1\/2|½) ?(?:του )?(κιλο|λιτρο)υ?(?= |$)/g, (_m, sp, unit) => `${sp}0.5 ${unit}`)
     .replace(/(^| )(?:ενα )?τεταρτο(?: (?:του )?κιλου?)?(?= |$)/g, (_m, sp) => `${sp}250 g`)
+    .replace(PACK_WORD, (_m, sp, word) => `${sp}${PACK_OF[word]} τεμ`)
     .replace(WORD_AMOUNT, (_m, sp, word, unit) => `${sp}${WORDS[word]} ${unit}`);
 }
 

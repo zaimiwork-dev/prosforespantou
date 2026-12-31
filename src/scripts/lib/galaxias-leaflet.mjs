@@ -218,6 +218,7 @@ export const SOME_SHOPS = /διατ[ίι]θε(?:ν)?ται\s+σε\s+(?:επιλ�
 /** What a name says in heavy capitals: its maker, «CRETA FARMS» (null on a page in a producer's own letters). */
 const makerOf = (name) => name.lines.flatMap((l) => l.runs).filter((r) => r.font === 'CFAstyStd-ExtraBold').map((r) => greekWords(r.text)).join(' ').trim() || null;
 
+const WITH_COUNTER = /καταστήματα(?:\s+Γαλαξίας)?\s+που\s+διαθέτουν/iu;
 const NAMELESS = 'no name is written beside it'; // on the makers' own pages the names are drawn, not written
 
 /** One page → { offers, left }: `left` is what is printed but could not be read for certain. */
@@ -225,6 +226,9 @@ export function readPage(page) {
   const runs = onPage(page);
   const prices = pricesOf(page, runs);
   const names = namesOf(page, prices, runs);
+  const lines = linesOf(runs).map((l) => l.text);
+  const dated = lines.filter((l) => /\d\/\d/.test(l) && !/διαγωνισμ/iu.test(l)); // lib/galaxias-paper says which are days
+  const wholePage = WITH_COUNTER.test(lines.join(' ')); // «… που διαθέτουν τμήμα Bake off»
   const notes = blocksOf(linesOf(runs)).filter((b) => SOME_SHOPS.test(textOf(b)) && textOf(b).length < 90);
   const cards = page.shapes.filter((s) => s.color === MINT && wide(s) > 60 && tall(s) > 40).map((s) => s.box);
   const cost = new Map(prices.map((p) => [p, new Map(names.map((n) => [n, costOf(p, n)]))]));
@@ -239,7 +243,7 @@ export function readPage(page) {
     const printed = n.lines.map((l) => l.text);
     const proof = proofOf({ lines: printed, price: p.value, unitPrice: p.unitPrice, set: p.set });
     if (!proof.fits && !standsUnder(p, n, prices, names)) { leave('the name may belong to another price', textOf(n)); continue; }
-    offers.push({ page: page.no, printed, maker: makerOf(n), price: p.value, oldPrice: p.old, unitPrice: p.unitPrice, set: p.set, piece: p.piece, proof, range: ITS_PICTURE.test(fold(textOf(n))) || cards.some((c) => isOn(c, { box: n.box })), someShops: SOME_SHOPS.test(textOf(n)) || notes.some((b) => gap(b.box, n.box) < 28 && b.box[0] < n.box[2] && b.box[2] > n.box[0]), priceBox: p.bubble ?? p.box, nameBox: n.box });
+    offers.push({ page: page.no, printed, maker: makerOf(n), price: p.value, oldPrice: p.old, unitPrice: p.unitPrice, set: p.set, piece: p.piece, proof, range: ITS_PICTURE.test(fold(textOf(n))) || cards.some((c) => isOn(c, { box: n.box })), dated, someShops: wholePage || SOME_SHOPS.test(textOf(n)) || notes.some((b) => gap(b.box, n.box) < 28 && b.box[0] < n.box[2] && b.box[2] > n.box[0]), priceBox: p.bubble ?? p.box, nameBox: n.box });
   }
   return { offers, left };
 }

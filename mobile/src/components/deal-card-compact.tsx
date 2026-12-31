@@ -9,8 +9,7 @@
 // «algorithm talking» the owner cut.
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
-import { ProductPhoto } from '@/components/product-photo';
+import { ChainLogo, ProductPhoto } from '@/components/product-photo';
 import Svg, { Path } from 'react-native-svg';
 import type { DealCard as Deal } from '@/lib/api';
 import { useChains } from '@/lib/chains';
@@ -90,7 +89,7 @@ export function DealCardCompact({
           ) : null}
           {chain?.logoUrl ? (
             <View style={[s.photoLogo, s.logoBox]} pointerEvents="none">
-              <Image source={{ uri: chain.logoUrl }} style={s.logo} contentFit="contain" accessible={false} />
+              <ChainLogo uri={chain.logoUrl} style={s.logo} />
             </View>
           ) : null}
         </View>

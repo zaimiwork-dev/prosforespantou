@@ -61,6 +61,19 @@ describe('isCheapestInCluster', () => {
     ])).toBe(false);
   });
 
+  it('the same price everywhere is no claim; one dearer store is enough', () => {
+    const at = (supermarket: string, price: number) => ({ supermarket, price, rowType: 'offer' as const });
+    expect(isCheapestInCluster(1.13, [at('ab', 1.13), at('bazaar', 1.13)])).toBe(false);
+    expect(isCheapestInCluster(1.13, [at('ab', 1.13), at('bazaar', 1.29)])).toBe(true);
+  });
+
+  it('a store that gives it for less with a gift blocks the claim', () => {
+    const twoPlusOne = { supermarket: 'masoutis', price: 0.78, rowType: 'offer' as const, each: 0.52 };
+    const dearer = { supermarket: 'ab', price: 0.9, rowType: 'offer' as const };
+    expect(isCheapestInCluster(0.78, [twoPlusOne, dearer])).toBe(false);
+    expect(isCheapestInCluster(0.78, [twoPlusOne, dearer], 0.39)).toBe(true); // 1+1 here
+  });
+
   it('no rival → no claim', () => {
     expect(isCheapestInCluster(1.49, [])).toBe(false);
   });

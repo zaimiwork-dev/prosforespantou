@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DealCard } from '@/lib/api';
-import { MAX_CHOICES, noteQuery, pickChoices, quantityFor } from './pick-choices';
+import type { DealCard, ProductRow } from '@/lib/api';
+import { MAX_CHOICES, noteQuery, pickChoices, pickShelf, quantityFor } from './pick-choices';
 
 const deal = (id: string, over: Partial<DealCard> = {}): DealCard =>
   ({ id, productId: id, name: id, title: id, chain: 'ab', category: 'Γαλακτοκομικά & Είδη Ψυγείου', price: 1, unit: null, ...over }) as DealCard;
@@ -37,6 +37,29 @@ describe('pickChoices', () => {
     expect(pickChoices(twice, undefined).deals).toHaveLength(1);
     const many = Array.from({ length: 40 }, (_, i) => deal(`d${i}`, { name: `item ${i}`, title: `item ${i}`, productId: `p${i}` }));
     expect(pickChoices(many, 40).deals).toHaveLength(MAX_CHOICES);
+    expect(pickChoices(many, 14).more.map((d) => d.id)).toEqual(['d10', 'd11', 'd12', 'd13']);
+    expect(pickChoices(many, 0).more).toEqual([]);
+  });
+});
+
+describe('pickShelf (products not on offer, 2026-12-31)', () => {
+  const row = (id: string, over: Partial<ProductRow> = {}): ProductRow => ({
+    productId: id, name: id, brand: null, unitInfo: null, imageUrl: null, item: { chain: 'ab', code: id }, strong: true,
+    price: { value: 2, chain: 'ab', kind: 'shelf', offerId: null, originalPrice: null, recordedAt: null }, ...over,
+  });
+  const names = (rows: ProductRow[]) => rows.map((r) => r.productId);
+  it('keeps full matches with a regular price, not what an offer above shows', () => {
+    const rows = [row('mince'), row('beef', { strong: false }), row('noprice', { price: null }), row('p1'),
+      row('onoffer', { price: { value: 1, chain: 'ab', kind: 'offer', offerId: 'x', originalPrice: null, recordedAt: null } })];
+    expect(names(pickShelf(rows, [deal('x', { productId: 'p1' })]))).toEqual(['mince']);
+  });
+  it('fills up to the readable number, and at least three', () => {
+    const many = Array.from({ length: 24 }, (_, i) => row(`r${i}`));
+    expect(pickShelf(many, [])).toHaveLength(MAX_CHOICES);
+    expect(pickShelf(many, Array.from({ length: 10 }, (_, i) => deal(`d${i}`)))).toHaveLength(3);
+  });
+  it('an older server marks nothing: no products', () => {
+    expect(pickShelf([row('a', { strong: undefined })], [])).toEqual([]);
   });
 });
 
@@ -49,6 +72,15 @@ describe('noteQuery («γάλα x3», Γιώργος round 7)', () => {
     expect(noteQuery('αυγά 2 τεμ')).toEqual({ query: 'αυγά', quantity: 2 });
     expect(noteQuery('3 γάλατα')).toEqual({ query: 'γάλατα', quantity: 3 });
     expect(noteQuery('3 κουλούρια')).toEqual({ query: 'κουλούρια', quantity: 3 });
+  });
+  it('«10 αυγά» is one box of ten, not ten boxes (Μαρία, 2026-12-31)', () => {
+    expect(noteQuery('10 αυγά')).toEqual({ query: '10 αυγά', quantity: null });
+    expect(noteQuery('έξι αυγά')).toEqual({ query: '6 αυγά', quantity: null });
+    expect(noteQuery('αυγά 10 τεμ')).toEqual({ query: 'αυγά 10 τεμ', quantity: null });
+    expect(noteQuery('30 κάψουλες καφέ')).toEqual({ query: '30 κάψουλες καφέ', quantity: null });
+    expect(noteQuery('12 ρολά χαρτί υγείας')).toEqual({ query: '12 ρολά χαρτί υγείας', quantity: null });
+    expect(noteQuery('10 αυγά x2')).toEqual({ query: '10 αυγά', quantity: 2 });
+    expect(noteQuery('6 μπύρες')).toEqual({ query: 'μπύρες', quantity: 6 });
   });
   it('leaves sizes and plain words alone', () => {
     expect(noteQuery('2 λίτρα γάλα')).toEqual({ query: '2 λίτρα γάλα', quantity: null });

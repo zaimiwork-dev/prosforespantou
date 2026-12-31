@@ -42,6 +42,7 @@ const SYNONYMS = [
   // 2026-11-16 (.local-scratch/spelling-pairs.mjs): a shopper typing one
   // spelling was not shown the other.
   ['μπυρ', 'μπιρ'], // μπύρα 17 / μπίρα 58
+  ['αυγα', 'αβγα'],
   ['beer', 'μπυρα', 'μπιρα'],
   ['ντοματ', 'τοματ'], // ντομάτα 47 / τομάτα 192
   ['τσιπσ', 'chips'], // 26 / 33
@@ -109,7 +110,39 @@ const ONE_WAY: Record<string, string[]> = {
   κρασι: ['οινοσ', 'οινου', 'οινων', 'wine'],
   κρασια: ['οινοσ', 'οινου', 'οινων', 'wine'],
   οινοσ: ['κρασι'],
+  // The plural found four offers, «Νεράιδες» wine first; the names say «Νερό» (persona test r9).
+  νερα: ['νερο'],
 };
+
+// The same, for words that bend (μοσχαρίσιος, -α, -ια): matched by how they start.
+// Found by typing 229 lines of a weekly list (persona test r9, Μαρία: «κιμάς
+// μοσχαρίσιος» and «αυγά 10άδα» said «δεν βρήκαμε προσφορές» with both on offer);
+// 25 of them found nothing. Store items per wording, 2026-12-31.
+const LAUNDRY = ['υγρο πλυντηριου', 'σκονη πλυντηριου', 'καψουλεσ πλυντηριου', 'ταμπλετεσ πλυντηριου', 'υγρο πιατων', 'υγρο ρουχων'];
+const ONE_WAY_START: [RegExp, string[]][] = [
+  // Beef is «Μοσχάρι» (212), «Βοδινό» (253) or «Βόειο» (161), hardly ever «μοσχαρίσιο» (21).
+  [/^(μοσχαρισι|βοδιν|βοει)/, ['μοσχαρ', 'βοει', 'βοδιν']],
+  // 632 detergents never say the word: «SKIP Υγρό Πλυντηρίου Ρούχων» (245 at ΑΒ).
+  [/^απορρυπαντικ/, LAUNDRY],
+  // «κρασί άσπρο», «ζάχαρη άσπρη»: names say «Λευκό».
+  [/^ασπρ(οσ|η|ο|ου|εσ|α|οι|ησ)$/, ['λευκ']],
+  [/^αγελαδιν/, ['αγελαδ']],
+  [/^γατ(α|ασ|εσ|ων|ια)$/, ['γατασ', 'γατεσ', 'γατων']],
+  [/^σκυλ(οσ|ου|ο|ουσ|ια|ων)$/, ['σκυλου', 'σκυλουσ', 'σκυλων']],
+  // One store in four writes «Γατοτροφή», the rest «Τροφή Γάτας», «Κονσέρβα Γάτας» (6 of 28 offers found).
+  [/^γατοτροφ/, ['τροφη γατασ', 'τροφη για γατ', 'τροφη για στειρωμενεσ γατ', 'κονσερβα γατασ', 'πατε για γατ', 'whiskas', 'sheba', 'gourmet']],
+  [/^σκυλοτροφ/, ['τροφη σκυλ', 'τροφη για σκυλ', 'τροφη για ενηλικουσ σκυλ', 'κονσερβα σκυλ', 'πατε για σκυλ', 'pedigree']],
+  [/^τζιν$/, ['gin']],
+  [/^πρωτειν/, ['protein', 'πρωτειν']],
+  // «εμφιαλωμένο νερό»: no name says bottled.
+  [/^εμφιαλωμεν/, ['νερο', 'μεταλλικο']],
+  [/^μωρ(ου|ο|α|ων)$/, ['βρεφικ', 'baby', 'μωρ']],
+  [/^καλαμαρακι/, ['καλαμαρ']],
+  [/^(λαδοκολλ?|λαδοχαρτ)/, ['αντικολλητικο χαρτι', 'αντικολλητικα φυλλα', 'χαρτι ψησιματοσ']],
+  [/^κονκασε$/, ['ψιλοκομμεν', 'κυβακια']],
+  // «αλεύρι που φουσκώνει»
+  [/^φουσκων/, ['φαρινα', 'αυτοδιογκ']],
+];
 
 // «COROΛA», «PeneloΠe»: a Latin name with one Greek letter that has no Latin twin, read by its sound.
 const SOUND: Record<string, string> = { γ: 'g', δ: 'd', λ: 'l', ξ: 'x', π: 'p', σ: 's', φ: 'f', ω: 'o' };
@@ -209,6 +242,9 @@ export function expandSearch(query: string): string[] {
     }
     for (const [word, names] of Object.entries(ONE_WAY)) {
       if (term === word) for (const n of names) expanded.add(n);
+    }
+    for (const [start, names] of ONE_WAY_START) {
+      if (start.test(term)) for (const n of names) expanded.add(n);
     }
   }
   return Array.from(expanded);

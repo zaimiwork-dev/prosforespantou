@@ -38,6 +38,21 @@ describe('computeVerdict', () => {
     expect(isPositiveVerdict(r.verdict)).toBe(true);
   });
 
+  it('is not "lowest" when an older price, outside the window, was lower', () => {
+    // My Market Pampers Premium Care (2026-12-31): 13,99 € in the window, 13,47 € in August.
+    expect(computeVerdict(13.99, [27.22, 13.99, 27.22], { everMin: 13.47 }).verdict).toBe('good');
+    expect(computeVerdict(13.99, [27.22, 13.99, 27.22], { everMin: 13.99 }).verdict).toBe('lowest');
+    expect(computeVerdict(13.99, [27.22, 13.99, 27.22], { everMin: null }).verdict).toBe('lowest');
+  });
+
+  it('is not "good" at the price the item usually has', () => {
+    // VIVA χυμός: 1,47 € once, 1,49 € since: nothing is «κάτω από το συνηθισμένο».
+    expect(isPositiveVerdict(computeVerdict(1.49, [1.47, 1.49, 1.49]).verdict)).toBe(false);
+    // Fa Men: 2,75 € while its ordinary price is 2,65 €.
+    expect(isPositiveVerdict(computeVerdict(2.75, [2.75, 2.65, 2.9], { usual: 2.65 }).verdict)).toBe(false);
+    expect(computeVerdict(2.7, [2.75, 2.65, 2.9], { usual: 2.9 }).verdict).toBe('good');
+  });
+
   it('marks "high" clearly above average (no badge surfaced)', () => {
     const r = computeVerdict(10, [6, 6.5, 7]);
     expect(r.verdict).toBe('high');

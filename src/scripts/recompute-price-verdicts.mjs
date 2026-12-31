@@ -26,7 +26,8 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { computeVerdict } from '../lib/price-verdict.ts';
-import { computeBaseline, SHELF_HISTORY_DAYS, MONO_HISTORY_DAYS } from '../lib/baseline-price.ts';
+import { stickerText } from '../lib/sticker.ts';
+import { computeBaseline, isAtUsualPrice, SHELF_HISTORY_DAYS, MONO_HISTORY_DAYS } from '../lib/baseline-price.ts';
 import { loadFreshShelfChains } from '../lib/feed-freshness.ts';
 import { offerItemSnapshots, possiblyItemSnapshots } from '../lib/shelf-comparison.ts';
 import { isPaidAtTheTill } from '../lib/offer-kinds.ts';
@@ -52,7 +53,7 @@ async function run() {
     where: { isActive: true, validUntil: { gt: now } },
     select: {
       id: true, productId: true, supermarket: true, chainItemcode: true, discountedPrice: true, priceVerdict: true,
-      offerType: true, originalPrice: true, baselinePrice: true, baselineAt: true, impliedPercent: true,
+      offerType: true, description: true, originalPrice: true, baselinePrice: true, baselineAt: true, impliedPercent: true,
     },
   });
   console.log(`🔢 active deals: ${deals.length}${DRY_RUN ? ' (DRY_RUN)' : ''}`);
@@ -71,13 +72,15 @@ async function run() {
   // lower price.
   const productIds = [...new Set(deals.map((d) => d.productId).filter(Boolean))];
   const priceMap = new Map();
+  // productId+chain -> the lowest price we hold per item, from any time.
+  const lowMap = new Map();
   // productId+chain -> normal snapshots over the shelf window (baselines).
   const shelfMap = new Map();
   // productId+chain -> mono snapshots (standing-price guard, lib/baseline-price).
   const monoMap = new Map();
   const key = (productId, supermarket) => `${productId}|${supermarket ?? ''}`;
   for (const ids of chunk(productIds, 500)) {
-    const [snaps, shelf] = await Promise.all([
+    const [snaps, shelf, lows] = await Promise.all([
       prisma.priceSnapshot.findMany({
         where: { productId: { in: ids }, recordedAt: { gte: since } },
         select: { productId: true, supermarket: true, price: true, chainItemcode: true },
@@ -91,7 +94,18 @@ async function run() {
         },
         select: { productId: true, supermarket: true, price: true, kind: true, recordedAt: true, lastSeenAt: true, chainItemcode: true },
       }),
+      prisma.priceSnapshot.groupBy({
+        by: ['productId', 'supermarket', 'chainItemcode'],
+        where: { productId: { in: ids }, price: { gt: 0 } },
+        _min: { price: true },
+      }),
     ]);
+    for (const l of lows) {
+      const k = key(l.productId, l.supermarket);
+      const arr = lowMap.get(k) || [];
+      arr.push({ price: l._min.price, chainItemcode: l.chainItemcode });
+      lowMap.set(k, arr);
+    }
     for (const s of snaps) {
       const k = key(s.productId, s.supermarket);
       const arr = priceMap.get(k) || [];
@@ -116,21 +130,30 @@ async function run() {
     // packs: «κανονικά ~24,16 €» was the other pack's price, 2026-12-22).
     // A price with Lidl Plus or «Μόνο online» is no price in the store's history (lib/offer-kinds).
     const readings = (map) => (d.productId && isPaidAtTheTill(d.offerType) && map.get(key(d.productId, d.supermarket))) || [];
-    const { verdict } = computeVerdict(d.discountedPrice, possiblyItemSnapshots(readings(priceMap), d.chainItemcode).map((s) => s.price));
-    tally[verdict || 'none'] = (tally[verdict || 'none'] || 0) + 1;
-
+    const normal = offerItemSnapshots(readings(shelfMap), d.chainItemcode);
     const base = d.productId
       ? computeBaseline({
           supermarket: d.supermarket,
           discountedPrice: d.discountedPrice,
           offerType: d.offerType,
           originalPrice: d.originalPrice,
-          normalSnapshots: offerItemSnapshots(readings(shelfMap), d.chainItemcode),
+          normalSnapshots: normal,
           monoSnapshots: possiblyItemSnapshots(readings(monoMap), d.chainItemcode),
           freshChains,
           now,
         })
       : null;
+    const lows = possiblyItemSnapshots(readings(lowMap), d.chainItemcode).map((s) => s.price);
+    const { verdict: worked } = computeVerdict(
+      d.discountedPrice,
+      possiblyItemSnapshots(readings(priceMap), d.chainItemcode).map((s) => s.price),
+      { everMin: lows.length ? Math.min(...lows) : null, usual: d.originalPrice ?? base?.baselinePrice ?? null },
+    );
+    // With points or a gift the regular price is the deal's own.
+    const priceOnly = d.offerType !== 'points' && !stickerText(d.description);
+    const verdict = priceOnly && isAtUsualPrice({ price: d.discountedPrice, baseline: base, normalSnapshots: normal.filter((s) => s.supermarket === d.supermarket) }) ? 'usual' : worked;
+    tally[verdict || 'none'] = (tally[verdict || 'none'] || 0) + 1;
+
     if (base) {
       baselineTally.withBaseline++;
       if (base.impliedPercent > 0) baselineTally.belowShelf++; else baselineTally.notBelowShelf++;

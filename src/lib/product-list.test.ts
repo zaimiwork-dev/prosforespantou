@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { assignBrands, brandKey, orderList, storePrices, type ListProduct } from './product-list';
+import { assignBrands, brandKey, orderList, storePrices, withoutMakerNote, type ListProduct } from './product-list';
+
+describe('withoutMakerNote (persona test r9)', () => {
+  it.each([
+    ['NO BRAND Bond London Dry Τζιν 700ml', 'Bond London Dry Τζιν 700ml'],
+    ['MR GRAND ΙΔΙΩΤΙΚΗ ΕΤΙΚΕΤΑ MrGrand Fish Sticks 450γρ', 'MrGrand Fish Sticks 450γρ'],
+    ['MR GRAND ΙΔΙΩΤΙΚΗ ΕΤΙΚΕΤΑ Fish Sticks 450γρ', 'MR GRAND Fish Sticks 450γρ'],
+    ['Γάλα ΔΕΛΤΑ 1lt', 'Γάλα ΔΕΛΤΑ 1lt'],
+  ])('%s → %s', (raw, shown) => { expect(withoutMakerNote(raw)).toBe(shown); });
+});
 
 describe('brandKey', () => {
   it('one key for the spellings the stores use', () => {

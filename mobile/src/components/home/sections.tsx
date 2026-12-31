@@ -3,10 +3,10 @@ import { useMemo } from 'react';
 // (HomeClient + Hero): header, hero, search, chain strip, rails, banner,
 // category tiles. The screen file only fetches data and stacks them.
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { Chain } from '@/lib/api';
 import { dealsLink } from '@/components/deals/deals-link';
+import { ChainLogo } from '@/components/product-photo';
 import { Fonts, Radius, Space, useType, useColors, type Palette, readableOn } from '@/constants/theme';
 import { formatCount } from './count';
 import { ArrowRightIcon, GearIcon, ListIcon, SearchIcon } from './icons';
@@ -45,7 +45,8 @@ export function HomeHeader({ listCount }: { listCount: number }) {
   );
 }
 
-export function HomeHero({ total, chainCount }: { total: number; chainCount: number }) {
+/** `total` null: not known yet, so only the stores are named. */
+export function HomeHero({ total, chainCount }: { total: number | null; chainCount: number }) {
   const s = useS();
   const T = useType();
   const C = T.c;
@@ -57,12 +58,14 @@ export function HomeHero({ total, chainCount }: { total: number; chainCount: num
         <Text style={[T.text.heroItalic, { color: C.brand2 }]}>σε ένα μέρος</Text>
       </Text>
       <View style={s.trust}>
-        <Text style={[T.text.body, s.trustText]}>
-          <Text style={[T.text.bodyStrong, { color: C.ink }]}>{formatCount(total)}</Text> προσφορές
-        </Text>
+        {total !== null ? (
+          <Text style={[T.text.body, s.trustText]}>
+            <Text style={[T.text.bodyStrong, { color: C.ink }]}>{formatCount(total)}</Text> προσφορές
+          </Text>
+        ) : null}
         {chainCount > 0 ? (
           <>
-            <Text style={[T.text.body, s.trustText]}>·</Text>
+            {total !== null ? <Text style={[T.text.body, s.trustText]}>·</Text> : null}
             <Text style={[T.text.body, s.trustText]}>
               <Text style={[T.text.bodyStrong, { color: C.ink }]}>{chainCount}</Text> {chainCount === 1 ? 'αλυσίδα' : 'αλυσίδες'}
             </Text>
@@ -117,7 +120,7 @@ export function ChainStrip({ chains }: { chains: Chain[] }) {
           style={({ pressed }) => [s.chainTile, pressed && s.pressed]}>
           <View style={s.logoBox}>
             {c.logoUrl ? (
-              <Image source={{ uri: c.logoUrl }} style={s.logo} contentFit="contain" />
+              <ChainLogo uri={c.logoUrl} style={s.logo} />
             ) : (
               <Text style={[T.text.bodyStrong, { color: readableOn(c.color, C.imageBg, C.ink) }]}>{c.short}</Text>
             )}

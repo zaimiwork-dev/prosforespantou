@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { page } from './__fixtures__/galaxias-leaflet-pages';
 import { readPage } from './galaxias-leaflet.mjs';
-import { coverDays, leafletsOf, nameOf, oldPriceOf, OWN_CODE, priceOfOne, shopName, toItems, toShelve } from './galaxias-paper.mjs';
+import { coverDays, leafletsOf, nameOf, oldPriceOf, ownDays, OWN_CODE, priceOfOne, shopName, toItems, toShelve } from './galaxias-paper.mjs';
 import { indexShop } from './paper-online.mjs';
 
 const leaflet = { id: '18', from: '2026-12-14', to: '2026-12-31' };
@@ -32,6 +32,24 @@ describe('which leaflets hold, and from when', () => {
     expect(coverDays(cover, { from: '2026-12-13', to: '2026-12-31' })).toEqual({ from: '2026-12-14', to: '2026-12-31' });
     expect(coverDays(['28/12 - 10/1/2027'], { from: '2026-12-27', to: '2027-01-10' })).toEqual({ from: '2026-12-28', to: '2027-01-10' });
     expect(coverDays(['1/11/2026 – 30/11/2026'], { from: '2026-12-13', to: '2026-12-31' })).toBeNull();
+  });
+});
+
+describe('a page with days of its own', () => {
+  const own = (line: string) => ownDays([line], leaflet);
+  it('a weekend, or a price that ends before the leaflet', () => {
+    expect(own('18-19/12 & 21/12')).toBeTruthy();
+    expect(own('Οι τιμές ισχύουν από 14/12 έως 24/12')).toBeTruthy();
+    expect(own('Μόνο 23/12')).toBeTruthy();
+    expect(ownDays(['Ισχύει 2-5/1'], { from: '2026-12-28', to: '2027-01-10' })).toBeTruthy();
+  });
+  it('not the leaflet\'s own days, a longer time, or a weight', () => {
+    for (const line of ['Ισχύει από 2/12-31/12/2026', 'Ισχύει από 14-31/12/2026 για αγορά όμοιων προϊόντων', 'Ισχύουν από 14/12 - 31/12/26 και μέχρι εξάντλησης', 'από 25/11 έως 31/12', '45/115/125/128γρ. ή 200γρ.', '1/2 κιλό']) expect(own(line)).toBeNull();
+    expect(ownDays(['από 28/12 έως 10/1'], { from: '2026-12-28', to: '2027-01-10' })).toBeNull();
+  });
+  it('gives no offer', () => {
+    const offers = drinks.map((o) => ({ ...o, dated: ['18-19/12 & 21/12'] }));
+    expect(toItems(offers, leaflet, { shop: shopWith(TWELVE) }).items).toEqual([]);
   });
 });
 

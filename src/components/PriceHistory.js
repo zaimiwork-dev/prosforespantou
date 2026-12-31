@@ -26,6 +26,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatPrice } from '@/lib/format-price';
 import {
+  ESTIMATE_LEGEND,
   RANGES,
   SEEN_LEGEND,
   UNRELIABLE_LINE,
@@ -223,7 +224,7 @@ function Chart({ timeline, price }) {
         {hasRegular && <Legend swatch={<span style={{ width: 18, height: 3, background: 'var(--ink)', borderRadius: 2 }} />} label="Κανονική τιμή" />}
         {hasOffer && <Legend swatch={<span style={{ width: 18, height: 4, background: 'var(--accent)' }} />} label="Σε προσφορά" />}
         {hasSeen && <Legend swatch={<span style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--ink-3)' }} />} label={SEEN_LEGEND} />}
-        {hasEstimate && <Legend swatch={<span style={{ width: 18, borderTop: '2px dashed var(--ink-3)' }} />} label="Εκτίμηση" />}
+        {hasEstimate && <Legend swatch={<span style={{ width: 18, borderTop: '2px dashed var(--ink-3)' }} />} label={ESTIMATE_LEGEND} />}
       </div>
 
       <div role="group" aria-label="Διάστημα" style={{ display: 'flex', gap: 8, marginTop: 12 }}>

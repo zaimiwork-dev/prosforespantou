@@ -72,6 +72,31 @@ export async function loadListPrices(
   return out;
 }
 
+/**
+ * The same for list lines that are no offer: a store's item at its regular price
+ * (the app's «shelf:chain:code»). Keyed `${chain}:${code}`. `price` is what its own
+ * store asks today, an offer that started since counted in. No price of its own
+ * store known today: absent, and the list keeps the price it was added at.
+ */
+export async function loadShelfListPrices(
+  prisma: ListPricesReader,
+  items: { chain: string; code: string }[],
+  now: Date = new Date(),
+): Promise<Record<string, ItemPrices>> {
+  const out: Record<string, ItemPrices> = {};
+  for (const it of Object.values(await loadItemPrices(prisma, items, now))) {
+    const own = it.points.filter((p) => p.chain === it.chain).map((p) => p.price);
+    if (own.length === 0) continue;
+    out[`${it.chain}:${it.code}`] = {
+      chain: it.chain,
+      price: Math.min(...own),
+      live: true,
+      elsewhere: it.points.filter((p) => p.chain !== it.chain).map((p) => ({ chain: p.chain, price: p.price, kind: p.kind, offerId: p.offerId ?? null })),
+    };
+  }
+  return out;
+}
+
 export type ItemPricesNow = {
   chain: string;
   code: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectPromotions, toOfferItem, withUnavailable } from './ab.mjs';
+import { collectPromotions, readWhole, toOfferItem, withUnavailable } from './ab.mjs';
 
 const product = (code: number, extra: Record<string, unknown> = {}) => ({
   code, name: 'Μακαρόνια Νο6 500g', manufacturerName: 'MISKO', price: { value: 2, discountedPriceFormatted: '€1,50' },
@@ -59,16 +59,28 @@ describe('ΑΒ: one offer', () => {
 });
 
 describe('ΑΒ: what is sold out online', () => {
-  const said = (first: unknown[], all: unknown[]) => (withUnavailable(first, all) as { chainItemcode: string; description: string | null }[]).map((it) => [it.chainItemcode, it.description]);
+  const said = (first: unknown[], all: unknown[], whole = true) => (withUnavailable(first, all, { whole }) as { chainItemcode: string; description: string | null }[]).map((it) => [it.chainItemcode, it.description]);
   it('stays on offer and says so; what stands in both lists is taken once, as it was', () => {
-    expect(said([product(1)], [product(1, { available: false }), product(2, { available: false })])).toEqual([['1', null], ['2', 'Εξαντλημένο online']]);
+    expect(said([product(1)], [product(1), product(2, { available: true })])).toEqual([['1', null], ['2', 'Εξαντλημένο online']]);
   });
-  it('ΑΒ has some of it: the first reading only missed it, and nothing is said', () => {
-    expect(said([product(1)], [product(1), product(2, { available: true })])).toEqual([['1', null], ['2', null]]);
+  it('the ordinary list was not read whole: it may only have slipped between two pages', () => {
+    expect(said([product(1)], [product(1), product(2)], false)).toEqual([['1', null], ['2', null]]);
+  });
+  it('a list with items missing is read once more, and only once', async () => {
+    const page = (codes: number[], total = 3) => ({ products: codes.map((c) => product(c)), pagination: { totalPages: 1, totalResults: total } });
+    const read = async (...pages: unknown[]) => {
+      let n = 0;
+      const r = await readWhole({ getPage: async () => pages[n++], wait: async () => {}, log: () => {} });
+      return [n, r.products.length, r.whole, r.partial];
+    };
+    expect(await read(page([1, 2, 3]))).toEqual([1, 3, true, false]);
+    expect(await read(page([1, 2]), page([2, 3]))).toEqual([2, 3, true, false]);
+    expect(await read(page([1, 2]), page([1, 2]))).toEqual([2, 2, false, false]);
+    expect(await read(page([1, 2]), null)).toEqual([2, 2, false, false]);
   });
   it('an offer of the e-shop alone is over with the last piece', () => {
     const online = { potentialPromotions: [{ promotionType: 'Price Promotion', onlineOnly: true, endDate: '31/12/2026 20:59:00' }] };
-    expect(said([], [product(3, { available: false, ...online })])).toEqual([]);
-    expect(said([], [product(3, { available: true, ...online })])).toEqual([['3', 'Μόνο online']]);
+    expect(said([], [product(3, online)])).toEqual([]);
+    expect(said([], [product(3, online)], false)).toEqual([['3', 'Μόνο online']]);
   });
 });

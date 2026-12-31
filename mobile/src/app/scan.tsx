@@ -54,6 +54,8 @@ export default function ScanScreen() {
   const focused = useIsFocused();
   const [permission, ask, check] = useCameraPermissions();
   const [broken, setBroken] = useState(false);
+  // Said no, or there is none: «Συνέχεια» did nothing then (persona test r9).
+  const [refused, setRefused] = useState(false);
   const [light, setLight] = useState(false);
   const [slow, setSlow] = useState(false);
   const [phase, setPhase] = useState<Phase>({ at: 'look' });
@@ -164,8 +166,8 @@ export default function ScanScreen() {
 
       {permission && !camera && phase.at === 'look' ? (
         <NoCamera
-          state={broken ? 'broken' : permission.canAskAgain ? 'ask' : 'closed'}
-          onAsk={() => void ask()}
+          state={broken ? 'broken' : permission.canAskAgain && !refused ? 'ask' : 'closed'}
+          onAsk={() => void ask().then((p) => setRefused(!p.granted), () => setBroken(true))}
           onType={() => setPhase({ at: 'type' })}
         />
       ) : null}
@@ -327,7 +329,8 @@ function NoCamera({ state, onAsk, onType }: { state: 'ask' | 'closed' | 'broken'
   const T = useType();
   const s = useMemo(() => makeStyles(T), [T]);
   return (
-    <View style={s.noCamera}>
+    // box-none: it fills the screen over the bar, and the X under it took no taps (r9).
+    <View style={s.noCamera} pointerEvents="box-none">
       <BarcodeIcon size={64} color="#fff" />
       <Text style={s.bigTitle}>
         {state === 'ask' ? 'Δες πόσο κάνει σε κάθε κατάστημα' : state === 'closed' ? 'Η κάμερα είναι κλειστή' : 'Η κάμερα δεν άνοιξε'}

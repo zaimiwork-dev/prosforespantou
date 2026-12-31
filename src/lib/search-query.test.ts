@@ -183,6 +183,16 @@ describe('Latin brands written in Greek letters (persona round 4)', () => {
   });
 });
 
+describe('Greeklish gets the Greek endings (persona test r9)', () => {
+  it('«makaronia» has the stem «μακαρόνια» has', () => {
+    expect(parseQuery('makaronia').words[0].variants).toContain('μακαρον');
+    expect(parseQuery('μακαρόνια').words[0].variants).toContain('μακαρον');
+  });
+  it('a foreign brand gets none', () => {
+    expect(parseQuery('Schär').words[0].variants).toEqual(['schar']);
+  });
+});
+
 describe('apostrophes (persona round 8: «kelloggs» found 1 offer, «Kellogg\'s» 17)', () => {
   it('a word without one gets the ways stores write it', () => {
     expect(apostropheForms('kelloggs')).toEqual(["kellogg's", 'kellogg\u2019s', 'kellogg\u0384s']);
@@ -204,5 +214,16 @@ describe('apostrophes (persona round 8: «kelloggs» found 1 offer, «Kellogg\'s
     for (const q of ['kelloggs', "Kellogg's", 'kellogg\u2019s']) expect(rankSearchResults(q, rows)).toHaveLength(3);
     expect(rankSearchResults('loreal', [{ productName: "L'Oréal Paris Elvive Σαμπουάν 400ml", category: null }])).toHaveLength(1);
     expect(parseQuery('hellmanns μαγιονεζα').words[0].variants).toContain("hellmann's");
+  });
+});
+
+describe('«αυγά 10άδα» (persona test r9, 2026-12-31)', () => {
+  it('reads the pack as a number of pieces, like «10 τεμ»', () => {
+    const [a, b] = [parseQuery('αυγά 10άδα'), parseQuery('αυγά 10 τεμ')];
+    expect(a.words.map((w) => w.text)).toEqual(['αυγα']);
+    expect(a.numbers).toEqual(b.numbers);
+  });
+  it('«αλεύρι που φουσκώνει» does not look for «που»', () => {
+    expect(parseQuery('αλεύρι που φουσκώνει').words.map((w) => w.text)).toEqual(['αλευρι', 'φουσκωνει']);
   });
 });

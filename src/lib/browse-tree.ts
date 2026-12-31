@@ -538,6 +538,8 @@ const KNOWN: { cat: string; sub: string; terms: string[]; and?: string[]; not?: 
   { cat: 'drinks', sub: 'tea', terms: ['=τσαι μαυρο', '=μαυρο τσαι', '=τσαι πρασινο', '=πρασινο τσαι'], and: ['=10x', '=12x', '=20x', '=25x', 'φακ', 'πυραμ'], not: ['κρυο', 'ice', 'cool', 'αφρολ', 'σαπουν', 'καψουλ', 'κρεμα', 'σαμπου'] },
   { cat: 'pets', sub: 'cat', terms: ['γατοτροφ'] },
   { cat: 'pets', sub: 'dog', terms: ['σκυλοτροφ', '=masky', '=μασκυ', '=μαsκυ'] },
+  // A maker of both: «Friskies Junior Ξηρά Τροφή για Σκύλο» stood under Γάτα by its brand (tester, 2026-12-31).
+  { cat: 'pets', sub: 'dog', terms: ['=σκυλο', '=σκυλου', '=σκυλων', '=σκυλουσ'], and: ['friskies', 'purina', 'perfect fit', 'felix', 'gourmet'], not: ['=γατ', '=cat='] },
   { cat: 'dairy', sub: 'eggs', terms: ['=sovimo', 'ασπραδι παστερ', 'ασπραδι νωπ', 'κροκοσ νωπ'], not: ['γιαουρτ', 'ζελε', 'ροφημα'] },
   { cat: 'snacks', sub: 'chocolate', terms: ['=αυγο σοκ', '=αυγο γαλακτ', '=αυγα σοκ', 'παιχνιδοαυγ', '=tabby αυγ'], not: ['παγωτ', 'κρουασαν'] },
   { cat: 'cooking', sub: 'sauces', terms: ['σαλτσα για ζυμαρ', 'σαλτσα για πιτσ', 'σαλτσα ντοματασ για', 'σαλτσα μακαρονια', 'misko σαλτσα', 'chili sauce', 'chilli sauce', '=biffi'], not: ['σοκολατ', 'καραμελ', 'φραουλ'] },

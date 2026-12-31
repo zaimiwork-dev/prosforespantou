@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isOffer, readShop, toCatalogItem, toOffer } from './bazaar.mjs';
+import { isOffer, isPartial, readShop, toCatalogItem, toOffer } from './bazaar.mjs';
 import { cardNote, departmentsOf, parseEur, periodOf, readHome, readItemPrice, readPage, readPeriods, Refused } from '../lib/bazaar-cards.mjs';
 import { asksIfHuman } from '../lib/polite-http.mjs';
 
@@ -193,6 +193,14 @@ describe('reading the shop', () => {
     // The crossed-out prices of the cards can no longer be read.
     const eight = Array.from({ length: 8 }, (_, i) => card(20 + i, COTTAGE));
     expect((await readShop({ ...how, fetcher: shop({ ...SHOP, prosfores: page(8, 1, ...eight) }) })).problems).toEqual(['prosfores: 8 of 8 items show no crossed-out price']);
+  });
+
+  it('a shop that shows a third of its products ends no offer, however whole its lists look', () => {
+    const whole = { offersOnly: false, problems: [], catalog: { healthOk: true } };
+    expect(isPartial(whole)).toBe(false);
+    expect(isPartial({ ...whole, catalog: { healthOk: false } })).toBe(true);
+    expect(isPartial({ ...whole, problems: ['pet-shop page 1 stayed empty'] })).toBe(true);
+    expect(isPartial({ ...whole, offersOnly: true, catalog: null })).toBe(true);
   });
 
   it('knows the page that asks «are you a robot» from a page of offers', () => {

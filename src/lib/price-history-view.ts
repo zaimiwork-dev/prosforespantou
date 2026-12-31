@@ -17,9 +17,9 @@ import type { PriceTimeline } from './price-timeline.ts';
 
 export type RangeKey = '1M' | '3M' | '6M' | 'ALL';
 export const RANGES: { key: RangeKey; label: string; days: number | null; a11y: string }[] = [
-  { key: '1M', label: '1Μ', days: 30, a11y: 'Τελευταίος μήνας' },
-  { key: '3M', label: '3Μ', days: 91, a11y: 'Τελευταίοι τρεις μήνες' },
-  { key: '6M', label: '6Μ', days: 182, a11y: 'Τελευταίοι έξι μήνες' },
+  { key: '1M', label: '1 μήνας', days: 30, a11y: 'Τελευταίος μήνας' },
+  { key: '3M', label: '3 μήνες', days: 91, a11y: 'Τελευταίοι τρεις μήνες' },
+  { key: '6M', label: '6 μήνες', days: 182, a11y: 'Τελευταίοι έξι μήνες' },
   { key: 'ALL', label: 'Όλα', days: null, a11y: 'Όλο το ιστορικό' },
 ];
 
@@ -98,6 +98,12 @@ export function visibleShelf(t: PriceTimeline, d: Domain): Step[] {
     .map((s) => ({ ...s, from: Math.max(s.from, d.t0), to: Math.min(s.to, d.t1) }));
 }
 
+// A running offer runs up to NOW. The server closes it at the moment it wrote
+// the answer; on a kept answer, hours old, the line went back up to the regular
+// price at «Σήμερα» while the offer was still on (persona test r9, Ρούλα).
+const runsUntil = (p: { until: string | null; ongoing: boolean }, now: number): number | null =>
+  p.ongoing ? Math.max(now, p.until ? ms(p.until) : now) : p.until ? ms(p.until) : null;
+
 /**
  * Promos in the domain. A segment exists only when the data closes it
  * (`until`) or says it is still running (`ongoing`, drawn up to now); a promo
@@ -107,7 +113,7 @@ export function visiblePromos(t: PriceTimeline, d: Domain): PromoMark[] {
   return t.promos
     .map((p) => ({
       at: ms(p.at),
-      until: p.until ? ms(p.until) : p.ongoing ? d.t1 : null,
+      until: runsUntil(p, d.t1),
       price: p.price,
     }))
     .filter((p) => p.at >= d.t0 && p.at <= d.t1);
@@ -175,11 +181,14 @@ export const yOf = (price: number, s: YScale, top: number, height: number) =>
 //     known end: median 11–21 days at the big stores, so 10 does not overstate.
 //   - The regular price is the shelf step in force; where we hold no reading
 //     (before the first, after a dead feed) it is the usual price, marked
-//     `estimate` (drawn dashed, read out as «εκτίμηση»).
+//     `estimate` (drawn dashed, read out as «περίπου»).
 //   - A price we saw without knowing whether it was an offer (lib/price-timeline
 //     PRICE_SEEN) stands on the days we saw it, with its date and no name. Where
 //     nothing is known at all the line has a gap.
+//   - An offer last read one night and another price of it the next is one offer
+//     whose price moved: the line does not go back to the regular price between.
 export const ASSUMED_OFFER_DAYS = 10;
+const NIGHT_TO_NIGHT = 2 * DAY; // one missed night allowed
 
 export type PaySegment = { from: number; to: number; price: number; kind: 'offer' | 'regular' | 'seen'; estimate: boolean };
 
@@ -187,12 +196,13 @@ export function payLine(t: PriceTimeline, d: Domain): PaySegment[] {
   const shelf = t.shelf.map((s) => ({ from: ms(s.from), to: ms(s.to), price: s.price })).sort((a, b) => a.from - b.from);
   const usual = t.stats.shelfUsual ?? t.stats.shelfNow ?? shelf[0]?.price ?? null;
   const seen = (t.seen ?? []).map((s) => ({ from: ms(s.from), to: ms(s.to), price: s.price }));
-  const sightings = t.promos.map((p) => ({ at: ms(p.at), until: p.until ? ms(p.until) : null, price: p.price })).sort((a, b) => a.at - b.at);
+  const sightings = t.promos.map((p) => ({ at: ms(p.at), until: runsUntil(p, d.t1), price: p.price })).sort((a, b) => a.at - b.at);
   const offers = sightings.map((p, i) => {
     const next = sightings[i + 1]?.at ?? Infinity;
     if (p.until != null) {
       // Known end; at least a day so a one-run sighting stays visible.
-      return { from: p.at, to: Math.min(Math.max(p.until, p.at + DAY), next), price: p.price };
+      const end = next - p.until <= NIGHT_TO_NIGHT ? next : Math.max(p.until, p.at + DAY);
+      return { from: p.at, to: Math.min(end, next), price: p.price };
     }
     // Unknown end: another reading after it means it was over by then.
     const readAfter = Math.min(...[...shelf, ...seen].map((s) => s.from).filter((from) => from > p.at));
@@ -235,6 +245,25 @@ export function payLine(t: PriceTimeline, d: Domain): PaySegment[] {
   return out;
 }
 
+/**
+ * How often it was on offer, and whether that is most of the time, read off the
+ * line itself: the words beside a chart may not count what it does not show. A
+ * price that changed inside an offer was counted as one more offer («7 φορές»
+ * over four, 2026-12-31), and «Συνήθως 9,13 €» stood on a paper roll that has
+ * been on offer almost every day since we began to watch it. «Most days» must
+ * hold for the last three months and for the whole line: the chart opens on the
+ * whole, and a spaghetti red for 95 of its 207 days said «τις περισσότερες».
+ */
+export function offerHabit(t: PriceTimeline, now: number): { times: number; mostly: boolean } {
+  const times = payLine(t, domainFor(t, 'ALL', now)).filter((s, i, all) => s.kind === 'offer' && !(all[i - 1]?.kind === 'offer' && all[i - 1].to === s.from)).length;
+  const mostlyIn = (range: RangeKey): boolean => {
+    const d = domainFor(t, range, now);
+    const onOffer = payLine(t, d).reduce((sum, s) => (s.kind === 'offer' ? sum + s.to - s.from : sum), 0);
+    return d.t1 - d.t0 >= MIN_LOWEST_CLAIM_DAYS * DAY && onOffer > (d.t1 - d.t0) / 2;
+  };
+  return { times, mostly: mostlyIn('3M') && mostlyIn('ALL') };
+}
+
 /** The segment's x span, at least `minPx` wide so a one-day offer stays visible. */
 export function segmentX(s: PaySegment, x: (t: number) => number, minPx = 3): { x0: number; x1: number } {
   const x0 = x(s.from);
@@ -252,8 +281,10 @@ export function pickPay(at: number, segs: PaySegment[]): PayPick | null {
 
 /** The read-out's words for a pick; null = only the price and its day. */
 export const pickLabel = (p: PayPick) =>
-  p.kind === 'seen' ? null : p.kind === 'promo' ? 'Προσφορά' : p.estimate ? 'Κανονική τιμή (εκτίμηση)' : 'Κανονική τιμή';
+  p.kind === 'seen' ? null : p.kind === 'promo' ? 'Προσφορά' : p.estimate ? 'Κανονική τιμή, περίπου' : 'Κανονική τιμή';
 /** The legend's name for the dots of PRICE_SEEN. */
+/** The dashed line: the regular price in days we have no reading of. */
+export const ESTIMATE_LEGEND = 'Κανονική τιμή, περίπου';
 export const SEEN_LEGEND = 'Τιμή που είδαμε';
 
 // ---- Touch (the dot chart before 12-03; kept for its tests) ----------------
@@ -302,15 +333,18 @@ export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.
 
   const parts: string[] = [];
   const usual = s.shelfUsual ?? s.shelfNow;
-  if (usual != null) parts.push(`Συνήθως ${fmt(usual)}.`);
+  const { times, mostly } = offerHabit(t, now);
+  if (usual != null) parts.push(`${mostly ? 'Κανονική τιμή' : 'Συνήθως'} ${fmt(usual)}.`);
 
   // Each claim dates from ITS OWN first observation (lead review 2026-11-13:
   // an offer seen in April must not date a shelf move first read in November).
   const promoSince = t.promos[0]?.at;
   const shelfSince = t.shelf[0]?.from;
-  if (s.promoCount >= 2 && promoSince) {
-    const low = s.lowest && !pill ? `, με χαμηλότερη τιμή ${fmt(s.lowest.price)}` : '';
-    parts.push(`Σε προσφορά ${s.promoCount} φορές από τον ${formatMonthFrom(promoSince, now)}${low}.`);
+  const low = s.lowest && !pill && (usual == null || s.lowest.price < usual - EPS) ? `, με χαμηλότερη τιμή ${fmt(s.lowest.price)}` : '';
+  if (mostly) {
+    parts.push(`Τις περισσότερες μέρες είναι σε προσφορά${low}.`);
+  } else if (times >= 2 && promoSince) {
+    parts.push(`Σε προσφορά ${times} φορές από τον ${formatMonthFrom(promoSince, now)}${low}.`);
   } else if (s.shelfChangePct != null && Math.abs(s.shelfChangePct) >= 1 && shelfSince) {
     const up = s.shelfChangePct > 0;
     parts.push(`Η κανονική τιμή ${up ? 'ανέβηκε' : 'έπεσε'} ${Math.round(Math.abs(s.shelfChangePct))}% από τον ${formatMonthFrom(shelfSince, now)}.`);

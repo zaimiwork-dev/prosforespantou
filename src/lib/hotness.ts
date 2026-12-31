@@ -202,6 +202,8 @@ const VERDICT_BOOST: Record<string, number> = {
   fair: 0,
   meh: -2,
   high: -6,
+  // On the store's offer page at the price it always has: never ahead of a real cut.
+  usual: -6,
 };
 
 // Sold out in the store's e-shop (lib/sticker): the shops may have run out too, so it does

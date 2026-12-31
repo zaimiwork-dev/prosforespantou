@@ -10,6 +10,8 @@
 // false "lowest price" badges on offers that were actually the most expensive
 // they'd ever been.
 
+// Discount.priceVerdict can also hold 'usual', written by the nightly pass: an «offer» at the
+// price the item always has at this store (lib/baseline-price isAtUsualPrice).
 export type Verdict = 'lowest' | 'good' | 'fair' | 'meh' | 'high';
 
 export interface VerdictResult {
@@ -69,11 +71,16 @@ export function normalReference(
  * @param current the offer price the shopper sees (Discount.discountedPrice)
  * @param prices  recorded prices over the window (PriceSnapshot.price[])
  * @param opts.minPoints minimum data points before a verdict is offered (default 3)
+ * @param opts.everMin   the lowest price we hold for the item at this store, from any time.
+ *   «Η χαμηλότερη τιμή που είχε εδώ» speaks of all of it, `prices` only of the window
+ *   (2026-12-31: 1,107 of 4,591 such labels were beaten by an older price).
+ * @param opts.usual     its ordinary price here, when known: an offer that is not under it
+ *   is not «κάτω από το συνηθισμένο» (184 of 993 were not).
  */
 export function computeVerdict(
   current: number | null | undefined,
   prices: number[],
-  opts: { minPoints?: number } = {}
+  opts: { minPoints?: number; everMin?: number | null; usual?: number | null } = {}
 ): VerdictResult {
   if (current == null || !Number.isFinite(current) || !prices || prices.length === 0) {
     return EMPTY;
@@ -105,9 +112,12 @@ export function computeVerdict(
     return { verdict: null, ...stats };
   }
 
+  const beatenBefore = opts.everMin != null && current - opts.everMin >= same;
+  const underUsual = current < avg - same && (opts.usual == null || current < opts.usual - same);
+
   let verdict: Verdict;
-  if (overMin < same) verdict = 'lowest';             // at/below the lowest we've recorded
-  else if (overMinPct <= 5) verdict = 'good';         // within 5% of the low
+  if (overMin < same && !beatenBefore) verdict = 'lowest'; // at/below the lowest we've recorded
+  else if (overMinPct <= 5 && underUsual) verdict = 'good'; // within 5% of the low, and below what it usually costs
   else if (current < avg) verdict = 'fair';           // cheaper than typical, but not a low
   else if (current <= avg + epsilon) verdict = 'meh'; // about average
   else verdict = 'high';                              // above average

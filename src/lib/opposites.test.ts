@@ -56,6 +56,19 @@ describe('saysOpposite', () => {
     expect(variantConflict('Μπύρα Φιάλη Stella Artois 6 x 330ml', 'Stella Artois Μπίρα Κουτί 6x330ml')).toBe(false);
   });
 
+  it('wholegrain and gluten-free pasta and alcohol-free beer: a silent name means the ordinary one', () => {
+    expect(saysOpposite('BARILLA ΣΠΑΓΓΕΤΙ ΟΛ.ΑΛΕΣΗΣ N.5 500ΓΡ', 'BARILLA Σπαγγέτι Νο5 500g')).toBe('wholegrain');
+    expect(saysOpposite('Barilla Σπαγγέτι No.5 Χωρίς Γλουτένη 400gr', 'BARILLA Σπαγγέτι Νο5 400g')).toBe('gluten');
+    expect(saysOpposite('Corona Μπίρα Φιάλη Cero 0.0 330ml', 'CORONA ΜΠΥΡΑ ΦΙΑΛΗ OW 330ML')).toBe('alcohol');
+    for (const [a, b] of [
+      ['ΜΕΛΙΣΣΑ ΣΠΑΓΓΕΤΙ ΟΛΙΚ.ΑΛΕΣΗΣ 500ΓΡ.', 'MELISSA Σπαγγέτι Ολικής Άλεσης No6 500g'],
+      // Sauces, milk and bread: stores leave it out all the time.
+      ['BARILLA Έτοιμη Σάλτσα Ζυμαρικών Pesto Genovese 190γρ', 'BARILLA Σάλτσα Ζυμαρικών Pesto Χωρίς γλουτένη 190g'],
+      ['ΔΕΛΤΑ Ρόφημα Αμυγδάλου 1 lt', 'ΔΕΛΤΑ Αμύγδαλο Ρόφημα Χωρίς γλουτένη Χωρίς λακτόζη 1lt'],
+      ['Heineken Μπίρα 10x330ml', 'HEINEKEN Μπύρα 10x330ml 5,0%'],
+    ]) expect(saysOpposite(a, b), a).toBeNull();
+  });
+
   it('a missing name says nothing', () => {
     expect(saysOpposite(null, 'Κρασί Λευκό')).toBeNull();
     expect(saysOpposite('', '')).toBeNull();

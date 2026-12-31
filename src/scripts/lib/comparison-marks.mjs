@@ -12,6 +12,7 @@
 import { isCheapestInCluster } from '../../lib/comparison-count.ts';
 import { loadFreshShelfChains } from '../../lib/feed-freshness.ts';
 import { linkedItems, loadLinksFor } from '../../lib/item-links.ts';
+import { eachWithGift } from '../../lib/offer-unit.ts';
 import { isPaidAtTheTill } from '../../lib/offer-kinds.ts';
 import { loadRivals } from '../../lib/store-comparison.ts';
 import { updateOffers } from './update-offers.mjs';
@@ -36,7 +37,7 @@ export async function countMarks(prisma, offers, options) {
     const rows = rivals.get(d.id) ?? [];
     const comparisonCount = new Set(rows.map((r) => r.supermarket)).size;
     // A hidden row is never shown, so it cannot be «cheapest» on screen either.
-    const cheapest = publiclyVisible(d) && isCheapestInCluster(d.discountedPrice, rows);
+    const cheapest = publiclyVisible(d) && isCheapestInCluster(d.discountedPrice, rows, eachWithGift(d.productName, d.description, d.discountedPrice)?.each ?? null);
     return { id: d.id, comparisonCount, isCheapestInCluster: cheapest, wrong: comparisonCount !== d.comparisonCount || cheapest !== d.isCheapestInCluster };
   });
 }

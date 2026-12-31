@@ -18,7 +18,7 @@ export type QueryNumber = { value: string; unit: string | null; size?: true };
 export type ParsedQuery = { raw: string; words: QueryWord[]; numbers: QueryNumber[] };
 
 // Words that carry no product meaning in a shopper's query.
-const STOP = new Set(['με', 'και', 'για', 'σε', 'στο', 'στη', 'στην', 'στον', 'στα', 'το', 'τα', 'τη', 'την', 'τον', 'η', 'ο', 'οι', 'του', 'τησ', 'των', 'απο', 'ενα', 'μια', 'the', 'and', 'with', 'of']);
+const STOP = new Set(['με', 'και', 'για', 'σε', 'στο', 'στη', 'στην', 'στον', 'στα', 'το', 'τα', 'τη', 'την', 'τον', 'η', 'ο', 'οι', 'του', 'τησ', 'των', 'απο', 'ενα', 'μια', 'που', 'the', 'and', 'with', 'of']);
 
 // Unit spellings (normalized: no accents, σ for ς) → one unit.
 const UNITS: Record<string, string> = {
@@ -26,7 +26,7 @@ const UNITS: Record<string, string> = {
   ml: 'ml', μλ: 'ml',
   kg: 'kg', kgr: 'kg', κ: 'kg', κιλ: 'kg', κιλο: 'kg', κιλα: 'kg', κιλου: 'kg', κιλων: 'kg',
   g: 'g', gr: 'g', γ: 'g', γρ: 'g', γραμ: 'g', γραμμαρια: 'g', γραμμαριων: 'g',
-  τεμ: 'pcs', τμχ: 'pcs', τεμαχια: 'pcs', pcs: 'pcs', τεμαχιο: 'pcs',
+  τεμ: 'pcs', τμχ: 'pcs', τεμαχια: 'pcs', pcs: 'pcs', τεμαχιο: 'pcs', αδα: 'pcs', αδασ: 'pcs', αδεσ: 'pcs',
 };
 
 // How each unit is written in product names (normalized), for the ranking.
@@ -35,7 +35,7 @@ export const UNIT_PATTERNS: Record<string, string> = {
   ml: '(?:ml|μλ)',
   kg: '(?:kg|kgr|κ|κιλ[α-ω]*)',
   g: '(?:g|gr|γ|γρ|γραμ[α-ω]*)',
-  pcs: '(?:τεμ[α-ω]*|τμχ|pcs|τ)',
+  pcs: '(?:τεμ[α-ω]*|τμχ|pcs|τ|αδ(?:α|ασ|εσ))',
 };
 
 const NUMBER_TOKEN = /^(\d+(?:[.,]\d+)?)(%|[a-zα-ω]+)?$/;
@@ -126,7 +126,8 @@ export function parseQuery(query: string): ParsedQuery {
     // recall reads only the first 12 variants.
     const spelled = foreign && /^[a-z]+$/.test(t) ? [t] : expandSearch(t);
     const variants = new Set<string>([spelled[0] ?? t, ...apostropheForms(t), ...spelled]);
-    const stem = stemOf(t);
+    // «makaronia» gets the Greek word's endings too: it found 183 offers, «μακαρόνια» 260.
+    const stem = stemOf(foreign ? t : spelled.find((v) => /^[α-ω]+$/.test(v)) ?? t);
     if (stem) variants.add(stem);
     for (const v of [...variants]) for (const one of singularOf(v)) variants.add(one);
     words.push({ text: t, variants: [...variants] });

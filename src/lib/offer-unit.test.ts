@@ -61,6 +61,8 @@ describe('what the price is for', () => {
     const unit = offerUnitPrice(peas);
     expect(unit).toEqual({ per: 'κιλό', value: 3.92 });
     expect(offerPiecePrice(peas, unit)).toEqual({ units: 2, value: 1.65 });
+    const bars = { name: 'Corny Big Μπάρες 6x25γρ.', price: 3.16, description: '1+1 Δώρο' };
+    expect(offerPiecePrice(bars, offerUnitPrice(bars))).toEqual({ units: 12, value: 0.26 });
     expect(offerUnitPrice({ name: 'Milk 170gr', price: 0.51, description: '2+2' })).toEqual({ per: 'κιλό', value: 1.5 });
     expect(offerUnitPrice({ name: 'Catisfactions 60g', price: 1.96, description: '2 + 1 δώρο' })).toEqual({ per: 'κιλό', value: 21.78 });
     expect(offerUnitPrice({ name: 'Μπούτι', price: 6, description: '1+1 Δώρο · Το κιλό' })).toEqual({ per: 'κιλό', value: 3 });

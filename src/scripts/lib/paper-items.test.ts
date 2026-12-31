@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stickerText } from '../../lib/sticker';
+import { priceCondition } from '../../lib/sticker';
 import { indexShop } from './paper-online.mjs';
 import { doubtIn, paperCode, toItems, toShelve } from './paper-items.mjs';
 
@@ -46,7 +46,8 @@ describe('the offers', () => {
     expect(one({ marks: ['kilo'], someShops: true })).toMatchObject({ description: 'Το κιλό', name: 'Τυρί camembert PRESIDENT 250γρ. (σε επιλεγμένα καταστήματα)' });
     expect(one({ someShops: true, old: 518 })).toMatchObject({ description: null, name: 'Τυρί camembert PRESIDENT 250γρ. (σε επιλεγμένα καταστήματα)' });
     expect(one({ someShops: true })).toMatchObject({ description: 'Επιλεγμένα καταστήματα', name: 'Τυρί camembert PRESIDENT 250γρ.', offerType: 'mono' });
-    expect(stickerText('Επιλεγμένα καταστήματα')).toBe('Επιλεγμένα καταστήματα');
+    // The app prints it under the name (lib/sticker).
+    expect(priceCondition('Επιλεγμένα καταστήματα')).toBe('Σε επιλεγμένα καταστήματα');
   });
   it('shows a part of the page only on its own days', () => {
     expect(make(but({ dates: { from: '2026-12-10', to: '2026-12-21', sure: true } }))).toMatchObject({ items: [], later: 1 });

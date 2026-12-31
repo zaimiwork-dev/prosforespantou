@@ -312,6 +312,10 @@ describe('milk and cheese kinds', () => {
     // The words themselves still work.
     expect(at('Aroxol Σκοροκτόνο 2 τεμ', HOME)).toBe('home/insects');
     expect(at('Whiskas Τροφή Γάτας 400g', 'Είδη Κατοικιδίων')).toBe('pets/cat');
+    // One maker, both animals (12-31).
+    expect(at('Friskies Junior Ξηρά Τροφή για Σκύλο Κοτόπουλο 1,5Kg', 'Είδη Κατοικιδίων')).toBe('pets/dog');
+    expect(at('Purina Friskies Picnic Σνακ Σκύλου Βοδινό 42γρ.', 'Είδη Κατοικιδίων')).toBe('pets/dog');
+    expect(at('Friskies Ξηρά Τροφή Για Γάτες Adult 2kg', 'Είδη Κατοικιδίων')).toBe('pets/cat');
     expect(at('Αφρός Ξυρίσματος Ανδρικός', 'Προσωπική Φροντίδα')).toBe('care/shave');
   });
 

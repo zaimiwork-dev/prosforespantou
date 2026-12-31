@@ -191,6 +191,38 @@ export function computeBaseline({
   };
 }
 
+// ── An «offer» at the price the store always has ────────────────────────────
+// Stores put items on their offer pages and leaflets without lowering them: 1,700
+// of 20,600 live offers were not under the store's own usual price on 2026-12-31,
+// more than half of Bazaar's (persona test r9, Ελένη: «ΠΡΟΣΦΟΡΑ» on an Ariel at
+// 16,25 € that is «συνήθως 16,25 €»). They stay in the app, since the store does
+// list them, but we do not call them an offer. Only when the store's regular price
+// was read at that price for two weeks or more: one reading, the day before the
+// offer, may be the lowered price itself.
+export const USUAL_PROOF_DAYS = 14;
+
+/** Days the store's regular price was read at `price`, all its readings of it together. */
+export function daysAtPrice(normalSnapshots: ShelfSnapshotInput[], price: number): number {
+  const DAY = 86400000;
+  return normalSnapshots
+    .filter((s) => Math.abs(s.price - price) < 0.005)
+    .reduce((sum, s) => {
+      const from = new Date(s.recordedAt).getTime();
+      const to = s.lastSeenAt ? new Date(s.lastSeenAt).getTime() : from;
+      return Number.isFinite(from) && to > from ? sum + (to - from) / DAY : sum;
+    }, 0);
+}
+
+/** True when a ΜΟΝΟ offer costs what the item costs here anyway (or more), and we can prove it. */
+export function isAtUsualPrice({ price, baseline, normalSnapshots }: {
+  price: number | null | undefined;
+  baseline: Pick<Baseline, 'baselinePrice'> | null;
+  normalSnapshots: ShelfSnapshotInput[];
+}): boolean {
+  if (!baseline || price == null || price < baseline.baselinePrice - 0.005) return false;
+  return daysAtPrice(normalSnapshots, baseline.baselinePrice) >= USUAL_PROOF_DAYS;
+}
+
 // ── Card rendering (owner decision #2, approved 2026-09-16) ─────────────────
 // The card line is OUR inference from the chain's own catalogue, never a price
 // the chain advertised, so it is a quiet grey note («κανονικά ~2,45 €»), never

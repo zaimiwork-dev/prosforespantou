@@ -24,8 +24,9 @@ import { ingestOffers } from '../lib/ingest-offers.mjs';
 
 await ingestOffers({
   chain: 'masoutis',        // chain slug — see SM_MAPPING in ingest-offers.mjs
-  source: 'web',            // 'web' | 'leaflet' | 'paper'  (which feed this came from;
-                            // 'paper' = read off a leaflet that is only pictures, items the site does not list)
+  source: 'web',            // 'web' | 'leaflet' | 'paper' | 'shelf'  (which feed this came from;
+                            // 'paper' = read off a leaflet that is only pictures, items the site does not list;
+                            // 'shelf' = marked on the item in the catalogue, not in the store's list of offers)
   items: [ /* OfferItem[] — see below */ ],
   dryRun: false,            // optional — true = no DB writes, just report
   showUnmatched: true,      // optional — false = unmatched items go ONLY to the
@@ -61,7 +62,7 @@ address as the store's page prints it today, not as an old note has it).
 
 | Field           | Required | Notes |
 |-----------------|----------|-------|
-| `name`          | ✅       | Product name as the chain prints it, with the pack size in it: two items are compared only when their sizes agree. A store that prints the size beside the name (Lidl) gets it added (`lib/lidl-pack.mjs`). |
+| `name`          | ✅       | Product name as the chain prints it, with the pack size in it: two items are compared only when their sizes agree. A store that prints the size beside the name (Lidl) gets it added (`lib/lidl-pack.mjs`). A store that cuts its names short (Γαλαξίας) still sends them as printed: the ingest shows the product's whole name where a barcode links the two (`lib/readable-name.mjs`). |
 | `price`         | ✅       | Current offer price, in euros (e.g. `1.29`). |
 | `chainItemcode` | ✅       | The chain's own internal SKU/id. Stable identity — lets re-runs skip matching. If the chain truly has no id, use the barcode or a slug of the name. |
 | `barcode`       | ⚠️ strongly preferred | GTIN/EAN. This is what links the offer to the canonical catalog. Without it the item falls back to fuzzy matching → Review Queue. Give it only when it is this item's: a page that prints several barcodes proves none of them (`lib/lidl-codes.mjs`). |

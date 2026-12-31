@@ -9,7 +9,8 @@
 //   - a range («αλεύρι 1 κιλό ή 3x1 κιλό -20%») prints the price of the pictured one: used when
 //     price ÷ size says which one that is, left out when it may be one of several kinds;
 //   - «Τιμή σετ» is what a 1+1 or 2+1 costs: the app shows the price of one, with «2+1 Δώρο»;
-//   - «σε επιλεγμένα καταστήματα» is always on the card.
+//   - «σε επιλεγμένα καταστήματα» is always on the card;
+//   - a page with days of its own («18-19/12 & 21/12») gives nothing.
 //
 // Pure: no database, no internet.
 import crypto from 'node:crypto';
@@ -47,6 +48,25 @@ export function coverDays(lines, listed) {
     .map(([, d1, m1, y1, d2, m2, y2]) => ({ from: pad(d1, m1, y1 ?? (Number(m1) > Number(m2) ? String(y2 - 1) : y2)), to: pad(d2, m2, y2) }))
     .map((d) => ({ d, off: Math.abs(dayNumber(d.from) - dayNumber(listed.from)) + Math.abs(dayNumber(d.to) - dayNumber(listed.to)) }))
     .filter((x) => x.off <= 2).sort((a, b) => a.off - b.off)[0]?.d ?? null;
+}
+
+const DAYS = /(?<![\d/])(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{2,4}))?)?\s*(?:[-–]|έως|ως)\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d/]|\s?(?:γρ|ml|lt|κιλ|λίτ|τεμ|kg|μεζ|%))|(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d/]|\s?(?:γρ|ml|lt|κιλ|λίτ|τεμ|kg|μεζ|%))/giu;
+/**
+ * The days a page prints for itself when they are not all the leaflet's («18-19/12 & 21/12» over a
+ * baguette), else null. Its prices do not hold as long as the others: nothing of it is used.
+ */
+export function ownDays(dated, leaflet) {
+  const [first, last] = [dayNumber(leaflet.from), dayNumber(leaflet.to)];
+  // Without a year: the one that brings the day nearest to the leaflet.
+  const at = (d, m, y) => (y ? [Number(y) < 100 ? 2000 + Number(y) : Number(y)] : [-1, 0, 1].map((k) => Number(leaflet.to.slice(0, 4)) + k))
+    .map((year) => dayNumber(`${year}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`)).sort((a, b) => Math.abs(a - last) - Math.abs(b - last))[0];
+  for (const line of dated) {
+    for (const [, d1, m1, y1, d2, m2, y2, d, m, y] of line.matchAll(DAYS)) {
+      const [from, to] = d ? [at(d, m, y), at(d, m, y)] : [at(d1, m1 ?? m2, y1), at(d2, m2, y2)];
+      if (Number.isFinite(from) && Number.isFinite(to) && (from > first || to < last)) return line;
+    }
+  }
+  return null;
 }
 
 /** A name of the shop with its words apart: «ΟΛΟΚΛ.200ΓΡ.», «ΜΕΤΑΞΑ 5 * 70 CL». */
@@ -118,6 +138,7 @@ export function toItems(offers, leaflet, { shop }) {
   const { validFrom, validUntil } = daysToTimes(leaflet.from, leaflet.to);
   for (const o of offers) {
     const leave = (why) => left.push({ leaflet: leaflet.id, page: o.page, name: o.printed.join(' '), price: o.price, why });
+    if (ownDays(o.dated ?? [], leaflet)) { leave('its page has days of its own'); continue; }
     if (o.proof.fits === false) { leave('price ÷ size is not the printed price per kilo'); continue; }
     const cost = priceOfOne(o);
     if (!cost) { leave('what one of the set costs is not clear'); continue; }

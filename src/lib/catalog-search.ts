@@ -7,7 +7,7 @@ import * as Sentry from '@sentry/nextjs';
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import { after } from 'next/server';
-import { expandSearch, makeScorer, normalizeSearchText, lacksAskedFreeFrom } from '@/lib/search-rank';
+import { expandSearch, isStrongMatch, makeScorer, normalizeSearchText, lacksAskedFreeFrom } from '@/lib/search-rank';
 import { INDEX_FILE, openIndex, readIndexRows, type IndexRow } from '@/lib/search-index-file';
 import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
 import { departmentOf } from '@/lib/shelf-department';
@@ -214,9 +214,10 @@ export type RankableCatalogRow = {
   discounts: { productName?: string | null; description?: string | null; category?: string | null; hotScore?: number | null }[];
 };
 
-/** How well each row matches (rows scoring 0 are dropped), best first; ties: on offer, then newest, then by id (the next page must continue this one). */
-export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[], rows: T[]): { p: T; score: number }[] {
+/** How well each row matches (rows scoring 0 are dropped), best first; ties: on offer, then newest, then by id (the next page must continue this one). `strong`: a full match, by the offers search's own rule (isStrongMatch). */
+export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[], rows: T[]): { p: T; score: number; strong: boolean }[] {
   const scorers = queries.map((q) => makeScorer(q)).filter((f): f is NonNullable<typeof f> => f !== null);
+  const plainScorers = queries.map((q) => makeScorer(q, true)).filter((f): f is NonNullable<typeof f> => f !== null);
   if (scorers.length === 0) return [];
   // The free-from rule always from the query as typed (lib/search-rank).
   // Checked against the name the row SHOWS too (the offer's, lib/api/
@@ -226,16 +227,16 @@ export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[],
     (lacksAskedFreeFrom(queries[0], normalizeSearchText(d.productName)) || lacksAskedFreeFrom(queries[0], normalizeSearchText(shown))
       ? 0
       : Math.max(...scorers.map((f) => f(d))));
-  return rows
+  const ranked = rows
     .map((p) => {
       const offer = p.discounts[0] ?? null;
-      const score = scoreOf({
+      const asDeal = {
         productName: p.name,
         description: [p.brand, p.unitInfo, offer?.description].filter(Boolean).join(' '),
         category: departmentOf(p.browseCat, p.browseSub, offer?.category ?? null),
         hotScore: offer?.hotScore ?? 0,
-      }, offer?.productName || p.name);
-      return { p, score };
+      };
+      return { p, asDeal, score: scoreOf(asDeal, offer?.productName || p.name) };
     })
     .filter((x) => x.score > 0)
     // How well it matches first, THEN on offer: «offers first» put
@@ -248,4 +249,6 @@ export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[],
       if (aOffer !== bOffer) return aOffer ? -1 : 1;
       return new Date(b.p.updatedAt).getTime() - new Date(a.p.updatedAt).getTime() || (a.p.id < b.p.id ? -1 : 1);
     });
+  const top = ranked[0]?.score ?? 0;
+  return ranked.map(({ p, asDeal, score }) => ({ p, score, strong: isStrongMatch(score, top, Math.max(...plainScorers.map((f) => f(asDeal)))) }));
 }

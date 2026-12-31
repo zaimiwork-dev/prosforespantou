@@ -177,6 +177,26 @@ describe('an item that could not be saved', () => {
   });
 });
 
+describe('a name the store cut short (Γαλαξίας, lib/readable-name)', () => {
+  const cut = { name: 'GO ON PR.CRIP ΜΠΑΡ.PENU&CAR.50ΓΡ', chainItemcode: 'g1', price: 1.2 };
+  const record = { id: 'p', name: 'Go On Μπάρα Πρωτεΐνης Peanut & Caramel 50γρ', unitInfo: null };
+  const names = async (supermarket: string, matchedVia: string) => {
+    db.tables = { product: [record], chainProductMapping: [{ id: 'm', supermarket, chainItemcode: 'g1', productId: 'p', matchedVia }] };
+    await run({ chain: supermarket, items: [cut] });
+    const first = db.tables.discount.map((d) => d.productName);
+    await run({ chain: supermarket, items: [cut] }); // the second night: nothing changed
+    return [...first, ...db.tables.discount.map((d) => d.productName)];
+  };
+
+  it('is shown in full when the barcode says which product it is', async () => {
+    expect(await names('galaxias', 'barcode')).toEqual([record.name, record.name]);
+  });
+  it('stays as the store wrote it when only its name was matched, or at another store', async () => {
+    expect(await names('galaxias', 'cache')).toEqual([cut.name, cut.name]);
+    expect(await names('bazaar', 'barcode')).toEqual([cut.name, cut.name]);
+  });
+});
+
 describe('the questions for 100 items asked together (lib/read-ahead)', () => {
   const linked = (code: string, productId: string) => ({ id: `m-${code}`, supermarket: 'mymarket', chainItemcode: code, productId, matchedVia: 'barcode' });
   const offers = () => db.tables.discount.map((d) => [d.chainItemcode, d.productId, d.discountedPrice]);

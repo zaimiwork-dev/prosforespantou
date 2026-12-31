@@ -374,3 +374,25 @@ describe('everyday list words (testers 2026-12-22)', () => {
     expect(names('σακούλες σκουπιδιών', [{ productName: 'SANITAS Σακούλες Απορριμμάτων 20τεμ', category: 'Είδη Καθαρισμού & Σπιτιού' }])).toHaveLength(1);
   });
 });
+
+describe('a weekly list as people write it (persona test r9, 2026-12-31)', () => {
+  const found = (q: string, names: string[]) => rankSearchResults(q, names.map((productName) => ({ productName }))).map((d) => d.productName);
+  it.each([
+    ['κιμάς μοσχαρίσιος', 'Κιμάς βόειος XXL', 'Κιμάς χοιρινός 500g'],
+    ['απορρυπαντικό πλυντηρίου', 'SKIP Υγρό Πλυντηρίου Ρούχων 40 Μεζούρες', 'Fairy Σφουγγάρι'],
+    ['γατοτροφή', 'Best Price Κονσέρβα Γάτας Ψάρι 405gr', 'ECONOMY Άμμος Υγιεινής για Γάτες 5kg'],
+    ['σκυλοτροφή', 'PEDIGREE Τροφή Σκύλου Βοδινό 400g', 'Λουρί Σκύλου'],
+    ['γιαούρτι πρωτεΐνης', 'ΔΕΛΤΑ Complete Protein Γιαούρτι 160g', 'Γιαούρτι Αγελάδας 200g'],
+    ['νερά', 'ΒΙΚΟΣ Φυσικό Μεταλλικό Νερό 6x1,5L', 'Νεράιδες Ημίγλυκος Λευκός Οίνος 750ml'],
+    ['νερά εξάδα', 'ΒΙΚΟΣ Φυσικό Μεταλλικό Νερό 6x1,5L', 'Νεράιδες Ημίγλυκος Λευκός Οίνος 750ml'],
+    ['εμφιαλωμένο νερό', 'ΒΙΚΟΣ Φυσικό Μεταλλικό Νερό 6x1,5L', 'Ava Υγρό Πιάτων Νεράντζι'],
+    ['κρασί άσπρο', 'Μπουτάρη Οίνος Λευκός 750ml', 'Μπουτάρη Οίνος Ερυθρός 750ml'],
+  ])('«%s» finds «%s» first', (q, first, other) => {
+    expect(found(q, [other, first])[0]).toBe(first);
+  });
+  it('«τζιν» finds gin, not what only holds the letters', () => {
+    const [first, ...rest] = found('τζιν', ['Pringles Original 165g', "Hendrick's Gin 700ml"]);
+    expect(first).toBe("Hendrick's Gin 700ml");
+    expect(rest).toEqual([]);
+  });
+});

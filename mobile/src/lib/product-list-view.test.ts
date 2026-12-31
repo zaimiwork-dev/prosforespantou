@@ -87,6 +87,15 @@ describe('shortName', () => {
     expect(shortName('Bravo Καφές', null, 'καφές')).toBe('Bravo Καφές');
     expect(shortName('Nescafe Καφετιέρα Φίλτρου', null, 'καφές')).toBe('Nescafe Καφετιέρα Φίλτρου');
   });
+  it('never loses what the product does not contain, or which make it is', () => {
+    expect(shortName('Barilla Σπαγγέτι No.5 Χωρίς Γλουτένη 400gr', null, 'μακαρόνια χωρίς γλουτένη')).toBe('Barilla Σπαγγέτι No.5 Χωρίς Γλουτένη 400gr');
+    expect(shortName('Barilla Σπαγγέτι No.5 Χωρίς Γλουτένη 400gr', '400 g', 'σπαγγέτι χωρίς γλουτένη')).toBe('Barilla No.5 Χωρίς Γλουτένη');
+    expect(shortName('ΔΕΛΤΑ Γάλα Χωρίς Λακτόζη 1lt', '1 lt', 'γάλα χωρίς λακτόζη')).toBe('ΔΕΛΤΑ Χωρίς Λακτόζη');
+    expect(shortName('ARLA Protein Ρόφημα Γάλακτος Χωρίς Προσθήκη Ζάχαρης 482ml', '482 ml', 'χωρίς ζάχαρη')).toBe('ARLA Protein Ρόφημα Γάλακτος Χωρίς Προσθήκη Ζάχαρης');
+    expect(shortName('Barilla Σπαγγέτι Ολικής Άλεσης 500g', '500 g', 'σπαγγέτι ολικής')).toBe('Barilla Ολικής Άλεσης');
+    // Nor when every card of the list shares it.
+    expect(shortName('Misko Πέννες Χωρίς Γλουτένη', null, null, new Set(['χωρισ', 'γλουτενη', 'πεννεσ']))).toBe('Misko Χωρίς Γλουτένη');
+  });
   it('without a search only the size goes', () => {
     expect(shortName('Μπισκότα 200g', '200 g', null)).toBe('Μπισκότα 200g');
     expect(shortName('Παπαδοπούλου Μπισκότα Πτι Μπερ 225g', '225 g', '')).toBe('Παπαδοπούλου Μπισκότα Πτι Μπερ');

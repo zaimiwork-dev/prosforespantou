@@ -117,7 +117,7 @@ export default function SettingsScreen() {
             void clearInterests();
             void clearRailCounts();
             void clearHiddenForYou();
-            showToast({ message: 'Το ιστορικό προβολών καθαρίστηκε' });
+            showToast({ message: 'Σβήστηκαν όσα είδες και οι προτάσεις «Για σένα»' });
           }}
         />
       </SettingsSection>
