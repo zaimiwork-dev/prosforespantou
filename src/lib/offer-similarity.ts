@@ -303,6 +303,13 @@ export function variantConflict(a: string | null | undefined, b: string | null |
   return false;
 }
 
+// «1,160ml» is 1160 ml, as «1,16lt» says of the same softener, and «0,105gr» on a
+// napkin pack means 105 g: thousandths written with the small unit (2026-12-31;
+// lib/pack-info reads them the same way).
+const smallUnits = (raw: string) =>
+  /^\d{1,2}[.,]\d{3}$/.test(raw) ? parseFloat(raw.replace(/[.,]/, '')) : parseFloat(raw.replace(',', '.'));
+const thousandths = (raw: string) => Math.round(parseFloat(raw.replace(',', '.')) * 1000);
+
 type Quantities = {
   massGrams: Set<number>;
   volumeMl: Set<number>;
@@ -330,16 +337,13 @@ function quantities(name: string | null | undefined): Quantities {
 
   let match: RegExpExecArray | null;
   while ((match = massRe.exec(normalized))) {
-    const value = parseFloat(match[1].replace(',', '.'));
-    out.massGrams.add(match[2] === 'kg' || match[2].startsWith('κιλ') ? value * 1000 : value);
+    out.massGrams.add(match[2] === 'kg' || match[2].startsWith('κιλ') ? thousandths(match[1]) : smallUnits(match[1]));
   }
   while ((match = volumeRe.exec(normalized))) {
-    const value = parseFloat(match[1].replace(',', '.'));
     const unit = match[2];
-    const ml = unit === 'ml' ? value
-      : unit === 'cl' ? value * 10
-        : value * 1000;
-    out.volumeMl.add(ml);
+    out.volumeMl.add(unit === 'ml' ? smallUnits(match[1])
+      : unit === 'cl' ? parseFloat(match[1].replace(',', '.')) * 10
+        : thousandths(match[1]));
   }
   while ((match = countRe.exec(normalized))) {
     out.count.add(parseInt(match[1], 10));

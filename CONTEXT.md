@@ -4,7 +4,7 @@ Last rewritten: 2026-12-31. Keep this under two pages: **replace** what changed,
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (20; 19 was the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 19,247 live offers, 71% with a price from another store.
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (22; 19 was the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 27 December 2026: 19,247 live offers, 71% with a price from another store.
 
 | Store | How it is read |
 |---|---|
@@ -45,7 +45,7 @@ Paper leaflets are read by an ordinary program: the PDFs hold real text with its
 Smaller things, when they fit:
 
 - **Shelves:** big and small ones were read name by name on 12-24 and 12-25. Left: ~2,500 household goods without one (batteries, mugs, appliances, tights) and incontinence products need a shelf of their own, a layout question for the owner; «Γενικό καθάρισμα» (2,050 products), women's care and wine have no third level.
-- **Barcodes (the owner's main item).** On sale without one, 12-23: My Market 5,648, ΑΒ 4,352, Market In 3,734, Σκλαβενίτης 3,313, Μασούτης 2,288. The stores' searches have answered every code we hold; only photos of the pack help now, and Lidl's product pages (`lib/lidl-codes.mjs`). Open Food Facts, loose Wolt names and the photos of Market In and ΑΒ gave nothing. ~14 ΑΒ items carry the barcodes of two products.
+- **Barcodes (the owner's main item).** On sale without one, 12-23: My Market 5,648, ΑΒ 4,352, Market In 3,734, Σκλαβενίτης 3,313, Μασούτης 2,288. The stores' searches have answered every code we hold; only photos of the pack help now, and Lidl's product pages (`lib/lidl-codes.mjs`). Open Food Facts, loose Wolt names and the photos of Market In and ΑΒ gave nothing. ~14 ΑΒ items carry the barcodes of two products. **Offers with neither a barcode nor a comparison** (12-31: 4,491, one in five): over half have nothing alike at another store (own labels, household goods). For the rest `offer-twins.mjs` asks the judge every night (`lib/twin-candidates.ts`); the first 1,650 pairs were read by hand, 581 are the same item. Names alone let 3-4% wrong pairs through that the photos of the packs showed: the older links that rest on names have not been checked that way.
 - Remove the empty login tables and unused indexes (judge after 12-29); Zod 3 → 4.
 
 ## Waiting for the owner

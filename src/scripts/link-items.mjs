@@ -13,7 +13,9 @@
 //   MODE=export LINKS_CANDIDATES=<candidates.jsonl> OUT=<dir> node src/scripts/link-items.mjs
 //       → <dir>/links-backlog.json   [{id, nameA, nameB}] for the judge
 //         <dir>/links-meta.json      id → both sides (chain, code, name, product)
-//   MODE=import IN=<judged.json> META=<links-meta.json> IMPORT_MODEL=<name> [DRY_RUN=1] node src/scripts/link-items.mjs
+//   MODE=import IN=<judged.json> META=<links-meta.json> IMPORT_MODEL=<name> [REPLACE_UNSURE=1] [DRY_RUN=1] node src/scripts/link-items.mjs
+//       Only new pairs, unless REPLACE_UNSURE=1: then an «unsure» gives way to a
+//       better reading (photos seen). Never a «different», an owner's or a barcode's row.
 //
 // Only pairs that matter today are exported: one side is a live, publicly
 // visible offer and the other is a live offer or has a current shelf price at
@@ -34,6 +36,7 @@ import { RETIRED_SUPERMARKET_IDS } from '../lib/constants.js';
 
 const MODE = process.env.MODE;
 const DRY_RUN = process.env.DRY_RUN === '1';
+const REPLACE_UNSURE = process.env.REPLACE_UNSURE === '1';
 const VERDICTS = ['same', 'different', 'unsure'];
 
 const publiclyVisible = (d) =>
@@ -138,27 +141,39 @@ async function importVerdicts(prisma) {
 
   const words = (w) => (Array.isArray(w) ? w.filter((s) => typeof s === 'string').join(', ') : '');
   const creates = [];
-  const counts = { created: 0, unchanged: 0, unknown: 0, same: 0, different: 0, unsure: 0 };
+  const updates = [];
+  const counts = { created: 0, updated: 0, unchanged: 0, unknown: 0, same: 0, different: 0, unsure: 0 };
   for (const r of judged) {
     const m = meta[r.id];
     if (!m) { counts.unknown++; continue; }
     const v = VERDICTS.includes(r.v) ? r.v : 'unsure';
-    const next = mergeVerdict(existing.get(r.id), v);
-    if (next === null || existing.has(r.id)) { counts.unchanged++; continue; }
+    const before = existing.get(r.id);
+    const next = mergeVerdict(before, v, { replaceUnsure: REPLACE_UNSURE });
+    if (next === null || (before && !(REPLACE_UNSURE && before.verdict === 'unsure'))) { counts.unchanged++; continue; }
+    const reason = `link · ${typeof r.why === 'string' ? r.why : ''} [A: ${words(r.onlyA) || '-'} | B: ${words(r.onlyB) || '-'}]`.slice(0, 300);
     counts[next]++;
+    if (before) {
+      counts.updated++;
+      updates.push({ key: r.id, was: before.model, verdict: next, reason: `${reason} · was unsure (${before.model})`.slice(0, 400) });
+      continue;
+    }
     counts.created++;
     creates.push({
       pairKey: r.id,
       chainA: m.a.chain, codeA: m.a.code, nameA: m.a.name,
       chainB: m.b.chain, codeB: m.b.code, nameB: m.b.name,
       verdict: next,
-      reason: `link · ${typeof r.why === 'string' ? r.why : ''} [A: ${words(r.onlyA) || '-'} | B: ${words(r.onlyB) || '-'}]`.slice(0, 300),
+      reason,
       model,
     });
   }
   console.log(`🔗 import as «${model}»${DRY_RUN ? ' — DRY_RUN' : ''}: ${JSON.stringify(counts)}`);
   if (DRY_RUN) return;
   for (const batch of chunk(creates, 500)) await prisma.comparisonVerdict.createMany({ data: batch, skipDuplicates: true });
+  // Still unsure and by the same judge: a row someone changed in the meantime is left alone.
+  for (const u of updates) {
+    await prisma.comparisonVerdict.updateMany({ where: { pairKey: u.key, verdict: 'unsure', model: u.was }, data: { verdict: u.verdict, model, reason: u.reason } });
+  }
 }
 
 const { default: prisma } = await import('../lib/prisma.ts');

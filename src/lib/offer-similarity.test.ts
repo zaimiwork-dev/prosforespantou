@@ -127,6 +127,14 @@ describe('quantityConflict (net quantity guard)', () => {
     expect(quantityConflict('Τυρί 1kg', 'Τυρί 1000gr')).toBe(false);
   });
 
+  it('reads thousandths written with the small unit («1,160ml» = «1,16lt»)', () => {
+    expect(quantityConflict('Tesori D\'oriente Μαλακτικό Byzantium 58μεζ 1,160ml', 'Tesori D\'Oriente Μαλακτικό Byzantium 58mez. 1,16lt.')).toBe(false);
+    expect(quantityConflict('Omino Bianco Υγρό 37μεζ 1.480ml', 'Omino Bianco Υγρό 37μεζ 1,48lt')).toBe(false);
+    expect(quantityConflict('Χαρτοπετσέτες 0,133gr', 'Χαρτοπετσέτες 133γρ')).toBe(false);
+    expect(quantityConflict('Μαλακτικό 1,160ml', 'Μαλακτικό 1,26lt')).toBe(true);
+    expect(quantityConflict('Αλλαντικά 23,5gr', 'Αλλαντικά 235gr')).toBe(true);
+  });
+
   it('stays permissive when one abbreviated name omits quantity', () => {
     expect(quantityConflict('Cajoline 52 πλύσεις', 'Cajoline Μύρτιλο & Ορχιδέα')).toBe(false);
   });
