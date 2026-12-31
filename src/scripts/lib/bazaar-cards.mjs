@@ -190,6 +190,18 @@ const BLOCK_RETRIES = envInt('BLOCK_RETRIES', 4);
 
 class StayedEmpty extends Error {}
 
+/** The home page with its menu. It too can come back empty (30 and 31/12/2026, both at 04:22): then it is asked again. */
+export async function readHome(fetcher = fetchPage, { waitMs = BLOCK_COOLDOWN_MS, retries = BLOCK_RETRIES } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const html = await fetcher(`${SITE}/`, 'home page');
+    if (departmentsOf(html).length) return html;
+    const got = `${html.length} letters, «${html.match(/<title>([^<]*)/)?.[1].trim() ?? 'no title'}»`;
+    if (attempt > retries) throw new Error(`No Bazaar departments found in the menu (${got})`);
+    console.log(`   home page without a menu (${got}), asking again in ${waitMs / 1000}s (${attempt}/${retries})`);
+    await sleep(waitMs);
+  }
+}
+
 async function readListPage(slug, page, fetcher) {
   const url = page === 1 ? `${SITE}/${slug}` : `${SITE}/${slug}?page=${page}`;
   for (let attempt = 1; ; attempt++) {

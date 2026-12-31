@@ -38,7 +38,7 @@ import { mirrorImages } from '../lib/mirror-images.mjs';
 import { installProxyFromEnv } from '../lib/proxy-fetch.mjs';
 import { envInt, pace } from '../lib/polite-http.mjs';
 import { fetchRegularReadings, regularPriceBefore } from '../lib/snapshot-seen.mjs';
-import { cardNote, CROSSED_OUT, departmentsOf, fetchPage, LEAFLET, onTvBanner, periodOf, readPeriods, SITE, walkList, withPrices } from '../lib/bazaar-cards.mjs';
+import { cardNote, CROSSED_OUT, departmentsOf, fetchPage, LEAFLET, onTvBanner, periodOf, readHome, readPeriods, walkList, withPrices } from '../lib/bazaar-cards.mjs';
 import { PER_KILO_NOTE } from '../../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -90,9 +90,8 @@ export const toCatalogItem = (card, onOffer) => ({
  */
 export async function readShop({ limit = Infinity, offersOnly = false, now = new Date(), fetcher = fetchPage, ...rest } = {}) {
   const how = { ...PACE, ...rest, fetcher };
-  const home = await fetcher(`${SITE}/`, 'home page');
+  const home = await readHome(fetcher);
   const departments = departmentsOf(home);
-  if (!departments.length) throw new Error('No Bazaar departments found in the menu');
   const periods = readPeriods(home, now);
   const until = (p) => p?.validUntil.slice(0, 10) ?? 'not stated';
   console.log(`   ${departments.length} departments; the leaflet ends ${until(periods.leaflet)}, the TV offers ${until(periods.tv)}`);

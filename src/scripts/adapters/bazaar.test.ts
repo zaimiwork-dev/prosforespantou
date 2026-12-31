@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isOffer, readShop, toCatalogItem, toOffer } from './bazaar.mjs';
-import { cardNote, departmentsOf, parseEur, periodOf, readItemPrice, readPage, readPeriods, Refused } from '../lib/bazaar-cards.mjs';
+import { cardNote, departmentsOf, parseEur, periodOf, readHome, readItemPrice, readPage, readPeriods, Refused } from '../lib/bazaar-cards.mjs';
 import { asksIfHuman } from '../lib/polite-http.mjs';
 
 vi.hoisted(() => { process.env.BLOCK_COOLDOWN_MS = '0'; }); // no waiting before an empty page is asked for again
@@ -153,6 +153,12 @@ describe('reading the shop', () => {
     expect(cards.map((c) => [c.chainItemcode, c.department, c.price, isOffer(c, NO_DAYS)])).toEqual([
       ['1', 'pantopoleio', 1.3, true], ['2', 'pantopoleio', 0.99, true], ['8', 'pantopoleio', 5.79, false], ['5', 'tyria', 1.59, false], ['3', 'tyria', 7.7, true],
     ]);
+  });
+
+  it('a home page that comes back empty at night is asked again; one that stays empty is a failure that says what came', async () => {
+    const answers = ['<title>Bazaar</title>', menu];
+    expect(await readHome(async () => answers.shift()!, { waitMs: 0, retries: 2 })).toBe(menu);
+    await expect(readHome(async () => '<title>Bazaar</title>', { waitMs: 0, retries: 2 })).rejects.toThrow('No Bazaar departments found in the menu (21 letters, «Bazaar»)');
   });
 
   it('the daily data check reads the two lists of offers and nothing else', async () => {
