@@ -96,3 +96,6 @@ export const imageOf = (p) => {
   const url = p.image?.url ?? null;
   return url && !/\/placeholder\//.test(url) ? url : null;
 };
+
+/** Its printed leaflets as its own site lists them: [{ brochure_id, name, pdf, from_date, to_date }]. */
+export const fetchBrochures = async (ask = query) => (await ask('{ brochures(page: 1, pageSize: 32) { brochure_id name pdf from_date to_date } }')).brochures;

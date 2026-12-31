@@ -58,9 +58,11 @@ export const EXPECTED_FEEDS: FeedSpec[] = [
   // What only its printed leaflet has (added 2026-12-31). Between two leaflets nothing
   // holds and no run is recorded, hence nine days.
   { chain: 'masoutis', source: 'paper', maxAgeHours: 9 * 24, schedule: 'καθημερινά 06:30 UTC, μετά τον κατάλογο — GitHub Actions (masoutis-paper)', graceUntil: '2027-01-20' },
-  // Γαλαξίας (added 2026-11-23): one daily walk feeds all three.
+  // Γαλαξίας (added 2026-11-23): one daily walk feeds the first three.
   { chain: 'galaxias', source: 'web', maxAgeHours: 36, schedule: 'καθημερινά 02:15 UTC — GitHub Actions (galaxias)' },
   { chain: 'galaxias', source: 'leaflet', maxAgeHours: 36, schedule: 'καθημερινά 02:15 UTC — GitHub Actions (galaxias)' },
+  // What only its printed leaflet has (added 2026-12-31); nine days as for Μασούτης.
+  { chain: 'galaxias', source: 'paper', maxAgeHours: 9 * 24, schedule: 'καθημερινά 02:15 και 22:15 UTC, μετά τον κατάλογο — GitHub Actions (galaxias)', graceUntil: '2027-01-20' },
   { chain: 'lidl', source: 'leaflet', maxAgeHours: 36, schedule: 'καθημερινά 22:20 και 06:15 UTC — GitHub Actions' },
   // Market In (added 2026-11-23). Its «WEB ONLY» listing is often empty — the
   // adapter then records no run, so only the leaflet feed is watched.

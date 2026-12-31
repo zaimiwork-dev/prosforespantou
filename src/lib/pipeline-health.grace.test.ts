@@ -33,7 +33,7 @@ describe('evaluateFeed — graceUntil for feeds added before their first run', (
   });
 
   it('every grace date in EXPECTED_FEEDS is a real date within a month of the day the feed was added', () => {
-    const added: Record<string, string> = { 'masoutis/paper': '2026-12-31' }; // the others: 2026-09-15
+    const added: Record<string, string> = { 'masoutis/paper': '2026-12-31', 'galaxias/paper': '2026-12-31' }; // the others: 2026-09-15
     for (const f of EXPECTED_FEEDS) {
       if (!f.graceUntil) continue;
       const shipped = new Date(added[`${f.chain}/${f.source}`] ?? '2026-09-15').getTime();

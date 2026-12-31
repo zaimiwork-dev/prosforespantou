@@ -429,6 +429,16 @@ jobs:
           FEED: web
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      # What only the printed leaflet has (scripts/galaxias-paper). After the other three: they say
+      # what the shop has itself and whether it still asks the leaflet's prices.
+      - name: Γαλαξίας offers only on the printed leaflet
+        id: g_paper
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node src/scripts/galaxias-paper.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
       - name: Copy Γαλαξίας' product photos into our storage
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -442,7 +452,7 @@ jobs:
       - name: Gate — fail the job if any step failed
         if: always()
         run: |
-          for pair in "catalog:${{ steps.g_catalog.outcome }}" "leaflet:${{ steps.g_leaflet.outcome }}" "web:${{ steps.g_web.outcome }}"; do
+          for pair in "catalog:${{ steps.g_catalog.outcome }}" "leaflet:${{ steps.g_leaflet.outcome }}" "web:${{ steps.g_web.outcome }}" "paper:${{ steps.g_paper.outcome }}"; do
             name="${pair%%:*}"; outcome="${pair##*:}"
             if [ "$outcome" != "success" ]; then echo "::error::Γαλαξίας $name step: $outcome"; failed=1; fi
           done
