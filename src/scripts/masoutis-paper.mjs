@@ -34,7 +34,7 @@ import { NO_SHELF, shelvesOf } from './lib/dm-shelves.mjs';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { ingestOffers, printReport, withDbRetry } from './lib/ingest-offers.mjs';
 import { OWN_CODE, toItems, toShelve } from './lib/paper-items.mjs';
-import { athensDay, leafletPage, leafletsOf, readKey, withoutPrices } from './lib/paper-leaflet.mjs';
+import { athensDay, leafletPage, leafletsOf, readKey, readingOf, withoutPrices } from './lib/paper-leaflet.mjs';
 import { indexShop } from './lib/paper-online.mjs';
 import { cutOut, photosOf } from './lib/paper-photo.mjs';
 import { PAGE_WIDTH } from './lib/paper-readings.mjs';
@@ -46,16 +46,10 @@ import { similarShelves, standOn } from './lib/shelves-elsewhere.mjs';
 const DRY_RUN = process.env.DRY_RUN === '1';
 const CHAIN = 'masoutis';
 
-/** What was read of a leaflet, or an error that says why its offers cannot be used. */
-async function readingOf(leaflet, storage) {
-  const kept = process.env.READ_DIR && path.join(process.env.READ_DIR, `paper-${leaflet.id}.json`);
-  let file = null;
-  try { file = kept ? fs.readFileSync(kept) : await storage.download(readKey(leaflet)); } catch { throw new Error('it has not been read yet'); }
-  const read = JSON.parse(file.toString('utf8'));
-  if (read.troubles.length) throw new Error(`it was not read cleanly: ${read.troubles.join('; ')}`);
-  // The days are the store's of today, not those of the day it was read.
-  return { ...read, ...leaflet };
-}
+/** The file with what was read of a leaflet: from R2, or a folder here for a rehearsal. */
+const keptFile = async (leaflet, storage) => (process.env.READ_DIR
+  ? fs.readFileSync(path.join(process.env.READ_DIR, `paper-${leaflet.id}.json`))
+  : (await storage.download(readKey(leaflet))).bytes);
 
 /** Everything Μασούτης' site sells, and what it asked for it lately. */
 async function shopItems(prisma) {
@@ -144,7 +138,7 @@ async function run() {
   const failed = [];
   for (const l of listed) {
     try {
-      const read = await readingOf(l, storage);
+      const read = await readingOf(l, () => keptFile(l, storage));
       console.log(`   ${l.id} «${l.title}» ${l.from} to ${l.to}: ${withoutPrices(read) ? 'prints no prices' : `${read.pages.flatMap((p) => p.items).length} prices, read on ${read.readAt.slice(0, 10)}`}`);
       if (!withoutPrices(read)) leaflets.push(read);
     } catch (e) {

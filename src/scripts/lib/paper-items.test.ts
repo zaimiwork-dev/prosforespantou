@@ -25,6 +25,7 @@ describe('what is certain enough to show', () => {
     [{ proof: false, old: 518 }, 'price ÷ size'], [{ sure: false }, 'price is not certain'], [{ text: '' }, 'no name'], [{ unsure: ['ισκΙνες'] }, 'a word of the name'], [{ holes: 1 }, 'a word of the name'],
     [{ proof: null, mutual: false }, 'another price'], [{ proof: null, figures: ['Πενάκι≠Τζενάκι'] }, 'a number in the name'], [{ packs: 2 }, 'more than one'], [{ marks: ['many'] }, 'more than one'], [{ marks: ['1+1 ΔΩΡΟ'] }, 'more than one'],
     [{ text: 'Όλα τα αναψυκτικά PEPSI 330ml' }, 'whole range'], [{ dates: { from: '2026-12-10', to: '2026-12-21', sure: false } }, 'days'],
+    [{ lost: ['4x115g'] }, 'beside the name'], [{ maybeSomeShops: true }, 'some shops only'],
   ])('%j is left out', (over, why) => { expect(doubtIn(but(over), known)).toContain(why); });
   it('a name nobody uses a word of is print from a pack', () => { expect(doubtIn(clear, () => false)).toBe('hardly a name'); });
 });

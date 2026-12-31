@@ -2,7 +2,7 @@
 // (Μασούτης, 2026-12-31). Pure: no database, no internet.
 import { athensTime } from './athens-dates.mjs';
 
-const VERSION = 1; // a new way of reading gets a new number: every current leaflet is read again
+const VERSION = 2; // a new way of reading gets a new number: every current leaflet is read again
 const day = (text) => { const [, d, m, y] = String(text ?? '').match(/^(\d{2})\/(\d{2})\/(\d{4})/) ?? []; return y ? `${y}-${m}-${d}` : null; };
 
 /**
@@ -62,4 +62,15 @@ export function troublesIn({ pages }) {
   const named = items.filter((i) => i.name !== null && i.text && !i.unsure.length);
   if (share(named.length, items.length) < 0.75) out.push(`only ${named.length} of ${items.length} names are certain`);
   return out;
+}
+
+/** What was read of a leaflet, or an error that says why its offers cannot be used. file(): its bytes. */
+export async function readingOf(leaflet, file) {
+  let bytes;
+  try { bytes = await file(); } catch (e) { throw new Error(`it has not been read yet (${e.message})`); }
+  if (!Buffer.isBuffer(bytes)) throw new Error('what is kept of it is no file');
+  const read = JSON.parse(bytes.toString('utf8'));
+  if (read.troubles.length) throw new Error(`it was not read cleanly: ${read.troubles.join('; ')}`);
+  // The days are the store's of today, not those of the day it was read.
+  return { ...read, ...leaflet };
 }

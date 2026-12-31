@@ -211,11 +211,66 @@ export function sectionDates(readings) {
   return vote(found, 40).filter((s) => tall(s.b) < 40).map((s) => ({ y: mid(s.b)[1], from: s.value.split(' ')[0], to: s.value.split(' ')[1], sure: s.sure })).sort((a, b) => a.y - b.y);
 }
 
-/** «Σε επιλεγμένα καταστήματα»: a small label over one photo, or one for the page at its foot. */
+/**
+ * «Σε επιλεγμένα / καταστήματα»: a small label over one photo, or one for the page at its
+ * foot. Both words, in one line or two: «σε ορισμένα καταστήματα πιθανώς να μη διατίθενται…»
+ * is small print that stands on most pages and says nothing about one item.
+ */
 function someShops(readings) {
-  const found = [];
-  for (const { words } of readings) for (const w of words) if (/^καταστηματα$/.test(fold(w.t)) && words.length <= 2 && tall(w.b) < 26) found.push({ value: 'shops', b: w.b, weight: 1 });
-  return vote(found, 40).filter((s) => s.votes >= 2);
+  const small = readings.filter(({ words }) => words.length <= 2).flatMap(({ words }) => words.filter((w) => tall(w.b) < 26).map((w) => ({ t: fold(w.t), b: w.b })));
+  const some = small.filter((w) => /^επιλε[γν]μενα$/.test(w.t));
+  const over = (w) => some.some((o) => { const up = mid(w.b)[1] - mid(o.b)[1]; return up > -6 && up < 32 && gap(o.b, w.b) < 24; });
+  return vote(small.filter((w) => w.t === 'καταστηματα' && over(w)).map((w) => ({ value: 'shops', b: w.b, weight: 1 })), 40).filter((s) => s.votes >= 2);
+}
+/** «* Τα προϊόντα θα τα βρείτε σε επιλεγμένα καταστήματα…»: a sentence about the whole page. */
+const PAGE_IN_SOME = /βρειτε (?:μονο )?σε επιλε[γν]μενα κατ/;
+/**
+ * Which items the small labels speak of → { sure: Set, maybe: Set }. A label lies on a photo
+ * or touches it, so the item whose photo is nearest has it; photoOf(item): its box, null when
+ * unknown. Without a photo the name decides, which stands under the label. Items that are as
+ * near get it both: better one «σε επιλεγμένα καταστήματα» too many than a walk to a shop
+ * that does not have it. `maybe`: a label near them found no owner, and it could be theirs.
+ */
+export function labelled(labels, items, photoOf = (_) => null) {
+  const sure = new Set(); const maybe = new Set();
+  for (const label of labels) {
+    const [x, y] = mid(label);
+    const below = items.filter((i) => mid(i.b)[1] >= y - 20).map((i) => {
+      const photo = photoOf(i); const n = i.nameBox; const [px, py] = mid(i.b);
+      const far = 3 * Math.max(0, x - px - 60) + (n && n[1] > y ? 2 * Math.max(n[0] - x, x - n[2], 0) + n[1] - y : Math.abs(px - x) + py - y);
+      return { i, touch: photo ? gap(label, photo) : Infinity, far, limit: photo ? 120 : px < x ? 1000 : 400, photo };
+    });
+    const on = below.filter((c) => c.touch < 60).sort((a, b) => a.touch - b.touch);
+    if (on.length) { for (const c of on) if (c.touch <= on[0].touch + 6) sure.add(c.i); continue; }
+    const over = below.filter((c) => c.far < c.limit).sort((a, b) => a.far - b.far);
+    for (const c of over) if (c.far <= over[0].far + 60) sure.add(c.i);
+    if (!over.length || over[0].far >= 400) for (const c of below) if (!c.photo && c.far < 1400) maybe.add(c.i);
+  }
+  for (const i of sure) maybe.delete(i);
+  return { sure, maybe };
+}
+
+/**
+ * Words that some reading, even one, saw at an end of a line of the name and the name does
+ * not have: «DANETTE Twi» is «DANETTE Twix 4x115g». Half a name is another product.
+ */
+export function leftOut(lines, readings, apart = []) {
+  const lost = new Set();
+  for (const l of lines) for (const { words } of readings) for (const w of words) {
+    const h = Math.max(tall(l), 18);
+    if (Math.abs(mid(w.b)[1] - mid(l)[1]) > 9 || tall(w.b) < 12 || tall(w.b) > BIG || !/[\p{L}\d]{2}/u.test(w.t) || /[ΤT][ΙI1l][ΜM][ΗH]/.test(upper(w.t))) continue;
+    const after = w.b[2] - l[2] > 0.4 * h && w.b[0] - l[2] < 1.2 * h && w.b[0] > l[0];
+    const before = l[0] - w.b[0] > 0.4 * h && l[0] - w.b[2] < 1.2 * h && w.b[2] < l[2];
+    if ((after || before) && !apart.some((b) => gap(b, w.b) === 0)) lost.add(w.t);
+  }
+  // «17,5X19,5εκ.» in the line below, twice at least: print on a photo is seen once.
+  const last = lines.at(-1); const below = new Map();
+  for (const { words } of readings) for (const w of words) {
+    if (tall(w.b) < 12 || tall(w.b) > BIG || !/\d.*(?:\p{L}{1,3}\.?|%)$/u.test(w.t) || Math.abs(w.b[0] - last[0]) > 22 || w.b[1] - last[3] < -8 || w.b[1] - last[3] > 15 || w.b[1] < mid(last)[1]) continue;
+    if (!apart.some((b) => gap(b, w.b) === 0)) below.set(w.t, (below.get(w.t) ?? 0) + 1);
+  }
+  if ([...below.values()].reduce((n, v) => n + v, 0) >= 2) lost.add([...below.keys()][0]);
+  return [...lost];
 }
 
 const capital = (t) => t.replace(/^[•\s*-]*(\p{Ll})/u, (m) => m.toLocaleUpperCase('el'));
@@ -253,9 +308,8 @@ export function readPage(readings, lex) {
   };
   const names = pairUp(prices, blocks, cost);
   const labels = someShops(greek);
-  // A label at the foot of the page speaks of the whole page; any other of the one price nearest to it.
-  const wholePage = labels.some((l) => l.b[1] > 2000);
-  const inSome = new Set(labels.filter((l) => l.b[1] <= 2000).map((l) => prices.filter((p) => mid(p.b)[1] > l.b[1]).sort((a, b) => away(a.b, l.b) - away(b.b, l.b))[0]));
+  // A label at the foot of the page speaks of the whole page, as does the sentence in small print.
+  const wholePage = labels.some((l) => l.b[1] > 2000) || greek.some(({ words }) => PAGE_IN_SOME.test(fold(words.map((w) => w.t).join(' '))));
   const dates = sectionDates(readings);
   const savings = vote(greek.flatMap(({ words }) => words.flatMap((w, i) => { const m = /^[ΟO0]ΦΕΛ/.test(upper(w.t)) && words.slice(i + 1).map((v) => v.t).join('').match(/^(\d{1,3})[,.](\d{2})/); return m ? [{ value: +m[1] * 100 + +m[2], b: w.b, weight: 1 }] : []; })), 40);
   const items = prices.map((p) => {
@@ -273,7 +327,8 @@ export function readPage(readings, lex) {
       nameBox: name?.b ?? null, nameLines: name?.lines.map((l) => l.b) ?? [],
       price: p.value, sure: p.sure, votes: p.votes, others: p.others, b: p.b, unit, name,
       text: capital(name?.text ?? ''), unsure: name?.lines.flatMap((l) => l.unsure) ?? [], holes: name?.lines.reduce((n, l) => n + l.holes, 0) ?? 0, figures: name?.lines.flatMap((l) => l.against ?? []) ?? [],
-      mutual, someShops: wholePage || inSome.has(p), english: p.english,
+      mutual, someShops: wholePage, english: p.english,
+      lost: name ? leftOut(name.lines.map((l) => l.b), readings, [...prices, ...marks, ...units, ...[...names.values()].filter((k) => k !== name).flatMap((k) => k.lines)].map((k) => k.b)) : [],
       dates: dates.filter((d) => d.y < mid(p.b)[1]).at(-1) ?? null,
       proof: name ? fitsUnit(p.value, unit, name.text, packs) : null, packs,
       marks: under, old: old?.old ?? null, cut: old?.cut ?? null, circle: nearest(cuts, p, 260, 200, 60)[0]?.value ?? null,
@@ -282,7 +337,7 @@ export function readPage(readings, lex) {
   });
   // A proof is worth more than any number of readings; an unlikely price without cents needs one.
   for (const i of items) { if (i.proof || i.old) i.sure = true; else if (i.proof === false) i.sure = false; }
-  return { items, blocks: blocks.filter((k) => ![...names.values()].includes(k)), notices, units: units.filter((u) => ![...own.values()].includes(u)) };
+  return { items, blocks: blocks.filter((k) => ![...names.values()].includes(k)), notices, units: units.filter((u) => ![...own.values()].includes(u)), labels: labels.map((l) => l.b).filter((b) => b[1] <= 2000) };
 }
 
 export { readLine };

@@ -26,6 +26,7 @@ import { athensDay, leafletPage, leafletSettings, leafletsOf, readKey, troublesI
 import { readPage } from './lib/paper-page.mjs';
 import { circleAt } from './lib/paper-photo.mjs';
 import { fileOf, inOrder, PAGE_WIDTH, pieceOf, piecesOf, secondLook } from './lib/paper-readings.mjs';
+import { printedOn } from './lib/paper-result.mjs';
 import { lexicon } from './lib/paper-words.mjs';
 import { fetchWithBackoff } from './lib/polite-http.mjs';
 import { makeR2Backend } from './lib/r2-storage.mjs';
@@ -107,10 +108,8 @@ async function readLeaflet(leaflet, lex) {
     const second = again.length ? await look(unique(again)) : [];
     for (const page of some) {
       const readings = inOrder([...of(first, page), ...of(second, page)]);
-      const read = readPage(readings, lex);
-      const words = readings.flatMap((r) => r.words);
       if (DRY_RUN && process.env.KEEP_READINGS) fs.writeFileSync(`readings-${leaflet.id}-${page.n}.json`, JSON.stringify(readings));
-      result.push({ page: page.n, words: words.length, amounts: words.filter((w) => /\d€|\d[,.]\d\d$/.test(w.t)).length, orphans: read.units.length, items: read.items.map(({ name, unit, ...i }) => ({ ...i, unit: unit && { per: unit.per, value: unit.value, b: unit.b }, lines: name?.lines.map((l) => l.text) ?? [], disc: circleAt(page, i.b) })) });
+      result.push(printedOn(page, readings, lex));
     }
     console.log(`   ${leaflet.id}: ${Math.min(at + AT_ONCE, pages.length)} of ${pages.length} pages, ${Math.round((Date.now() - began) / 1000)} s`);
   }

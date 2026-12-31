@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { athensDay, daysToTimes, leafletPage, leafletSettings, leafletsOf, readKey, troublesIn, withoutPrices } from './paper-leaflet.mjs';
+import { describe, expect, it, vi } from 'vitest';
+import { athensDay, daysToTimes, leafletPage, leafletSettings, leafletsOf, readKey, readingOf, troublesIn, withoutPrices } from './paper-leaflet.mjs';
+import { makeR2Backend } from './r2-storage.mjs';
 
 const row = (id: string, from: string, to: string, type = 'Φυλλάδιο') => ({ PromoID: 1, Descr: ` Φυλλάδιο ${id} `, FileName: `https://online.pubhtml5.com/efyf/${id}/`, FromDate: from, ToDate: to, PromoType: type });
 
@@ -46,5 +47,23 @@ describe('can a reading be trusted?', () => {
     expect(troublesIn(list)).toEqual([]);
     expect(troublesIn({ pages: [{ ...page(0), words: 3, amounts: 0 }] })).not.toEqual([]);
     expect(troublesIn({ pages: [{ ...page(0), words: 900, amounts: 60 }] })).not.toEqual([]); // prices are there, none was understood
+  });
+});
+
+describe('what is kept of a leaflet', () => {
+  const [leaflet] = leafletsOf([row('now', '10/12/2026', '30/12/2026')], '2026-12-30');
+  const kept = (more = {}) => Buffer.from(JSON.stringify({ id: 'now', to: '2026-12-31', readAt: '2026-12-31', pages: [{ page: 1 }], troubles: [], ...more }));
+
+  it('comes out of R2 as it went in, with the days the store gives today', async () => {
+    vi.stubGlobal('fetch', async () => new Response(kept(), { headers: { 'Content-Type': 'application/json' } }));
+    const storage = makeR2Backend({ accountId: 'a', endpoint: 'https://r2.test', bucket: 'b', publicUrl: 'https://img.test', accessKeyId: 'x', secretAccessKey: 'y' });
+    const read = await readingOf(leaflet, async () => (await storage!.download(readKey(leaflet))).bytes);
+    vi.unstubAllGlobals();
+    expect(read).toMatchObject({ id: 'now', to: '2026-12-30', pages: [{ page: 1 }] });
+  });
+  it('is not used when it is missing, no file, or was read badly', async () => {
+    await expect(readingOf(leaflet, async () => { throw new Error('HTTP 404'); })).rejects.toThrow('not been read yet (HTTP 404)');
+    await expect(readingOf(leaflet, async () => ({ bytes: kept() }))).rejects.toThrow('no file');
+    await expect(readingOf(leaflet, async () => kept({ troubles: ['few names'] }))).rejects.toThrow('few names');
   });
 });

@@ -38,11 +38,13 @@ export function doubtIn(item, known) {
   if (!proven && !(inPlace && item.english)) return 'nothing proves the price';
   if (!item.mutual && !item.proof) return 'the name may belong to another price';
   if (item.unsure.length || item.holes) return 'a word of the name is not certain';
+  if (item.lost?.length) return 'a word beside the name was not read well';
   if (item.figures.length && !item.proof) return 'a number in the name is not certain';
   if (item.packs > 1 || item.marks.some((m) => m === 'many' || /\d\s?\+\s?\d/.test(m))) return 'the price is for more than one';
   if (RANGE.test(item.text)) return 'the price is for a whole range';
   if ((item.text.match(/\p{L}{3,}/gu) ?? []).filter(known).length < 2) return 'hardly a name';
   if (item.dates && !item.dates.sure) return 'its days are not certain';
+  if (item.maybeSomeShops) return 'it may be sold in some shops only';
   return null;
 }
 
