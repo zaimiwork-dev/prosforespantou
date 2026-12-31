@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectPromotions, toOfferItem } from './ab.mjs';
+import { collectPromotions, toOfferItem, withUnavailable } from './ab.mjs';
 
 const product = (code: number, extra: Record<string, unknown> = {}) => ({
   code, name: 'Μακαρόνια Νο6 500g', manufacturerName: 'MISKO', price: { value: 2, discountedPriceFormatted: '€1,50' },
@@ -55,5 +55,20 @@ describe('ΑΒ: one offer', () => {
 
   it('a date that is none is no date, and stops nothing', () => {
     for (const endDate of ['31/13/2026 20:59:00', '2026-12-31', '', null]) expect(until([{ ...PRICE, endDate }])).toBeUndefined();
+  });
+});
+
+describe('ΑΒ: what is sold out online', () => {
+  const said = (first: unknown[], all: unknown[]) => (withUnavailable(first, all) as { chainItemcode: string; description: string | null }[]).map((it) => [it.chainItemcode, it.description]);
+  it('stays on offer and says so; what stands in both lists is taken once, as it was', () => {
+    expect(said([product(1)], [product(1, { available: false }), product(2, { available: false })])).toEqual([['1', null], ['2', 'Εξαντλημένο online']]);
+  });
+  it('ΑΒ has some of it: the first reading only missed it, and nothing is said', () => {
+    expect(said([product(1)], [product(1), product(2, { available: true })])).toEqual([['1', null], ['2', null]]);
+  });
+  it('an offer of the e-shop alone is over with the last piece', () => {
+    const online = { potentialPromotions: [{ promotionType: 'Price Promotion', onlineOnly: true, endDate: '31/12/2026 20:59:00' }] };
+    expect(said([], [product(3, { available: false, ...online })])).toEqual([]);
+    expect(said([], [product(3, { available: true, ...online })])).toEqual([['3', 'Μόνο online']]);
   });
 });

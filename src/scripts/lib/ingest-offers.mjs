@@ -18,6 +18,7 @@ import { isUniversalGtin } from '../../lib/gtin.ts';
 import { oneAlphabet } from '../../lib/one-alphabet.ts';
 import { sizeConflict, sizeLinkAction } from '../../lib/pack-info.ts';
 import { productIdsByBarcode } from '../../lib/barcode-products.ts';
+import { isSoldOutOnline } from '../../lib/sticker.ts';
 import { recountAfterImport } from './comparison-marks.mjs';
 import { chunked, snapshotLookupWhere, pickSnapshotIdsToBump, fetchLatestRows, bumpLastSeen, isOffersOwnReading, isPlainOffer, offerReappeared } from './snapshot-seen.mjs';
 import { PART, readAhead } from './read-ahead.mjs';
@@ -431,7 +432,8 @@ async function writeOffer(prisma, item, productId, storeId, chain, source, runSt
   // or a price DROP vs what we last showed. A standing offer (already active,
   // same/higher price) is NOT alertable, so a week-long offer can't re-email
   // nightly. The caller collects these and fires the keyword-alert engine once.
-  const alert = (!existing || item.price < existing.discountedPrice)
+  // Nor is one that is sold out online: nobody is sent off for it.
+  const alert = (!existing || item.price < existing.discountedPrice) && !isSoldOutOnline(data.description)
     ? { discountId, productName: item.name, supermarket: chain, category: dept,
         discountedPrice: item.price, originalPrice, discountPercent }
     : null;

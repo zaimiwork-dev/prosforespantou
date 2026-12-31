@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSizeText, priceCondition, nameWithNote, splitNote, stickerText } from './sticker';
+import { isSizeText, isSoldOutOnline, priceCondition, nameWithNote, splitNote, stickerText, withoutSoldOut, withSoldOut } from './sticker';
 import { netQuantity, unitPrice } from './pack-info';
 
 describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
@@ -38,6 +38,20 @@ describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
     for (const t of ['Μόνο 1,99 €', 'ΜΟΝΟ', 'Μόνο onlinecard', 'SUPER ΤΙΜΗ']) expect(priceCondition(t), t).toBeNull();
     expect(stickerText('Μόνο online')).toBe('Μόνο online');
     expect(nameWithNote('Oral-B Pro 2000', 'Μόνο online')).toBe('Oral-B Pro 2000 (μόνο online)');
+  });
+  it('sold out in the e-shop: said first, and nothing else about the offer is lost (2026-12-31)', () => {
+    for (const was of [null, 'Το κιλό', 'SUPER ΤΙΜΗ', '1+1 Δώρο · 4x35gr', 'Με ΑΒ Plus · 1+1 Δώρο']) {
+      const now = withSoldOut(was);
+      expect(isSoldOutOnline(now), now).toBe(true);
+      expect(withSoldOut(now)).toBe(now); // every night the same
+      expect(withoutSoldOut(now)).toBe(was);
+      expect(splitNote(now)).toEqual(splitNote(was));
+      expect(stickerText(now)).toBe(stickerText(was));
+    }
+    expect(priceCondition(withSoldOut('SUPER ΤΙΜΗ · Το κιλό'))).toBe('Εξαντλημένο online');
+    expect(priceCondition(withSoldOut('Με ΑΒ Plus · 1+1 Δώρο'))).toBe('Με ΑΒ Plus, εξαντλημένο online');
+    expect(nameWithNote('Μακρής Γραβιέρα', withSoldOut('Το κιλό'))).toBe('Μακρής Γραβιέρα (εξαντλημένο online)');
+    for (const t of ['Το κιλό', 'Εξαντλημένο', '', null]) expect(isSoldOutOnline(t), String(t)).toBe(false);
   });
   it('«1KG+250G ΔΩΡΟ» is 1,25 kg', () => {
     expect(netQuantity('ΝΩΜΑ Ρύζι Καρολίνα 1KG+250G ΔΩΡΟ')).toEqual({ qty: 1250, per: 'κιλό' });

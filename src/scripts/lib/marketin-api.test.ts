@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadOffers, parsePrice, saysNoOffers, shortBeyondTolerance, walkListing } from './marketin-api.mjs';
+import { loadOffers, parsePrice, readItsPage, saysNoOffers, shortBeyondTolerance, walkListing } from './marketin-api.mjs';
 
 // A listing of `n` items, 48 to a page. `unpriced`: items the shop counts and gives no price.
 const card = (id: number, price = '1,99 €') => `<div class="product-item"><a class="product-thumb" href="/el-gr/trofima-x/${id}"><img src="/i/${id}.jpg"></a>
@@ -69,4 +69,24 @@ describe('shortBeyondTolerance', () => {
   it('no stated total: nothing to compare', () => {
     expect(shortBeyondTolerance(10, null)).toBe(false);
   });
+});
+
+// Trimmed from the real pages of 2026-12-31. The shop keeps the price before the offer in a comment.
+const itsPage = ({ before = '2,99 €', now = '2,50 €', kilo = '', cart = false } = {}) => `<div class="product-info"><h2>Μπλε Τυρί</h2>
+  <a href="#" class="add-to-list-btn" data-id="666645"></a>${kilo && `<div class="p-weight-price"><span>250 γρ.</span>ανά συσκευασία</div><div class="p-weight-price"><span>${kilo}</span>ανά κιλό</div>`}
+  <div class="p-price-wrapper"><!--<span class="p-old-price">${before}</span>--><span id="finalPrice" class="p-price"> ${now} </span></div>
+  ${cart ? '<a href="#" class="add-to-cart-btn" data-id="666645"></a>' : '<span class="outofstock">ΜΗ ΔΙΑΘΕΣΙΜΟ</span>'}</div><a class="add-to-cart-btn" data-id="1"></a>`;
+
+describe('Market In: the item\'s own page', () => {
+  it('has the offer while the price before it is higher', () => {
+    expect(readItsPage(itsPage(), { description: null })).toEqual({ code: '666645', soldOut: true, item: { price: 2.5 } });
+    expect(readItsPage(itsPage({ cart: true }), { description: null })).toMatchObject({ soldOut: false });
+    expect(readItsPage(itsPage({ before: '2,50 €' }), { description: null })).toMatchObject({ item: null });
+    expect(readItsPage(itsPage({ before: '' }), { description: null })).toMatchObject({ item: null });
+  });
+  it('by weight: the price of the kilo, as in the lists, never that of 250 g', () => {
+    expect(readItsPage(itsPage({ kilo: '9,99€' }), { description: 'Το κιλό' })).toMatchObject({ item: { price: 9.99 } });
+    expect(readItsPage(itsPage(), { description: 'Το κιλό' })).toMatchObject({ item: null });
+  });
+  it('no page of an item says nothing', () => expect(readItsPage('<h1>Market In</h1>', { description: null })).toBeNull());
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectOffers } from './sklavenitis.mjs';
+import { collectOffers, readItsPage } from './sklavenitis.mjs';
 
 const card = (sku: number) => `
 <div class="product extras-container"><div class="product__inner">
@@ -56,5 +56,25 @@ describe('collectOffers', () => {
     let asked = 0;
     const r = await collectOffers({ ...quiet, getPage: async (n: number) => page(ALL, n, ++asked === 1 ? 12 : null) });
     expect(r).toMatchObject({ total: 12, partial: true, warnings: ['Read 8 of the 12 offers the store lists.'] });
+  });
+});
+
+// Trimmed from the real page of 2026-12-31 (ΒΕΡΓΙΝΑ 6x330ml: sold out online, still on offer).
+const itsPage = ({ offer = true, stock = 'OutOfStock' } = {}) => `<link rel="canonical" href="https://www.sklavenitis.gr/katigories/kava/mpires-milites/vergina-mpira-6x330ml-1480345/">
+<script type="application/ld+json">{"offers":{"availability":"https://schema.org/${stock}","price":3.24}}</script>
+<div class="productPage__info"><div class="priceContainer">
+  ${offer ? '<p class="priceContainer__detail">Χαμηλότερη Τιμή 30 ημερών: 3,10€</p><p class="priceContainer__detail">Βασική Τιμή: 5,22€</p>' : ''}
+  <div class="priceProduct"><p class="priceContainer__price ${offer ? 'offerPrice' : ''}" data-price="3,24">3,24€<span class="suffix">/τεμ.</span></p></div>
+</div></div>
+<div class="product"><div class="priceProduct"><p class="priceContainer__price offerPrice" data-price="1,00">1,00€</p></div></div>`;
+
+describe('readItsPage', () => {
+  it('the item\'s own price, not that of the cards below it', () => {
+    expect(readItsPage(itsPage())).toEqual({ code: '1480345', soldOut: true, item: { price: 3.24, originalPrice: 5.22, offerType: 'strikethrough' } });
+    expect(readItsPage(itsPage({ stock: 'InStock' }))).toMatchObject({ soldOut: false });
+  });
+  it('the regular price is no offer; a page of no item says nothing', () => {
+    expect(readItsPage(itsPage({ offer: false }))).toMatchObject({ code: '1480345', item: null });
+    expect(readItsPage('<div class="productPage__info"></div>')).toBeNull();
   });
 });

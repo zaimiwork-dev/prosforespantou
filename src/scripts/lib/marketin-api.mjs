@@ -13,6 +13,7 @@
 // shop exposes no barcode.
 import * as cheerio from 'cheerio';
 import fs from 'node:fs';
+import { isPerKilo } from '../../lib/offer-unit.ts';
 import { whyPartial } from './whole-list.mjs';
 
 export const BASE = 'https://www.market-in.gr';
@@ -97,7 +98,36 @@ export function parseListing(html) {
   return { total, items };
 }
 
-async function fetchText(path, tries = 3) {
+/**
+ * The item's own page: { id, price, perKilo, wasDearer, soldOut }; null when it is no page
+ * of an item. An item with a few pieces left, or none, leaves the lists and keeps its page
+ * with the offer (2026-12-31: 45 of 51 that had left the leaflet's list: lib/off-the-list).
+ * The shop hides the price before the offer in a comment: wasDearer = it is there and is
+ * higher. What it does not show is not shown here either. soldOut = no button to buy it.
+ */
+export function parseProductPage(html) {
+  const $ = cheerio.load(html);
+  const $info = $('.product-info').filter((_, el) => $(el).find('#finalPrice').length > 0).first();
+  const id = $info.find('.add-to-list-btn[data-id]').first().attr('data-id');
+  let price = parsePrice($info.find('#finalPrice').text());
+  if (!id || !price) return null;
+  const before = parsePrice(html.match(/<!--\s*<span class="p-old-price">([^<]*)<\/span>\s*-->/)?.[1]);
+  const wasDearer = before != null && before.value > price.value;
+  // Food by weight: the big price is that of one step (250 g), the lists print the kilo's.
+  const perKilo = $info.find('.p-weight-price').map((_, el) => $(el).text().replace(/\s+/g, ' ').trim()).get().find((t) => /ανά κιλό/i.test(t));
+  const soldOut = $info.find(`.add-to-cart-btn[data-id="${id}"]`).length === 0;
+  return { id, price: price.value, kiloPrice: perKilo ? parsePrice(perKilo)?.value ?? null : null, wasDearer, soldOut };
+}
+
+/** What that page says of an offer of ours, for lib/off-the-list. */
+export function readItsPage(html, row) {
+  const page = parseProductPage(html);
+  if (!page) return null;
+  const price = isPerKilo(row.description) ? page.kiloPrice : page.price;
+  return { code: page.id, soldOut: page.soldOut, item: page.wasDearer && price ? { price } : null };
+}
+
+export async function fetchText(path, tries = 3) {
   let last;
   for (let i = 0; i < tries; i++) {
     try {

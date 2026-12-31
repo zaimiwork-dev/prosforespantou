@@ -18,6 +18,8 @@
 //      price) is skipped.
 //   4. The variant id of the cart form is the chainItemcode.
 //   5. The list leaves offers out, so every department page is read after it.
+//   6. An offer of ours that is in neither is asked for on its item's own page before
+//      it ends: a sold-out item leaves every list (../lib/off-the-list).
 //
 // No GTIN is exposed on the listing or product detail page — matching depends on
 // the chain-agnostic LLM resolver, same as AB and Sklavenitis.
@@ -28,8 +30,10 @@
 
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
-import { parseMyMarketCards } from '../lib/mymarket-cards.mjs';
+import { itemPages } from '../lib/item-pages.mjs';
+import { parseMyMarketCards, parseMyMarketPage } from '../lib/mymarket-cards.mjs';
 import { walkDepartments } from '../lib/mymarket-departments.mjs';
+import { askTheirPages, offTheList } from '../lib/off-the-list.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 import { wholeNumber } from '../lib/greek-number.mjs';
 import { whyPartial } from '../lib/whole-list.mjs';
@@ -92,6 +96,23 @@ export function toOfferItem(card) {
     description: unit ? withUnitNote(sticker, unit) : sticker,
     offerType: card.webOnly ? 'online' : card.basePrice ? 'strikethrough' : 'mono',
   };
+}
+
+/** What an item's own page says of its offer, for lib/off-the-list. */
+export function readItsPage(html, now = new Date()) {
+  const page = parseMyMarketPage(html);
+  if (!page) return null;
+  const { price, originalPrice, description, offerType } = toOfferItem(page);
+  // The page prints the days of some offers, the lists of none.
+  const days = page.validUntil && new Date(page.validUntil) > now ? { validFrom: page.validFrom, validUntil: page.validUntil } : {};
+  return { code: page.sku, soldOut: page.soldOut, item: page.onOffer ? { price, originalPrice, description, offerType, ...days } : null };
+}
+
+async function getItsPage(address) {
+  const res = await fetchWithBackoff(address, { headers: HEADERS }, { label: 'My Market item page', retries: 1 });
+  if (res.status === 404 || res.status === 410) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
 }
 
 const WHOLE = 0.98; // a few sell out while we read: 6,186 of 6,187 on 2026-12-23
@@ -170,10 +191,12 @@ export async function collectOffers({ getPage, limit = Infinity, maxPages = MAX_
  */
 export async function fillFromDepartments(list, { walk = walkDepartments, log = console.log } = {}) {
   const byCode = new Map(list.cards.map((c) => [c.sku, c]));
+  const shelves = new Map([...list.codes].map((code) => [code, byCode.get(code)?.url ?? null]));
   const { problems } = await walk({
     log,
     onPage: ({ html }) => {
       const cards = parseMyMarketCards(html);
+      for (const c of cards) shelves.set(c.sku, c.url);
       for (const c of cards) if (c.onOffer && !byCode.has(c.sku)) byCode.set(c.sku, c);
       return cards.length;
     },
@@ -184,16 +207,27 @@ export async function fillFromDepartments(list, { walk = walkDepartments, log = 
   if (unsigned) log(`   ${unsigned} listed without an offer sign: not shown`);
   // Fewer than the store states, even so: not everything was seen.
   const why = whyPartial({ read: cards.length + unsigned, stated: list.total, mayMiss: list.total * (1 - WHOLE), problems });
-  return { ...list, cards, partial: why.length > 0, warnings: why };
+  return { ...list, cards, shelves, partial: why.length > 0, warnings: why };
+}
+
+/** Our offers that stand on no shelf now, as their own pages have them. */
+async function soldOutOffers({ shelves, dryRun }) {
+  const { addressOf, warnings } = await itemPages('mymarket', shelves, { dryRun });
+  const { default: prisma } = await import('../../lib/prisma.ts');
+  const rows = await offTheList(prisma, { chain: 'mymarket', source: 'web', listed: new Set(shelves.keys()) });
+  const asked = await askTheirPages(rows, { addressOf, getPage: getItsPage, read: (html) => readItsPage(html), wait: () => pace(PACE_MS, JITTER_MS) });
+  return { items: asked.items, warnings: [...warnings, ...asked.warnings] };
 }
 
 export async function runMyMarketAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {
   console.log(`🛒 My Market adapter${dryRun ? ' (DRY_RUN)' : ''}`);
   const list = await collectOffers({ getPage: fetchPage, limit });
-  const { cards, partial, warnings } = list.readWell ? await fillFromDepartments(list) : list;
+  const { cards, shelves, partial, warnings } = list.readWell ? await fillFromDepartments(list) : list;
 
   let offers = cards.map(toOfferItem).filter((it) => it && it.name && it.price > 0);
   if (offers.length > limit) offers = offers.slice(0, limit);
+  const soldOut = shelves && !partial ? await soldOutOffers({ shelves, dryRun }) : { items: [], warnings: [] };
+  offers.push(...soldOut.items);
 
   // cdn.mymarket.gr serves browsers but refuses the Vercel optimizer's
   // datacenter IPs (verified 2026-06-12: URLs 200 from a residential
@@ -211,7 +245,7 @@ export async function runMyMarketAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {
     mirrorWarnings = mirror.warnings;
   }
 
-  const report = await ingestOffers({ chain: 'mymarket', source: 'web', items: offers, dryRun, extraWarnings: [...warnings, ...mirrorWarnings], partial });
+  const report = await ingestOffers({ chain: 'mymarket', source: 'web', items: offers, dryRun, extraWarnings: [...warnings, ...soldOut.warnings, ...mirrorWarnings], partial });
   printReport(report);
   return report;
 }

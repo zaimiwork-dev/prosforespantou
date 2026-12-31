@@ -41,7 +41,7 @@ import { mirrorImages } from '../lib/mirror-images.mjs';
 // «PRODERM Υγρό …», as AB's own site shows the brand above the name (11-25).
 import { abItemName, abSticker, priceDeal } from '../lib/ab-name.mjs';
 import { athensTime } from '../lib/athens-dates.mjs';
-import { NOTE_SEPARATOR, ONLINE_ONLY } from '../../lib/sticker.ts';
+import { NOTE_SEPARATOR, ONLINE_ONLY, isSoldOutOnline, withSoldOut } from '../../lib/sticker.ts';
 import { abPhoto } from '../../lib/chain-images.ts';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 import { euros } from '../lib/greek-number.mjs';
@@ -98,12 +98,12 @@ const PRICE_AFFECTING_PROMOS = new Set([
 
 // Shared with the probe and the recovery script so all three ask in the same
 // shape — a mismatch there would make a good hash look broken.
-function buildUrl(pageNumber) {
-  return buildProductListUrl(PQ_HASH, pageNumber, PAGE_SIZE);
+function buildUrl(pageNumber, how) {
+  return buildProductListUrl(PQ_HASH, pageNumber, PAGE_SIZE, how);
 }
 
-async function fetchPage(pageNumber) {
-  const res = await fetchWithBackoff(buildUrl(pageNumber), { headers: HEADERS }, { label: `AB offers page ${pageNumber + 1}` });
+async function fetchPage(pageNumber, how) {
+  const res = await fetchWithBackoff(buildUrl(pageNumber, how), { headers: HEADERS }, { label: `AB offers page ${pageNumber + 1}` });
   if (!res.ok) throw new Error(`page ${pageNumber} HTTP ${res.status}`);
   const j = await res.json();
   if (j.errors) {
@@ -240,6 +240,23 @@ export async function collectPromotions({ getPage, limit = Infinity, maxPages = 
   return { products: [...byCode.values()], total, partial: why.length > 0, warnings };
 }
 
+/**
+ * The same list with what ΑΒ's e-shop has none of now: 714 promotions instead of 657 on
+ * 2026-12-31. Its offers run on in the shops, and until that day each one ended in the app
+ * when the item sold out online. They say so (lib/sticker withSoldOut); one that only the
+ * e-shop sells is over. ΑΒ still calls some `available`: the first reading missed those
+ * between two pages, and nothing is said of them.
+ */
+export function withUnavailable(available, everything) {
+  const there = new Set(available.map((p) => String(p.code)));
+  const soldOut = (p) => {
+    const it = toOfferItem(p);
+    if (!it || p.available === true) return it;
+    return it.offerType === 'online' ? null : { ...it, description: withSoldOut(it.description) };
+  };
+  return [...available.map(toOfferItem), ...everything.filter((p) => !there.has(String(p.code))).map(soldOut)].filter((it) => it && it.name);
+}
+
 async function run() {
   console.log(`🛒 AB adapter${DRY_RUN ? ' (DRY_RUN)' : ''}${INCLUDE_POINTS ? ' [+points]' : ''}`);
 
@@ -253,14 +270,19 @@ async function run() {
     PQ_HASH = await resolvePqHash(prisma, (m) => console.log(`   ${m}`));
   }
 
-  const { products, total, partial, warnings } = await collectPromotions({ getPage: fetchPage, limit: LIMIT });
+  const { products, total, ...first } = await collectPromotions({ getPage: (page) => fetchPage(page), limit: LIMIT });
+  const all = await collectPromotions({ getPage: (page) => fetchPage(page, { unavailable: true }), limit: LIMIT });
+  // Without the second list whole, a sold-out item's offer would end as if ΑΒ had ended it.
+  const partial = first.partial || all.partial;
+  const warnings = [...first.warnings, ...all.warnings.map((w) => `With the unavailable ones: ${w}`)];
   // What AB let us see of what it says it has. ~51% on 2026-09-23; a further
   // fall shows up here before it shows up as a thin AB on the site.
   if (total) {
     console.log(`   visible: ${products.length} of ${total} listed promotions (${Math.round((100 * products.length) / total)}%)`);
   }
 
-  let items = products.map(toOfferItem).filter((it) => it && it.name);
+  let items = withUnavailable(products, all.products);
+  console.log(`   ${all.products.length} promotions with the unavailable ones; ${items.filter((it) => isSoldOutOnline(it.description)).length} of ${items.length} offers are sold out online`);
   if (items.length > LIMIT) items = items.slice(0, LIMIT);
   console.log(`   ${items.length} price-affecting offers (filtered from ${products.length} total promo rows), ${items.filter((it) => it.offerType === 'member').length} only with ΑΒ Plus, ${items.filter((it) => it.offerType === 'online').length} only online`);
 

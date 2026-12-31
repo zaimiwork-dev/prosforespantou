@@ -23,6 +23,10 @@
 //      matching depends on the existing AB-style waterfall (ChainProductMapping →
 //      MatchCache → PendingMatch for the LLM resolver).
 //
+//   3. An offer of ours the list no longer has is asked for on its item's own page
+//      before it ends: a sold-out item leaves every list (../lib/off-the-list). The
+//      shop's sitemap has every page, the item's code at the end of its address.
+//
 // FRAGILITY: the offer page is HTML scraping, so any markup change at
 // sklavenitis.gr can break the selectors. Spot-check after running.
 
@@ -32,9 +36,10 @@
 // Σκλαβενίτης pictures stayed hotlinked at 450 px (found 2026-12-03).
 import 'dotenv/config';
 import dotenv from 'dotenv';
-import { parseSklavenitisCards, saleNote } from '../lib/sklavenitis-cards.mjs';
+import { parseSklavenitisCards, parseSklavenitisPage, saleNote } from '../lib/sklavenitis-cards.mjs';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
+import { askTheirPages, offTheList } from '../lib/off-the-list.mjs';
 import { photoSource, sharpChainImage } from '../../lib/chain-images.ts';
 import { installProxyFromEnv } from '../lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, openPage, pace, SiteClosed } from '../lib/polite-http.mjs';
@@ -86,6 +91,55 @@ async function fetchPage(pg) {
   const res = await fetchWithBackoff(url, { headers: HEADERS }, { label: `Sklavenitis page ${pg}`, retries: 1 });
   if (!res.ok) throw new Error(`page ${pg} HTTP ${res.status}`);
   return openPage(await res.text());
+}
+
+// Every product page of the shop, code → address.
+async function productPages() {
+  const read = async (url) => {
+    const res = await fetchWithBackoff(url, { headers: HEADERS }, { label: 'Sklavenitis sitemap', retries: 1 });
+    if (!res.ok) throw new Error(`sitemap HTTP ${res.status}`);
+    return [...(await res.text()).matchAll(/<loc>\s*([^<\s]+)/g)].map((m) => m[1]);
+  };
+  const byCode = new Map();
+  for (const part of await read('https://www.sklavenitis.gr/sitemaps/Products/Index/')) {
+    await pace(PACE_MS, JITTER_MS);
+    for (const url of await read(part)) {
+      const code = url.match(/-(\d{4,}[a-z]*)\/?$/)?.[1];
+      if (code) byCode.set(code, url);
+    }
+  }
+  return byCode;
+}
+
+/** What an item's own page says of its offer, for lib/off-the-list. */
+export function readItsPage(html) {
+  const page = parseSklavenitisPage(html);
+  if (!page) return null;
+  const { sku, soldOut, onOffer, price, basePrice } = page;
+  return { code: sku, soldOut, item: onOffer ? { price, originalPrice: basePrice, offerType: basePrice ? 'strikethrough' : 'mono' } : null };
+}
+
+/** Our offers that the shop's list no longer has, as their own pages have them. */
+async function soldOutOffers(listed) {
+  const { default: prisma } = await import('../../lib/prisma.ts');
+  const rows = await offTheList(prisma, { chain: 'sklavenitis', source: 'web', listed });
+  if (!rows.length) return { items: [], warnings: [] };
+  try {
+    const pages = await productPages();
+    return await askTheirPages(rows, {
+      addressOf: (code) => pages.get(code) ?? null,
+      getPage: async (url) => {
+        const res = await fetchWithBackoff(url, { headers: HEADERS }, { label: 'Sklavenitis item page', retries: 1 });
+        if (res.status === 404 || res.status === 410) return null;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return openPage(await res.text());
+      },
+      read: (html) => readItsPage(html),
+      wait: () => pace(PACE_MS, JITTER_MS),
+    });
+  } catch (e) {
+    return { items: [], warnings: [`The pages of ${rows.length} offers that left the list could not be asked: ${e.message}`] };
+  }
 }
 
 // Card parsing lives in lib/sklavenitis-cards (shared with the full catalog;
@@ -211,6 +265,8 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
 
   let offers = found.map(toOfferItem).filter((it) => it && it.name && it.price > 0);
   if (offers.length > limit) offers = offers.slice(0, limit);
+  const soldOut = partial ? { items: [], warnings: [] } : await soldOutOffers(new Set(found.map((it) => String(it.sku))));
+  offers.push(...soldOut.items);
   console.log(`   ${offers.length} offers ready for ingest`);
 
   // s1.sklavenitis.gr serves browsers but refuses the Vercel optimizer's
@@ -230,7 +286,7 @@ export async function runSklavenitisAdapter({ dryRun = DRY_RUN, limit = LIMIT } 
     mirrorWarnings = mirror.warnings;
   }
 
-  const report = await ingestOffers({ chain: 'sklavenitis', source: 'web', items: offers, dryRun, partial, extraWarnings: [...warnings, ...mirrorWarnings] });
+  const report = await ingestOffers({ chain: 'sklavenitis', source: 'web', items: offers, dryRun, partial, extraWarnings: [...warnings, ...soldOut.warnings, ...mirrorWarnings] });
   printReport(report);
   return report;
 }

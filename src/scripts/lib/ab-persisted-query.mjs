@@ -49,13 +49,14 @@ export const AB_API_HEADERS = {
 // One small ProductList page — enough to tell "hash accepted" from
 // "PersistedQueryNotFound". Shared so the probe, the recovery script and the
 // adapter all ask the API in exactly the same shape.
-export function buildProductListUrl(hash, pageNumber = 0, pageSize = 10) {
+// unavailable: also what the e-shop has none of now (adapters/ab.mjs withUnavailable).
+export function buildProductListUrl(hash, pageNumber = 0, pageSize = 10, { unavailable = false } = {}) {
   const variables = encodeURIComponent(JSON.stringify({
     productListingType: 'PROMOTION_SEARCH', lang: 'gr',
     productCodes: '', categoryCode: '', excludedProductCodes: '', brands: '',
     keywords: '', productTypes: '', lazyLoadCount: pageSize, pageNumber,
     sort: '', searchQuery: '', hideProductsWithoutPromo: false,
-    hideUnavailableProducts: true, maxItemsToDisplay: 0,
+    hideUnavailableProducts: !unavailable, maxItemsToDisplay: 0,
     includePotentialActivatableOffers: true,
   }));
   const ext = encodeURIComponent(JSON.stringify({

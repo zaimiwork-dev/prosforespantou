@@ -25,6 +25,7 @@
 //   .teaser-badge--web-only                   «WEB ONLY»: sold by the e-shop, on no shelf (3 of 782 offers, 2026-12-24)
 import { load as loadHtml } from 'cheerio';
 import { giftOffer, packFromStorePrice, statesSize } from '../../lib/offer-unit.ts';
+import { parseHeaderDates } from './athens-dates.mjs';
 import { euros } from './greek-number.mjs';
 
 const same = (a, b) => a != null && b != null && Math.abs(a - b) < 0.006;
@@ -61,6 +62,36 @@ function readBasePrice($, $art, price, l, perKilo) {
   return printed != null && printed > price * 1.01 && price > printed * 0.05 ? printed : null;
 }
 
+// The price block, the same on a card of the lists (cls «teaser») and on the item's own
+// page («product»); null without a price. `packPrice` is the page's own number for one pack.
+function readPrice($, $box, name, { cls = 'teaser', packPrice = null } = {}) {
+  const l = readLabels($, $box);
+  const $price = $box.find(`.selling-unit-row .${cls}-display-price`).first();
+  const whole = $price.find(`.${cls}-display-price-whole`).first().text().trim();
+  const frac = $price.find(`.${cls}-display-price-fraction`).first().text().trim();
+  let price = whole ? euros(`${whole},${frac || '00'}`) : null;
+  const saysKilo = PER_KILO_NAME.test(name);
+  if (saysKilo && l.kiloNow != null) price = l.kiloNow;
+  // The analytics price only where it can be nothing but the pack's.
+  if (!(price > 0) && !saysKilo && statesSize(name)) price = euros(packPrice);
+  if (!(price > 0)) return null;
+
+  const perKilo = same(l.kiloNow, price) && (saysKilo || !statesSize(name));
+  const $note = $box.find('.offer-note').filter((__, n) => !($(n).attr('class') || '').includes('placeholder')).first();
+  const note = $note.text().replace(/\s+/g, ' ').trim() || null;
+  const isSet = l.setNow != null || /\d\s*\+\s*\d/.test(note ?? '');
+  const basePrice = isSet ? null : readBasePrice($, $box, price, l, perKilo);
+
+  // On «1+1» the printed kilo price is that of the set.
+  const gift = giftOffer(name, note);
+  const printed = l.kiloNow != null ? { per: 'κιλό', value: l.kiloNow } : l.litreNow != null ? { per: 'λίτρο', value: l.litreNow } : null;
+  const pack = perKilo ? null : packFromStorePrice(name, gift ? (price * gift.pay) / gift.take : price, printed);
+  return {
+    price, perKilo, pack, basePrice, lowest30: l.lowest30 ?? null, note, isSet,
+    onOffer: basePrice != null || isSet || OFFER_NOTE.test(note ?? '') || $box.find('.selling-unit-row.is-on-offer').length > 0,
+  };
+}
+
 /**
  * [{ sku, name, brand, category, price, perKilo, pack, basePrice, lowest30, note, isSet, onOffer, webOnly, imageUrl, url }]
  * price is the big price of the card (per kilo when perKilo). basePrice is null
@@ -87,27 +118,8 @@ export function parseMyMarketCards(html) {
       || $art.attr('data-id') || String(analytics.id ?? '');
     if (!sku || bySku.has(sku)) return;
 
-    const l = readLabels($, $art);
-    const $price = $art.find('.selling-unit-row .teaser-display-price').first();
-    const whole = $price.find('.teaser-display-price-whole').first().text().trim();
-    const frac = $price.find('.teaser-display-price-fraction').first().text().trim();
-    let price = whole ? euros(`${whole},${frac || '00'}`) : null;
-    const saysKilo = PER_KILO_NAME.test(name);
-    if (saysKilo && l.kiloNow != null) price = l.kiloNow;
-    // The analytics price only where it can be nothing but the pack's.
-    if (!(price > 0) && !saysKilo && statesSize(name)) price = euros(analytics.price);
-    if (!(price > 0)) return;
-
-    const perKilo = same(l.kiloNow, price) && (saysKilo || !statesSize(name));
-    const $note = $art.find('.offer-note').filter((__, n) => !($(n).attr('class') || '').includes('placeholder')).first();
-    const note = $note.text().replace(/\s+/g, ' ').trim() || null;
-    const isSet = l.setNow != null || /\d\s*\+\s*\d/.test(note ?? '');
-    const basePrice = isSet ? null : readBasePrice($, $art, price, l, perKilo);
-
-    // On «1+1» the printed kilo price is that of the set.
-    const gift = giftOffer(name, note);
-    const printed = l.kiloNow != null ? { per: 'κιλό', value: l.kiloNow } : l.litreNow != null ? { per: 'λίτρο', value: l.litreNow } : null;
-    const pack = perKilo ? null : packFromStorePrice(name, gift ? (price * gift.pay) / gift.take : price, printed);
+    const block = readPrice($, $art, name, { packPrice: analytics.price });
+    if (!block) return;
 
     let imageUrl = $art.find('picture img').first().attr('src')
       || $art.find('picture source').first().attr('srcset')?.split(/\s+/)[0]
@@ -119,13 +131,35 @@ export function parseMyMarketCards(html) {
       name,
       brand: analytics.brand?.trim() || null,
       category: (analytics.category3 || analytics.category2 || analytics.category || '').trim() || null,
-      price, perKilo, pack, basePrice, lowest30: l.lowest30 ?? null, note, isSet,
-      onOffer: basePrice != null || isSet || OFFER_NOTE.test(note ?? '')
-        || $art.find('.selling-unit-row.is-on-offer').length > 0,
+      ...block,
       webOnly: $art.find('.teaser-badge--web-only').length > 0,
       imageUrl,
       url: $art.find('a[href]').first().attr('href') || null, // the product page
     });
   });
   return [...bySku.values()];
+}
+
+/**
+ * The item's own page: the same card, and soldOut («Δεν υπάρχει απόθεμα»), validFrom and
+ * validUntil when it prints them («Σε προσφορά από 14/12/2026 έως 07/01/2027.»); null when
+ * this is no page of an item. A sold-out item leaves every list and keeps its page, with
+ * its price and its offer (Μακρής Γραβιέρα, 2026-12-31: lib/off-the-list).
+ * The page also shows a «Κωδικός» of another kind; the cart's is the code of the lists.
+ */
+export function parseMyMarketPage(html) {
+  const $ = loadHtml(html);
+  const $box = $('[data-add-to-cart-variant-value]').filter((_, el) => $(el).find('.product-display-price').length > 0).first();
+  $box.find('dialog').remove();
+  const name = $('h1').first().text().replace(/\s+/g, ' ').trim();
+  const block = $box.length && name ? readPrice($, $box, name, { cls: 'product' }) : null;
+  if (!block) return null;
+  return {
+    sku: $box.attr('data-add-to-cart-variant-value'),
+    name,
+    ...block,
+    webOnly: $('.teaser-badge--web-only').length > 0,
+    soldOut: /Δεν υπάρχει απόθεμα/.test($box.text()),
+    ...parseHeaderDates($('.badge-full-label').text().match(/Σε προσφορά από[\d/\s]+έως[\d/\s]+/)?.[0]),
+  };
 }

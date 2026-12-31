@@ -16,6 +16,8 @@
 // The lists below are intentionally editable — they encode "what Greek shoppers
 // care about". Tune freely; the score recomputes on the next daily cron.
 
+import { isSoldOutOnline } from './sticker.ts';
+
 export type HotInput = {
   productName?: string | null;
   description?: string | null;
@@ -202,6 +204,10 @@ const VERDICT_BOOST: Record<string, number> = {
   high: -6,
 };
 
+// Sold out in the store's e-shop (lib/sticker): the shops may have run out too, so it does
+// not lead a list. As much as the «Φθηνότερο» and «Χαμηλότερη τιμή» of one offer together.
+const SOLD_OUT_PENALTY = 14;
+
 // Deterministic per-row jitter in [0, 1.2) — breaks the huge score plateaus
 // (hundreds of rows tie without it) into a stable shuffle that mixes chains.
 // Same key always yields the same value, so pagination/ordering is stable.
@@ -227,7 +233,8 @@ export function computeHotScore(input: HotInput): number {
     popularityBoost(input.clicks ?? 0, input.listAdds ?? 0) +
     (VERDICT_BOOST[input.priceVerdict ?? ''] ?? 0) +
     (input.cheapestInCluster ? CHEAPEST_BOOST : 0) +
-    recencyBoost(input.createdAt) +
+    recencyBoost(input.createdAt) -
+    (isSoldOutOnline(input.description) ? SOLD_OUT_PENALTY : 0) +
     (input.jitterKey ? stableJitter(input.jitterKey) : 0);
 
   // Round to 2dp so the persisted value is stable/comparable.

@@ -12,7 +12,9 @@
 // Item code = the shop's product id; the daily catalogue run maps every id to
 // a product first, so offers link without a name match.
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
-import { loadOffers, saysNoOffers } from '../lib/marketin-api.mjs';
+import { itemPages } from '../lib/item-pages.mjs';
+import { fetchText, loadOffers, PACE_MS, readItsPage, saysNoOffers, sleep } from '../lib/marketin-api.mjs';
+import { askTheirPages, offTheList } from '../lib/off-the-list.mjs';
 import { largePhotos } from '../lib/marketin-photos.mjs';
 import { ONLINE_ONLY } from '../../lib/sticker.ts';
 import { PER_KILO_NOTE, withUnitNote } from '../../lib/offer-unit.ts';
@@ -22,6 +24,15 @@ const FEED = process.env.FEED;
 if (FEED !== 'web' && FEED !== 'leaflet') {
   console.error('FEED must be "web" or "leaflet"');
   process.exit(2);
+}
+
+async function getItsPage(address) {
+  try {
+    return await fetchText(address, 2);
+  } catch (e) {
+    if (/HTTP 4(?:04|10) /.test(e.message)) return null;
+    throw e;
+  }
 }
 
 async function run() {
@@ -65,6 +76,12 @@ async function run() {
     description: it.perKilo ? withUnitNote(sticker, PER_KILO_NOTE) : sticker,
     offerType: FEED === 'web' ? 'online' : 'mono',
   }));
+  // An offer of ours the list no longer has: with a few pieces left, or none, the item leaves
+  // every list and its own page keeps the offer (../lib/off-the-list).
+  const pages = await itemPages('marketin', listed.map((it) => [it.id, it.url]), { dryRun: DRY_RUN });
+  const rows = complete ? await offTheList(prisma, { chain: 'marketin', source: FEED, listed: new Set(items.map((it) => it.chainItemcode)) }) : [];
+  const soldOut = await askTheirPages(rows, { addressOf: pages.addressOf, getPage: getItsPage, read: readItsPage, wait: () => sleep(PACE_MS) });
+  items.push(...soldOut.items);
   const report = await ingestOffers({
     chain: 'marketin',
     source: FEED,
@@ -72,7 +89,7 @@ async function run() {
     dryRun: DRY_RUN,
     partial: !complete,
     siteTotal: total ?? null,
-    extraWarnings: why,
+    extraWarnings: [...why, ...pages.warnings, ...soldOut.warnings],
   });
   printReport(report);
   process.exit(report.healthOk || DRY_RUN ? 0 : 1);

@@ -16,6 +16,10 @@
 // The printed weekly leaflet has offers the site does not list: ../lib/lidl-paper.mjs
 // adds those, in the same list and run.
 //
+// An offer whose item left the site before its last day stays while its own page has it
+// at the same price (../lib/off-the-list). Lidl sells nothing online in Greece, so nothing
+// is said about that.
+//
 // What counts as an OFFER is decided in ../lib/lidl-reading.mjs, by the exact days
 // and prices in Lidl's data: a product Lidl has in its shops for some days, or one
 // with a crossed-out price or a promotion text («Μόνο για λίγο»). What has not
@@ -36,10 +40,12 @@ dotenv.config();
 
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
-import { discoverCategoryNumbers, scrapeAllProducts, productId, productPhoto, productTitle } from '../lib/lidl-eshop.mjs';
+import { discoverCategoryNumbers, scrapeAllProducts, productId, productPhoto, productTitle, UA } from '../lib/lidl-eshop.mjs';
 import { finishPaper, paperOffers } from '../lib/lidl-paper.mjs';
 import { offerNow } from '../lib/lidl-reading.mjs';
 import { nameWithPack } from '../lib/lidl-pack.mjs';
+import { askTheirPages, offTheList } from '../lib/off-the-list.mjs';
+import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
 import { NOTE_SEPARATOR } from '../../lib/sticker.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -81,6 +87,36 @@ async function readPaper(products, now, wholeSite) {
     console.log(`   ❌ the printed leaflet was not read: ${e.stack || e.message}`);
     return { ...none, partial: true, warnings: [`The printed leaflet was not read: ${e.message}`] };
   }
+}
+
+/** What an item's own page says of its offer, for lib/off-the-list: its price is all it has. */
+export function readItsPage(html, row) {
+  for (const m of html.matchAll(/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
+    let data;
+    try { data = JSON.parse(m[1]); } catch { continue; }
+    if (data?.['@type'] !== 'Product') continue;
+    const price = [data.offers].flat()[0]?.price;
+    return { code: String(data.sku), soldOut: false, item: Number(price) === row.price ? { price: row.price } : null };
+  }
+  return null;
+}
+
+/** Our offers that Lidl's site does not list, still in their days and at that price on their own pages. */
+async function offTheSite(products) {
+  const { default: prisma } = await import('../../lib/prisma.ts');
+  const listed = new Set(products.map((p) => String(productId(p))));
+  const rows = (await offTheList(prisma, { chain: 'lidl', source: 'leaflet', listed })).filter((r) => r.dated && /^\d+$/.test(r.code));
+  return askTheirPages(rows, {
+    addressOf: (code) => `https://www.lidl-hellas.gr/p/p${code}`, // goes on to the item's page; to the home page when it is gone
+    getPage: async (url) => {
+      const res = await fetchWithBackoff(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'el-GR,el;q=0.9' } }, { label: 'Lidl item page', retries: 1 });
+      if (res.status === 404 || res.status === 410) return null;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.text();
+    },
+    read: readItsPage,
+    wait: () => pace(envInt('PACE_MS', 500)),
+  });
 }
 
 export async function collectLidlOffers({ limit = LIMIT } = {}) {
@@ -131,7 +167,11 @@ export async function collectLidlOffers({ limit = LIMIT } = {}) {
 
   const paper = await readPaper([...byId.values()], now, wholeSite);
   paper.items = paper.items.slice(0, limit);
-  return { items: [...finalOffers, ...paper.items], paper, partial: !wholeSite || paper.partial, warnings: [...extraWarnings, ...paper.warnings] };
+  const gone = wholeSite && !Number.isFinite(limit) ? await offTheSite([...byId.values()]) : { items: [], warnings: [] };
+  // What the printed leaflet still has is among the paper's items already.
+  const printed = new Set(paper.items.map((it) => it.chainItemcode));
+  const items = [...finalOffers, ...paper.items, ...gone.items.filter((it) => !printed.has(it.chainItemcode))];
+  return { items, paper, partial: !wholeSite || paper.partial, warnings: [...extraWarnings, ...paper.warnings, ...gone.warnings] };
 }
 
 export async function runLidlAdapter({ dryRun = DRY_RUN, limit = LIMIT } = {}) {

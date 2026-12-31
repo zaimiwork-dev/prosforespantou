@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { formatPrice, formatUnitPrice } from '@/lib/format-price';
 import { SUPERMARKETS } from '@/lib/constants';
 import { formatShortDate } from '@/lib/expiry-label';
+import { priceCondition } from '@/lib/sticker';
 
 // Cross-chain price table for one product — THE differentiator, so it renders
 // identically everywhere (offer page + product sheet). The row being viewed is
@@ -44,7 +45,7 @@ export function PriceComparison({ offer, comparison, compact = false }) {
         // price is still on the shelf (feed freshness), not when it last
         // moved — the honest "as of" for a stable price.
         ? { id: c.id, price: Number(c.price), sm: chain, isCurrent: false, isShelf: true, asOf: c.checkedAt || c.recordedAt }
-        : { id: c.id, price: Number(c.discountedPrice), sm: chain, isCurrent: false, isShelf: false };
+        : { id: c.id, price: Number(c.discountedPrice), sm: chain, isCurrent: false, isShelf: false, note: priceCondition(c.description) };
     }),
   ].sort((a, b) => a.price - b.price);
   const cheapest = rows[0];
@@ -75,6 +76,7 @@ export function PriceComparison({ offer, comparison, compact = false }) {
                     Κανονική τιμή{row.asOf ? ` · ελέγχθηκε ${formatShortDate(row.asOf)}` : ''}
                   </span>
                 )}
+                {row.note && <span className="pc-normal">{row.note}</span>}
                 {!isCheapest && diff > 0 && <span className="pc-diff">+{formatPrice(diff)}</span>}
               </div>
               <div className="pc-price">{formatPrice(row.price)}</div>

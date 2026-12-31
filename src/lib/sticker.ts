@@ -22,8 +22,9 @@ export function isSizeText(text: string | null | undefined): boolean {
 // by lib/offer-unit withUnitNote), «1+1 Δώρο · 4x35gr». Only a unit or a size
 // after the dot splits.
 export const NOTE_SEPARATOR = ' · ';
+
 export function splitNote(description: string | null | undefined): { sticker: string | null; unit: string | null } {
-  const s = description?.trim();
+  const s = withoutSoldOut(description);
   if (!s) return { sticker: null, unit: null };
   if (isSizeText(s)) return { sticker: null, unit: s };
   const at = s.lastIndexOf(NOTE_SEPARATOR);
@@ -31,7 +32,21 @@ export function splitNote(description: string | null | undefined): { sticker: st
   return isSizeText(unit) ? { sticker: s.slice(0, at), unit } : { sticker: s, unit: null };
 }
 
-// What a price asks for, when not everyone pays it at the till: the store's own
+// Not to be had from the store's e-shop now, still on offer in its shops (2026-12-31: a
+// store takes a sold-out item off its lists, and the offer with it, though the item's own
+// page keeps the price and the leaflet runs on). Written before everything else the offer
+// says, by the importers (scripts/lib/off-the-list), and gone with the first reading that
+// finds the item back on its shelf.
+export const SOLD_OUT_ONLINE = 'Εξαντλημένο online';
+const SOLD_OUT = /^εξαντλημένο\s+online(?:\s*·\s*|$)/i;
+export const isSoldOutOnline = (description: string | null | undefined): boolean => SOLD_OUT.test(description?.trim() ?? '');
+/** What the offer says besides that. */
+export const withoutSoldOut = (description: string | null | undefined): string | null => description?.trim().replace(SOLD_OUT, '') || null;
+export const withSoldOut = (description: string | null | undefined): string =>
+  [SOLD_OUT_ONLINE, withoutSoldOut(description)].filter(Boolean).join(NOTE_SEPARATOR);
+
+// What to know before going for a price: that the e-shop has none left (above), or
+// what it asks for, when not everyone pays it at the till: the store's own
 // programme («Με Lidl Plus, έως 3 συσκευασίες · 1 Kg» → «Με Lidl Plus», «Με ΑΒ
 // Plus · 1+1 Δώρο» → «Με ΑΒ Plus»), or its e-shop («Μόνο online»; My Market's
 // «WEB ONLY», 2026-12-24: a toothbrush at 4,99 € instead of 74,99 € that stands on
@@ -40,8 +55,11 @@ export function splitNote(description: string | null | undefined): { sticker: st
 // comparisons.
 export const ONLINE_ONLY = 'Μόνο online';
 const CONDITION = /^(?:με\s+(?:Lidl|[ΑA][ΒB])\s+Plus|μόνο\s+online)(?=$|\s*[,·])/i;
-export const priceCondition = (description: string | null | undefined): string | null =>
-  description?.trim().match(CONDITION)?.[0] ?? null;
+export function priceCondition(description: string | null | undefined): string | null {
+  const asks = withoutSoldOut(description)?.match(CONDITION)?.[0] ?? null;
+  if (!isSoldOutOnline(description)) return asks;
+  return asks ? `${asks}, εξαντλημένο online` : SOLD_OUT_ONLINE;
+}
 
 /** The name with those words, for a place that has no second line. */
 export function nameWithNote(name: string, description: string | null | undefined): string {

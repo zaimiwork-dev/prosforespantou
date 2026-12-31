@@ -35,6 +35,7 @@ dotenv.config();
 import fs from 'node:fs';
 import path from 'node:path';
 import { unreadStores } from '../lib/alarm.ts';
+import { isSoldOutOnline } from '../lib/sticker.ts';
 import { samePack, sameProvenPack } from '../lib/packaging.ts';
 import { netQuantity, sameNetSize } from '../lib/pack-info.ts';
 import { nameSimilarity, variantConflict, quantityConflict } from '../lib/offer-similarity.ts';
@@ -107,7 +108,7 @@ out();
 const live = await prisma.discount.findMany({
   where: withPublicDealVisibility({ isActive: true, validUntil: { gt: now } }),
   select: {
-    id: true, productName: true, supermarket: true, source: true, chainItemcode: true, productId: true,
+    id: true, productName: true, description: true, supermarket: true, source: true, chainItemcode: true, productId: true,
     discountedPrice: true, originalPrice: true, discountPercent: true, updatedAt: true, validFrom: true,
   },
 });
@@ -141,7 +142,7 @@ for (const [k, rows] of [...feedsLive].sort()) {
   const [chain, source] = k.split('|');
   const run = await prisma.ingestRun.findFirst({ where: { chain, source }, orderBy: { finishedAt: 'desc' } });
   if (!run) { out(`| ${chain} | ${source} | ${rows.length} | — | no run recorded |`); continue; }
-  const missed = rows.filter((d) => d.updatedAt < new Date(run.startedAt.getTime() - 5 * 60e3));
+  const missed = rows.filter((d) => d.updatedAt < new Date(run.startedAt.getTime() - 5 * 60e3) && !isSoldOutOnline(d.description));
   out(`| ${chain} | ${source} | ${rows.length} | ${missed.length} (${pct(missed.length, rows.length)}) | ${ago(run.finishedAt)} ago${run.healthOk ? '' : ', marked partial'} |`);
   if (missed.length > Math.max(20, rows.length * 0.1)) {
     alarming('gone', `${chain}/${source}`, `${missed.length} of ${rows.length} offers shown were NOT in the store's latest run (${ago(run.finishedAt)} ago) — they may have ended.`);
@@ -225,7 +226,7 @@ if (captures.length === 0) {
     const storeBy = new Map(items.map((it) => [it.chainItemcode, it]));
     const ours = await prisma.discount.findMany({
       where: { supermarket: chain, source, isActive: true, validUntil: { gt: now } },
-      select: { id: true, productName: true, chainItemcode: true, discountedPrice: true, originalPrice: true, updatedAt: true },
+      select: { id: true, productName: true, description: true, chainItemcode: true, discountedPrice: true, originalPrice: true, updatedAt: true },
     });
     const oursBy = new Map(ours.map((d) => [d.chainItemcode, d]));
     // An almost empty answer is a site that did not let itself be read.
@@ -239,7 +240,8 @@ if (captures.length === 0) {
       else diff.push({ it, d });
     }
     const missing = [...storeBy.values()].filter((it) => !oursBy.has(it.chainItemcode));
-    const gone = cap.partial ? [] : ours.filter((d) => d.chainItemcode && !storeBy.has(d.chainItemcode));
+    // One we show as «Μη διαθέσιμο online» is not on the store's site, and says so.
+    const gone = cap.partial ? [] : ours.filter((d) => d.chainItemcode && !storeBy.has(d.chainItemcode) && !isSoldOutOnline(d.description));
     const matched = same + diff.length;
     out(`| ${chain} | ${source} | ${items.length} | ${ours.length} | ${same} | ${diff.length} (${pct(diff.length, matched)}) | ${missing.length} | ${cap.partial ? 'n/a (partial read)' : gone.length} |`);
     if (diff.length) details.push(`- **${chain}/${source} different price:** ${ex(diff, ({ it, d }) => `«${short(it.name, 40)}» store ${eur(it.price)}, we ${eur(d.discountedPrice)} (ours from ${ago(d.updatedAt)} ago)`, 10)}`);

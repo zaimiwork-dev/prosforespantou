@@ -97,6 +97,11 @@ first, falling back to `(productId, chain, source)` for legacy rows), writes a
 chain's stale offers for this `source` — **unless the health check tripped**
 (see below).
 
+An offer that is missing from the list is not always over: a store takes an item its
+e-shop has none of off every list. After a **whole** reading the adapter asks the item's
+own page (`lib/off-the-list.mjs`) and adds what is still on offer to `items`, labelled
+«Εξαντλημένο online». Whatever is not in `items` ends.
+
 Two rules that exist because of real incidents:
 
 - **`chainItemcode` is the offer's identity.** A productless offer cannot be

@@ -69,3 +69,11 @@ describe('computeHotScore — stable tie-breaking jitter', () => {
     expect(kvi).toBeGreaterThan(plain);
   });
 });
+
+describe('computeHotScore: sold out online', () => {
+  it('does not lead a list, whatever else speaks for it', () => {
+    const best = { ...base, priceVerdict: 'low', cheapestInCluster: true };
+    expect(computeHotScore({ ...best, description: 'Εξαντλημένο online' })).toBeLessThanOrEqual(computeHotScore(base));
+    expect(computeHotScore({ ...base, description: 'Το κιλό' })).toBe(computeHotScore(base));
+  });
+});

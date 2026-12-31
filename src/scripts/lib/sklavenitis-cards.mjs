@@ -48,6 +48,45 @@ export function saleNote({ name, price, per, unit, about, href }) {
   return per === 'τεμ.' && FRESH.test(href ?? '') ? PER_PIECE_NOTE : null;
 }
 
+// The prices, the same on a card and on the item's own page; null without a price.
+function readPrices($, $box) {
+  const $price = $box.find('.priceProduct [data-price]').first();
+  const price = euros($price.attr('data-price') || $price.text());
+  if (!price || price <= 0) return null;
+  let basePrice = null;
+  let lowest30 = null;
+  $box.find('.priceContainer__detail').each((__, d) => {
+    const t = $(d).text().replace(/\s+/g, ' ');
+    if (/Βασική\s+Τιμή/i.test(t)) basePrice = euros(t.split(':').pop());
+    else if (/Χαμηλότερη\s+Τιμή/i.test(t)) lowest30 = euros(t.split(':').pop());
+  });
+  if (basePrice == null) {
+    const $was = $box.find('.priceProduct .priceContainer__price--init').first();
+    if (/Αρχική\s+τιμή/i.test($was.text())) basePrice = euros($was.text().replace(/Αρχική\s+τιμή/i, ''));
+  }
+  return {
+    price,
+    per: $price.find('.suffix').text().replace(/[/\s]+/g, '') || null,
+    basePrice: basePrice != null && basePrice > price ? basePrice : null,
+    lowest30,
+    unit: $box.find('.priceAnagogis .priceContainer__price:not(.priceContainer__price--init)').first().text()
+      .replace(/Τιμή αναγωγής/i, '').replace(/\s+/g, ' ').trim() || null,
+    onOffer: $price.hasClass('offerPrice') || basePrice != null,
+  };
+}
+
+/**
+ * The item's own page: its prices, soldOut and code; null when this is no page of an item.
+ * A sold-out item leaves every list and keeps its page, price and offer
+ * (22 of 22 read on 2026-12-31: lib/off-the-list).
+ */
+export function parseSklavenitisPage(html) {
+  const $ = loadHtml(html);
+  const sku = $('link[rel="canonical"]').attr('href')?.match(SKU_IN_HREF)?.[1];
+  const prices = readPrices($, $('.productPage__info').first());
+  return sku && prices ? { sku, ...prices, soldOut: html.includes('schema.org/OutOfStock') } : null;
+}
+
 /**
  * [{ sku, name, href, price, per, basePrice, lowest30, unit, about, imageUrl, onOffer }]
  * per is what the price is for, as printed («κιλό», «τεμ.», «συσκ.»). imageUrl is as the page gives it (absolute when site is passed); the
@@ -73,32 +112,12 @@ export function parseSklavenitisCards(html, { site = '' } = {}) {
     const $img = $card.find('.product__img img').first();
     const rawImg = $img.attr('src') || $img.attr('data-src') || null;
     const sku = href.match(SKU_IN_HREF)?.[1] ?? rawImg?.match(SKU_IN_IMAGE)?.[1] ?? null;
-    const $price = $card.find('.priceProduct [data-price]').first();
-    const price = euros($price.attr('data-price') || $price.text());
-    if (!name || !sku || !price || price <= 0) return;
-    let basePrice = null;
-    let lowest30 = null;
-    $card.find('.priceContainer__detail').each((__, d) => {
-      const t = $(d).text().replace(/\s+/g, ' ');
-      if (/Βασική\s+Τιμή/i.test(t)) basePrice = euros(t.split(':').pop());
-      else if (/Χαμηλότερη\s+Τιμή/i.test(t)) lowest30 = euros(t.split(':').pop());
-    });
-    if (basePrice == null) {
-      const $was = $card.find('.priceProduct .priceContainer__price--init').first();
-      if (/Αρχική\s+τιμή/i.test($was.text())) basePrice = euros($was.text().replace(/Αρχική\s+τιμή/i, ''));
-    }
-    const per = $price.find('.suffix').text().replace(/[/\s]+/g, '') || null;
+    const prices = readPrices($, $card);
+    if (!name || !sku || !prices) return;
     const about = $card.find('.product__description').first().text().replace(/\s+/g, ' ').trim() || null;
-    const onOffer = $price.hasClass('offerPrice') || basePrice != null;
-    const unit = $card.find('.priceAnagogis .priceContainer__price:not(.priceContainer__price--init)').first().text()
-      .replace(/Τιμή αναγωγής/i, '').replace(/\s+/g, ' ').trim() || null;
     let imageUrl = absolute(rawImg);
     if (imageUrl && imageUrl.includes('hourglass')) imageUrl = null; // lazy-load placeholder
-    out.push({
-      sku: String(sku), name, href, price, per, about,
-      basePrice: basePrice != null && basePrice > price ? basePrice : null,
-      lowest30, unit, imageUrl, onOffer,
-    });
+    out.push({ sku: String(sku), name, href, about, imageUrl, ...prices });
   });
 
   // Old layout (before 2026-12): the wishlist icon carried data-productsku.
