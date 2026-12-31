@@ -83,6 +83,9 @@ describe('toDealCard', () => {
   it('hides the internal wolt collection label', () => {
     expect(toDealCard({ ...base, source: 'wolt' }).sources).toEqual([]);
     expect(toDealCard({ ...base, sources: ['web', 'leaflet', 'wolt'] }).sources).toEqual(['web', 'leaflet']);
+    // Read from the pictures of the printed leaflet: a leaflet's offer like any other, once.
+    expect(toDealCard({ ...base, source: 'paper' }).sources).toEqual(['leaflet']);
+    expect(toDealCard({ ...base, sources: ['leaflet', 'paper'] }).sources).toEqual(['leaflet']);
   });
 
   it('sends dates as ISO strings and leaves expiry wording to the app', () => {

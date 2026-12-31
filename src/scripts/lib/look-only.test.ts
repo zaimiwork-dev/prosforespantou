@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // CAPTURE_DIR: the daily data check reads the stores and must leave no trace.
 const readers = [
   ...readdirSync('src/scripts/adapters').filter((f) => f.endsWith('.mjs')).map((f) => `src/scripts/adapters/${f}`),
-  'src/scripts/ab-leaflet.mjs', 'src/scripts/dm-leaflet.mjs',
+  'src/scripts/ab-leaflet.mjs', 'src/scripts/dm-leaflet.mjs', 'src/scripts/masoutis-paper.mjs',
 ];
 
 describe('looking at a store writes nothing', () => {

@@ -60,6 +60,17 @@ export async function getCred() {
   return { uid: c.Uid, usl: c.Usl, key: c.Key };
 }
 
+/** Every leaflet and magazine the store shows on its site, with its days. */
+export async function fetchLeaflets(cred) {
+  const res = await fetchWithBackoff('https://www.masoutis.gr/api/masoutis/GetAllPromoWithImages', {
+    method: 'POST',
+    headers: { ...HEADERS, uid: cred.uid, usl: cred.usl, key: cred.key },
+    body: '{}',
+  }, { label: 'Masoutis leaflets' });
+  if (!res.ok) throw new Error(`list of leaflets failed — HTTP ${res.status}`);
+  return res.json();
+}
+
 async function fetchPage(cred, page, list) {
   const body = {
     PassKey: 'Sc@NnSh0p',

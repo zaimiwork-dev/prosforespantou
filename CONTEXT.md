@@ -1,6 +1,6 @@
 # Where the project stands
 
-Last rewritten: 2026-12-30. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
+Last rewritten: 2026-12-31. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
 
 ## Now
 
@@ -38,7 +38,7 @@ Paper leaflets are read by an ordinary program: the PDFs hold real text with its
 
 1. **Σκλαβενίτης without the laptop**, then its other areas: we read the list of one warehouse, ~7,700 products. Until then: VPN off at night.
 2. **The barcode scanner** (`mobile/src/app/scan.tsx`, `lib/barcode-scan.ts`, `/api/v1/barcodes/[code]`) went out on 12-28 and has not been tried on a real phone: camera, bad light, the permission question, the keyboard. After that: what a shopper sees for a code no store publishes.
-3. **The leaflets that are pictures:** My Market's (36 of 42 pages), Μασούτης' and Market In's. Their websites list nearly everything in them; at Μασούτης about 150 printed items, one in six, are not sold online and so are missing. An ordinary text reader comes first, checked by the leaflet's own sums; no AI.
+3. **The leaflets that are pictures.** Μασούτης' is read every day since 12-31 (06:30 UTC, after its catalogue): Windows' own text reader on a GitHub Windows machine (`paper-read.mjs`), then `masoutis-paper.mjs`, source `paper`. An item the site lists keeps the site's price; only the rest comes from paper, with the days printed on it, and only when the leaflet's own sums or two readings agree. December's leaflet: 114 offers added, 182 left out as uncertain. Look at the first real run by hand: the Greek reader's installation, the time on 4 cores. After it, My Market's (36 of 42 pages) and Market In's.
 4. **Prices that fall without any label:** on 12-24 about 800 products stood below their lowest price of the month (ΑΒ 377, Market In 226, Μασούτης 132). «Έπεσε η τιμή» in the app is a decision for the owner; first read ΑΒ's «price marks» in the log of its catalogue run.
 
 Smaller things, when they fit:

@@ -714,7 +714,8 @@ export const forTests = { preloadProductInfo, writeUnchanged, matchItem, writeOf
 
 export async function ingestOffers({ chain, source, items, dryRun = false, showUnmatched = true, extraWarnings = [], partial = false, siteTotal = null }) {
   if (!chain || !SM_MAPPING[chain]) throw new Error(`Unknown chain slug: "${chain}"`);
-  if (source !== 'web' && source !== 'leaflet') throw new Error(`source must be 'web' or 'leaflet', got "${source}"`);
+  // 'paper': only on the printed leaflet, for a store whose site has a leaflet list too (scripts/masoutis-paper).
+  if (!['web', 'leaflet', 'paper'].includes(source)) throw new Error(`source must be 'web', 'leaflet' or 'paper', got "${source}"`);
   if (!Array.isArray(items)) throw new Error('items must be an array');
 
   const report = {

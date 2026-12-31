@@ -24,7 +24,8 @@ import { ingestOffers } from '../lib/ingest-offers.mjs';
 
 await ingestOffers({
   chain: 'masoutis',        // chain slug — see SM_MAPPING in ingest-offers.mjs
-  source: 'web',            // 'web' | 'leaflet'  (which feed this came from)
+  source: 'web',            // 'web' | 'leaflet' | 'paper'  (which feed this came from;
+                            // 'paper' = read off a leaflet that is only pictures, items the site does not list)
   items: [ /* OfferItem[] — see below */ ],
   dryRun: false,            // optional — true = no DB writes, just report
   showUnmatched: true,      // optional — false = unmatched items go ONLY to the

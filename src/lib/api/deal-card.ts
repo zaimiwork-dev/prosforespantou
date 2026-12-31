@@ -26,6 +26,8 @@ export const SITE_ORIGIN = 'https://prosforespantou.gr';
 // Collection-method labels that must not reach a shopper ('wolt' is how a row
 // was scraped, not something the chain published) — same set as the card.
 const USER_FACING_SOURCES = new Set(['web', 'leaflet', 'manual']);
+// How we read a leaflet is our business: an offer of the printed one ('paper') is a leaflet's.
+const shownSource = (s: string): string => (s === 'paper' ? 'leaflet' : s);
 
 export type DealCard = {
   id: string;
@@ -193,7 +195,7 @@ export function toDealCard(row: Row): DealCard {
     validUntil: iso(row.validUntil),
     datesFromSource: Boolean(row.datesFromSource),
     updatedAt: iso(row.updatedAt ?? row.validFrom),
-    sources: rawSources.filter((s) => USER_FACING_SOURCES.has(s)),
+    sources: [...new Set(rawSources.map(shownSource))].filter((s) => USER_FACING_SOURCES.has(s)),
     featured: row.isFeatured ? { label: row.featuredLabel ?? 'Χορηγούμενο' } : null,
     essential: row.essential ?? null,
     sticker: stickerOf(row.description),

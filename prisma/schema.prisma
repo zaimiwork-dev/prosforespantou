@@ -148,7 +148,7 @@ model Discount {
   isFeatured      Boolean  @default(false) @map("is_featured")
   featuredUntil   DateTime? @map("featured_until")
   featuredLabel   String?  @map("featured_label")
-  source          String   @default("web") // "web" | "leaflet" | "manual"
+  source          String   @default("web") // "web" | "leaflet" | "paper" | "manual"
   // Merchandising rank (fylladio-style): KVI/brand/mechanic/% + clicks + recency.
   // Computed at write (src/lib/hotness.ts) and recomputed daily by the
   // recompute-hotness cron. Default sort for the public deal lists.

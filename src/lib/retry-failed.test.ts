@@ -5,6 +5,10 @@ import { jobConclusion, jobCrons, jobTimeouts, neverStarted, pickRetries, schedu
 const job = (name: string, conclusion: string | null, startedAt: string) => ({ name, conclusion, startedAt });
 
 describe('pickRetries', () => {
+  it('starts a leaflet\'s reading and its import together, once', () => {
+    const at = '2026-12-31T07:00:00Z';
+    expect(pickRetries([{ name: 'masoutis-paper-read', conclusion: 'failure', startedAt: at }, { name: 'masoutis-paper', conclusion: 'failure', startedAt: at }])).toEqual(['masoutis-paper']);
+  });
   it('re-runs a job whose latest run failed (12-17 night: DB pool exhausted)', () => {
     expect(pickRetries([
       job('ab-offers', 'failure', '2026-12-17T03:01:00Z'),

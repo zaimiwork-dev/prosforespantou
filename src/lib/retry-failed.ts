@@ -17,7 +17,7 @@ export type JobRun = {
 // Jobs that are not imports, or whose failure IS the signal: never re-run.
 const NEVER = new Set(['retry-failed', 'pipeline-health', 'claude-auth-check']);
 // Job id → the `chain` input that starts it (the same name, except these).
-const INPUT_OF: Record<string, string> = { resolvers: 'resolvers-all' };
+const INPUT_OF: Record<string, string> = { resolvers: 'resolvers-all', 'masoutis-paper-read': 'masoutis-paper' };
 const FAILED = new Set(['failure', 'timed_out']);
 
 /**
@@ -98,7 +98,7 @@ export function neverStarted(jobs: JobRun[], crons: Map<string, string[]>, now: 
     const ran = jobs.some((j) => jobId(j.name) === id && j.conclusion !== 'skipped' && Date.parse(j.startedAt) >= due);
     if (!ran) out.push(INPUT_OF[id] ?? id);
   }
-  return out.sort();
+  return [...new Set(out)].sort();
 }
 
 /**
@@ -119,8 +119,6 @@ export function pickRetries(jobs: JobRun[], allowed?: Set<string>): string[] {
     if (!prev || j.startedAt > prev.startedAt) latest.set(id, j);
     else if (j.startedAt === prev.startedAt && FAILED.has(j.conclusion ?? '')) latest.set(id, j);
   }
-  return [...latest.entries()]
-    .filter(([, j]) => FAILED.has(j.conclusion ?? ''))
-    .map(([id]) => INPUT_OF[id] ?? id)
-    .sort();
+  // One input can start two jobs (a leaflet's reading and its import): once is enough.
+  return [...new Set([...latest.entries()].filter(([, j]) => FAILED.has(j.conclusion ?? '')).map(([id]) => INPUT_OF[id] ?? id))].sort();
 }

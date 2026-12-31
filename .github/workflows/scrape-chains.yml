@@ -82,7 +82,7 @@ on:
     # (Κρητικός Sunday catalog — retired 2026-11-22, see above)
     - cron: '0 6 * * *'   # daily 06:00 UTC — My Market full catalog (own job since 2026-11-23)
     - cron: '20 6 * * *'  # daily 06:20 UTC — Discount Markt again: its website puts a new week's offers up in the morning
-    - cron: '30 6 * * *'  # daily 06:30 UTC — Masoutis full catalog (site API)
+    - cron: '30 6 * * *'  # daily 06:30 UTC — Masoutis full catalog (site API), then what only its printed leaflet has
     - cron: '0 7 * * *'   # daily 07:00 UTC — Sklavenitis full catalog (category walk, needs PROXY_URL; until then the dev PC runs it daily)
     - cron: '30 7 * * *'  # daily 07:30 UTC — Bazaar again: a new leaflet's prices come up in the course of its first morning (12-15: 73 at 02:30 UTC, 173 more later)
     # Catalogs (= every product's REGULAR price) run DAILY since 2026-11-23 —
@@ -120,6 +120,7 @@ on:
           - masoutis-resolver-only
           - masoutis-offers
           - masoutis-leaflet
+          - masoutis-paper
           - pipeline-health
           - comparison-counts
           - retry-failed
@@ -1931,6 +1932,59 @@ jobs:
           MIRROR_MAX_NEW: '2500'
           MIRROR_CONCURRENCY: '3'
           QUERY_LIMIT: '4000'
+
+  masoutis-paper-read:
+    # Μασούτης' leaflet is pictures. Windows has a text reader (no AI) that Linux has not:
+    # a leaflet that was not read yet is read here once and kept in R2 (2026-12-31,
+    # scripts/paper-read). On most days there is nothing to read and it ends after a look.
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 6 * * *' || github.event.inputs.chain == 'masoutis-paper') }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Is there a leaflet that was not read yet?
+        id: look
+        run: node src/scripts/paper-read.mjs
+        env:
+          ONLY_LOOK: '1'
+      - name: Greek for Windows' text reader
+        if: steps.look.outputs.unread == '1'
+        shell: powershell
+        run: |
+          Set-Service wuauserv -StartupType Manual -ErrorAction SilentlyContinue; Start-Service wuauserv -ErrorAction SilentlyContinue
+          foreach ($name in 'Language.Basic~~~el-GR~0.0.1.0', 'Language.OCR~~~el-GR~0.0.1.0') { Add-WindowsCapability -Online -Name $name -ErrorAction Stop | Out-Null }
+      - name: Read it
+        if: steps.look.outputs.unread == '1'
+        run: node src/scripts/paper-read.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
+  masoutis-paper:
+    # What only the printed leaflet has on offer, not the site (scripts/masoutis-paper).
+    # After the catalogue, which says what the site has; it runs even when one of the two failed.
+    needs: [masoutis-catalog, masoutis-paper-read]
+    if: ${{ !cancelled() && (((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '30 6 * * *' || github.event.inputs.chain == 'masoutis-paper') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: node src/scripts/masoutis-paper.mjs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
   sklavenitis-catalog:
     # Daily 07:00 UTC + manual. Walks sklavenitis.gr's real category tree
