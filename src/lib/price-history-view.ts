@@ -269,7 +269,10 @@ export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.
   const parts: string[] = [];
   const usual = s.shelfUsual ?? s.shelfNow;
   const { times, mostly } = offerHabit(t, now);
-  if (usual != null) parts.push(`${!mostly && isMostlyAt(t, usual, now) ? 'Συνήθως' : 'Κανονική τιμή'} ${fmt(usual)}.`);
+  const often = usual != null && !mostly && isMostlyAt(t, usual, now);
+  // The regular price is the large number of the page already: say only how it moved.
+  const told = usual != null && !often && shown != null && Math.abs(shown - usual) < EPS;
+  if (usual != null && !told) parts.push(`${often ? 'Συνήθως' : 'Κανονική τιμή'} ${fmt(usual)}.`);
 
   // Each claim dates from ITS OWN first observation (lead review 2026-11-13:
   // an offer seen in April must not date a shelf move first read in November).
@@ -289,9 +292,9 @@ export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.
     if (before && seenLow) parts.push(seenLow);
   } else if (s.shelfChangePct != null && Math.abs(s.shelfChangePct) >= 1 && shelfSince) {
     const up = s.shelfChangePct > 0;
-    parts.push(`Η κανονική τιμή ${up ? 'ανέβηκε' : 'έπεσε'} ${Math.round(Math.abs(s.shelfChangePct))}% από τον ${formatMonthFrom(shelfSince, now)}.`);
+    parts.push(`${told ? (up ? 'Ανέβηκε' : 'Έπεσε') : `Η κανονική τιμή ${up ? 'ανέβηκε' : 'έπεσε'}`} ${Math.round(Math.abs(s.shelfChangePct))}% από τον ${formatMonthFrom(shelfSince, now)}.`);
   } else if (t.shelf.length > 0 && s.shelfChanges === 0 && shelfSince && now - ms(shelfSince) >= 14 * DAY) {
-    parts.push(`Η κανονική τιμή δεν έχει αλλάξει από τον ${formatMonthFrom(shelfSince, now)}.`);
+    parts.push(`${told ? 'Δεν' : 'Η κανονική τιμή δεν'} έχει αλλάξει από τον ${formatMonthFrom(shelfSince, now)}.`);
   } else if (seenLow && !s.currentIsLowest && (s.currentPrice == null || low!.price < s.currentPrice - EPS)) {
     parts.push(seenLow);
   }

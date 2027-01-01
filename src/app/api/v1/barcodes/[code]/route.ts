@@ -9,6 +9,7 @@ import prisma from '@/lib/prisma';
 import { findScanned } from '@/lib/barcode-scan';
 import { resolveImage } from '@/lib/api/deal-card';
 import { ok, fail, rateLimited, timed } from '@/lib/api/respond';
+import { properWords } from '@/lib/proper-words';
 
 const Params = z.object({ code: z.string().regex(/^(\d{8}|\d{12,14})$/) });
 
@@ -23,7 +24,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ code: string }>
     return timed(ok({
       code,
       // Photo made absolute: the app has no origin to resolve a site path against.
-      items: found.map((f) => ({ ...f.item, imageUrl: resolveImage({ imageUrl: f.item.imageUrl }), prices: f.prices })),
+      items: found.map((f) => ({ ...f.item, name: properWords(f.item.name), imageUrl: resolveImage({ imageUrl: f.item.imageUrl }), prices: f.prices })),
     }), { db: performance.now() - t0 });
   } catch (error) {
     Sentry.captureException(error);

@@ -62,6 +62,17 @@ describe('headlineFor — the lead sentence', () => {
     expect(headlineFor(steady, fmt, NOW).sentence).toBe('Συνήθως 2,57 €. Η κανονική τιμή δεν έχει αλλάξει από τον Οκτώβριο.');
     const fresh = tl({ promos: [], shelf: [{ from: iso(5), to: iso(0), price: 2.57 }] }, { promoCount: 0, lowest: null });
     expect(headlineFor(fresh, fmt, NOW).sentence).toBe('Κανονική τιμή 2,57 €.');
+    // The page shows that very price in large numbers: nothing is said twice.
+    expect(headlineFor(fresh, fmt, NOW, 2.57).sentence).toBeNull();
+    expect(headlineFor(fresh, fmt, NOW, 1.99).sentence).toBe('Κανονική τιμή 2,57 €.');
+  });
+
+  it('says only how the price moved when the regular price is the one on the page', () => {
+    const moved = (pct: number, shown?: number) =>
+      headlineFor(tl({ promos: [], shelf: [{ from: iso(80), to: iso(40), price: 2.2 }, { from: iso(40), to: iso(0), price: 2.57 }] }, { promoCount: 0, shelfChangePct: pct, shelfChanges: 1 }), fmt, NOW, shown).sentence;
+    expect(moved(16.8)).toMatch(/^Κανονική τιμή 2,57 €\. Η κανονική τιμή ανέβηκε 17% από τον /);
+    expect(moved(16.8, 2.57)).toMatch(/^Ανέβηκε 17% από τον /);
+    expect(moved(-16.8, 2.57)).toMatch(/^Έπεσε 17% από τον /);
   });
 
   it('names the lowest only when it is lower than today', () => {

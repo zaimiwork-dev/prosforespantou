@@ -7,9 +7,12 @@
 // Opened from «Όλα τα προϊόντα», a watch in Λίστα › Ειδοποιήσεις, or a push.
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { ProductPhoto } from '@/components/product-photo';
+import { ChainLogo, ProductPhoto } from '@/components/product-photo';
+import { packLine } from '@/components/offer/page-words';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { atChain } from '@shared/list-basket';
+import { offerUnitPrice } from '@shared/offer-unit';
+import { packAtEnd, prettySize } from '@shared/pack-info';
 import { api, ApiError, type ItemResponse, type PricePoint } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
@@ -76,9 +79,16 @@ export default function ItemScreen() {
   const best = prices[0];
   const nameOf = (id: string) => chains.find((c) => c.id === id)?.name ?? id;
   const onOffer = prices.some((p) => p.kind === 'offer');
-  const meta = [item.brand, item.unitInfo].filter((s) => s && s !== '-').join(' · ');
   const own = prices.find((p) => p.chain === item.chain) ?? null;
   const ownPrice = own?.price ?? best?.price ?? null;
+  // Name, then «1kg · 0,85 €/κιλό», as on the offer's page; the maker only when the name leaves it out.
+  const { title, size } = packAtEnd(item.name);
+  const says = (word: string) => item.name.toLocaleLowerCase('el').includes(word.toLocaleLowerCase('el'));
+  const maker = item.brand && item.brand !== '-' && !says(item.brand) ? item.brand : '';
+  const pack = packLine({ name: item.name, price: ownPrice ?? 0, size: prettySize(size) ?? (item.unitInfo !== '-' ? item.unitInfo : null), sticker: null, unit: ownPrice === null ? null : offerUnitPrice({ name: item.name, price: ownPrice }) }, false);
+  const line = [maker, pack].filter(Boolean).join(' · ');
+  const store = chains.find((c) => c.id === item.chain);
+  const others = prices.filter((p) => p !== own);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -90,52 +100,42 @@ export default function ItemScreen() {
         <ProductPhoto large uri={item.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
       </View>
 
-      <Text style={styles.name} accessibilityRole="header">{item.name}</Text>
-      {meta ? <Text style={styles.size}>{meta}</Text> : null}
-
-      {/* The big price is THIS store's, matching the store in the top bar; a
-          cheaper store gets its own line. «ΑΠΟ 3,90 € στο My Market» under a
-          «Μασούτης» bar read as a wrong price to three testers (rounds 4–5). */}
-      {own ? (
-        <>
-          <Text style={styles.priceLabel}>ΤΙΜΗ {atChain(item.chain, nameOf(item.chain)).toLocaleUpperCase('el')}</Text>
-          <Text style={styles.price}>{formatPrice(own.price)}</Text>
-          {own.kind === 'offer' ? <Text style={styles.where}>σε προσφορά</Text> : null}
-          {best && best.chain !== item.chain && best.price < own.price - 0.004 ? (
-            <Text style={styles.cheaper}>
-              Φθηνότερα: {formatPrice(best.price)} {atChain(best.chain, nameOf(best.chain))}{best.kind === 'offer' ? ' (σε προσφορά)' : ''}
-            </Text>
-          ) : null}
-        </>
-      ) : best ? (
-        <>
-          <Text style={styles.priceLabel}>{prices.length > 1 ? 'ΑΠΟ' : 'ΤΙΜΗ'}</Text>
-          <Text style={styles.price}>{formatPrice(best.price)}</Text>
-          <Text style={styles.where}>
-            {atChain(best.chain, nameOf(best.chain))}{best.kind === 'offer' ? ' · σε προσφορά' : ''}
-          </Text>
-        </>
+      {/* Which store, what, how much, as on the offer's page (owner 2027-01-01). Without a price
+          of this store the price below names its own. */}
+      {own && store ? (
+        <View style={styles.store}>
+          {store.logoUrl ? <ChainLogo uri={store.logoUrl} style={styles.storeLogo} /> : null}
+          <Text style={styles.storeName}>{store.name}</Text>
+        </View>
       ) : null}
-      {!onOffer ? (
-        <Text style={styles.note}>
-          Δεν είναι σε προσφορά αυτή τη στιγμή. Πάτησε την καρδιά για να μάθεις μόλις μπει σε προσφορά σε οποιοδήποτε κατάστημα.
-        </Text>
+      <Text style={styles.name} accessibilityRole="header">{title || item.name}</Text>
+      {line ? <Text style={styles.size}>{line}</Text> : null}
+      {ownPrice !== null ? (
+        <View style={styles.priceRow}>
+          {!own && prices.length > 1 ? <Text style={styles.where}>από</Text> : null}
+          <Text style={[styles.price, (own ?? best).kind === 'offer' && styles.priceSale]}>{formatPrice(ownPrice)}</Text>
+          {own ? null : <Text style={styles.where}>{atChain(best.chain, nameOf(best.chain))}</Text>}
+        </View>
       ) : null}
+      {(own ?? best)?.kind === 'offer' ? <Text style={styles.offerTag}>Σε προσφορά</Text> : null}
+      {!onOffer ? <Text style={styles.note}>Δεν είναι σε προσφορά. Με την καρδιά σε ειδοποιούμε μόλις μπει.</Text> : null}
 
       <ItemActions chain={item.chain} code={item.code} name={item.name} own={own} imageUrl={item.imageUrl} productId={item.productId} />
 
       <View style={styles.section}>
-        <Text style={styles.h2} accessibilityRole="header">Τιμές ανά κατάστημα</Text>
+        <Text style={styles.h2} accessibilityRole="header">{own ? 'Σε άλλα καταστήματα' : 'Τιμές'}</Text>
         {prices.length === 0 ? (
           <Text style={styles.empty}>Δεν έχουμε σημερινή τιμή για αυτό το προϊόν.</Text>
+        ) : others.length === 0 ? (
+          <Text style={styles.empty}>Δεν βρήκαμε το ίδιο προϊόν σε άλλο κατάστημα ακόμα</Text>
         ) : (
-          <PriceRows prices={prices} self={{ chain: item.chain, code: item.code }} />
+          <PriceRows prices={prices} self={{ chain: item.chain, code: item.code, name: item.name }} />
         )}
       </View>
 
       {timeline && timeline.quality !== 'none' && ownPrice != null ? (
         <View style={styles.section}>
-          <Text style={styles.h2} accessibilityRole="header">Ιστορικό τιμής{prices.length > 1 ? ` · ${nameOf(item.chain)}` : ''}</Text>
+          <Text style={styles.h2} accessibilityRole="header">Ιστορικό τιμής{own ? '' : ` · ${nameOf(item.chain)}`}</Text>
           <PriceHistory timeline={timeline} price={ownPrice} />
         </View>
       ) : null}
@@ -199,9 +199,8 @@ function ItemActions({ chain, code, name, own, imageUrl, productId }: {
 // that offer; a regular price opens that store's item (when the server sends
 // its code and it is not this page). The store's own name runs full width
 // under the store and price, never cut (persona test r8, Ελένη).
-function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { chain: string; code: string } }) {
+function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { chain: string; code: string; name: string } }) {
   const T = useType();
-  const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
   // «Μόνο τα καταστήματά μου»: their stores + one cheaper store elsewhere, the
@@ -212,23 +211,29 @@ function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { 
   if (prices.length === 0) return null;
   const cheapest = prices[0].price;
   const same = sameEverywhere(allPrices);
+  const mixed = allPrices.some((p) => p.kind === 'offer');
+  // The size stands under the product's name; on the rows only when the packs differ, as on the offer's page.
+  const sizes = allPrices.map((p) => prettySize(packAtEnd(p.name ?? self.name).size));
+  const samePack = sizes.every((s) => s && s === sizes[0]);
   return (
-    <View style={styles.list}>
+    <View>
+      {same ? <Text style={styles.sameLine}>{SAME_PRICE}</Text> : null}
+      <View style={styles.list}>
       {prices.map((row, i) => {
         const chain = chains.find((c) => c.id === row.chain);
         const name = chain?.name ?? row.chain;
         const isBest = prices.length > 1 && !same && row.price - cheapest < 0.005;
         const diff = row.price - cheapest;
+        const isSelf = row.chain === self.chain && (!row.code || row.code === self.code);
         const body = (
           <>
             <View style={styles.top}>
-              <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+              {chain?.logoUrl ? <ChainLogo uri={chain.logoUrl} style={styles.logo} /> : <View style={styles.logo} />}
               <View style={styles.mid}>
                 <Text style={styles.chain}>{name}</Text>
-                {isBest || same ? <Text style={styles.best}>{same ? SAME_PRICE : 'Φθηνότερα'}</Text> : null}
-                <Text style={row.kind === 'offer' ? styles.offerTag : styles.shelfTag}>
-                  {row.kind === 'offer' ? 'Σε προσφορά' : 'Κανονική τιμή'}
-                </Text>
+                {isBest ? <Text style={styles.best}>Φθηνότερα</Text> : null}
+                {isSelf ? <Text style={styles.current}>Αυτό το προϊόν</Text> : null}
+                {row.kind === 'offer' ? <Text style={styles.offerTag}>Σε προσφορά</Text> : mixed ? <Text style={styles.shelfTag}>Κανονική τιμή</Text> : null}
               </View>
               <View style={styles.right}>
                 <Text style={styles.rowPrice}>{formatPrice(row.price)}</Text>
@@ -237,10 +242,10 @@ function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { 
             </View>
             {/* The store's own name for it, so the shopper can see it is the same
                 product and size (round 5, a dietitian checking every row). */}
-            {row.name ? <Text style={styles.rowName}>{row.name}</Text> : null}
+            {row.name && !isSelf ? <Text style={styles.rowName}>{samePack ? packAtEnd(row.name).title || row.name : row.name}</Text> : null}
           </>
         );
-        const rowStyle = [styles.row, isBest && styles.rowBest];
+        const rowStyle = [styles.row, i > 0 && styles.rowLine];
         const open =
           row.kind === 'offer' && row.offerId
             ? () => router.push({ pathname: '/offer/[id]', params: { id: row.offerId as string } })
@@ -262,6 +267,7 @@ function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { 
           </View>
         );
       })}
+      </View>
       {hidden > 0 ? (
         <Pressable onPress={() => setShowAll(true)} accessibilityRole="button" style={styles.showAll}>
           <Text style={styles.showAllText}>{hidden === 1 ? 'Δες και 1 ακόμα κατάστημα' : `Δες και τα άλλα ${hidden} καταστήματα`}</Text>
@@ -280,53 +286,42 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     errorText: { ...T.text.body, color: C.ink2, marginTop: Space[2], textAlign: 'center' },
     primary: { marginTop: Space[5], minHeight: 52, justifyContent: 'center', backgroundColor: C.brand, borderRadius: Radius.pill, paddingHorizontal: Space[6] },
     primaryText: { ...T.text.button, color: '#fff' },
-    imagePanel: { backgroundColor: C.imageBg, borderRadius: Radius.lg, borderWidth: 1, borderColor: C.line, padding: Space[4], marginBottom: Space[4] },
-    image: { width: '100%', aspectRatio: 1 },
+    imagePanel: { backgroundColor: C.imageBg, borderRadius: Radius.lg, padding: Space[4], marginBottom: Space[4] },
+    image: { width: '100%', aspectRatio: 1.14 },
     noImage: { backgroundColor: C.bgSoft, borderRadius: Radius.md },
-    name: { fontFamily: Fonts.sans700, fontSize: Math.round(T.title * 1.22), lineHeight: Math.round(T.title * 1.22) + 6, color: C.ink },
-    size: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
-    priceLabel: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.ink3Text, letterSpacing: 0.8, marginTop: Space[5] },
+    store: { flexDirection: 'row', alignItems: 'center', gap: Space[2] },
+    storeLogo: { width: 24, height: 24, borderRadius: 4, backgroundColor: '#fff' },
+    storeName: { ...T.text.bodyStrong, fontFamily: Fonts.sans600, color: C.ink2 },
+    name: { fontFamily: Fonts.sans700, fontSize: Math.round(T.title * 1.22), lineHeight: Math.round(T.title * 1.22) + 6, color: C.ink, marginTop: Space[1] },
+    size: { ...T.text.body, color: C.ink2, marginTop: 2 },
+    priceRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: Space[2], marginTop: Space[2] },
+    priceSale: { color: C.accentText },
     price: { ...T.text.priceLarge, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
-    where: { ...T.text.bodyStrong, color: C.brandText },
-    cheaper: { ...T.text.bodyStrong, color: C.good, marginTop: Space[1] },
-    note: { ...T.text.body, color: C.ink2, marginTop: Space[3] },
+    where: { ...T.text.body, color: C.ink2 },
+    note: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
     section: { marginTop: Space[6] },
     h2: { ...T.text.h2, color: C.ink, marginBottom: Space[3] },
     empty: { ...T.text.body, color: C.ink2 },
-    list: { gap: Space[1] },
+    sameLine: { ...T.text.bodyStrong, color: C.good, marginBottom: Space[2] },
+    list: { backgroundColor: C.surface, borderRadius: Radius.lg, paddingHorizontal: Space[3] },
     showAll: { marginTop: Space[3], minHeight: 52, paddingHorizontal: Space[4], paddingVertical: Space[2], alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface },
     showAllText: { ...T.text.button, color: C.brandText, textAlign: 'center' },
-    row: {
-      minHeight: 64,
-      gap: Space[1],
-      borderRadius: Radius.md,
-      borderWidth: 1,
-      borderColor: 'transparent',
-      paddingHorizontal: Space[3],
-      paddingVertical: Space[3],
-    },
-    rowBest: {
-      backgroundColor: C.surface,
-      borderColor: C.line,
-      shadowColor: '#1C2A22',
-      shadowOpacity: 0.12,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 },
-      elevation: 3,
-    },
+    row: { minHeight: 56, paddingVertical: Space[2] + 2 },
+    rowLine: { borderTopWidth: 1, borderTopColor: C.line },
     pressed: { opacity: 0.85 },
     top: { flexDirection: 'row', alignItems: 'center', gap: Space[3] },
-    dot: { width: 12, height: 12, borderRadius: 6 },
+    logo: { width: 28, height: 28, borderRadius: 4, backgroundColor: '#fff' },
     mid: { flex: 1, gap: 2 },
     chain: { ...T.text.title, fontFamily: Fonts.sans700, color: C.ink },
     best: { ...T.text.badge, color: C.good },
-    // Lined up with the store name (dot 12 + gap).
-    rowName: { ...T.text.secondary, color: C.ink3Text, marginLeft: 12 + Space[3] },
+    // Lined up with the store name (logo 28 + gap).
+    rowName: { ...T.text.caption, color: C.ink3Text, marginLeft: 28 + Space[3] },
     offerTag: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
     shelfTag: { ...T.text.secondary, color: C.ink3Text },
+    current: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.brandText },
     right: { alignItems: 'flex-end' },
-    rowPrice: { ...T.text.price, color: C.ink, fontVariant: ['tabular-nums'] },
-    diff: { ...T.text.secondary, color: C.ink3Text },
+    rowPrice: { ...T.text.price, fontSize: Math.round(T.text.price.fontSize * 0.85), color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+    diff: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
     actions: { flexDirection: 'row', alignItems: 'center', gap: Space[2], marginTop: Space[4] },
     listBtn: {
       flex: 1, minWidth: 0, height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Space[2],

@@ -6,11 +6,11 @@
 // prices: every price we can prove today — the item's own store (its live
 // offer, else its fresh regular price) and the comparison sheet's rows at
 // other stores (lib/list-prices loadItemPrices: barcode cluster + item links),
-// cheapest first. timeline: the item's price history at its own store.
+// cheapest first. timeline: the item's price history at its own store, while it has it.
 import { loadItemPrices } from '@/lib/list-prices';
 import { getPriceTimeline } from '@/actions/get-price-timeline';
 import type { PricePoint } from '@/lib/watch-alerts';
-import { itemHead, onePerStore, type ItemHead } from './item-view-core';
+import { historyOf, itemHead, onePerStore, type ItemHead } from './item-view-core';
 
 export { onePerStore };
 
@@ -38,5 +38,5 @@ export async function loadItemView(prisma: Reader, chain: string, code: string):
     getPriceTimeline(mapping.productId, { supermarket: chain, chainItemcode: code }),
   ]);
   const now = prices[`${chain}#${code}`];
-  return { item: itemHead(mapping, now?.name), prices: onePerStore(now?.points ?? []), timeline };
+  return { item: itemHead(mapping, now?.name), prices: onePerStore(now?.points ?? []), timeline: historyOf(chain, now?.points ?? [], timeline) };
 }

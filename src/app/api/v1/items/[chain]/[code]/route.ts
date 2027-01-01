@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ chain: string; 
       // Photo made absolute: the app has no origin to resolve a site path against.
       item: { ...view.item, name: properWords(view.item.name), imageUrl: resolveImage({ imageUrl: view.item.imageUrl }) },
       // Cheapest first; kind 'offer' rows carry the offer id to open.
-      prices: view.prices,
+      prices: view.prices.map((p) => (p.name ? { ...p, name: properWords(p.name) } : p)),
       timeline: view.timeline,
     }), { db: performance.now() - t0 });
   } catch (error) {

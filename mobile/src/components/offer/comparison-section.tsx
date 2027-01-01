@@ -15,7 +15,7 @@ import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { ChainLogo } from '@/components/product-photo';
 import { useSettings } from '@/lib/settings';
-import { behind, byBest, cheapestWord, claimsOf, sameMeasure, scopeComparison } from './comparison-scope';
+import { behind, byBest, cheapestWord, claimsOf, SAME_PRICE, sameEverywhere, sameMeasure, scopeComparison } from './comparison-scope';
 import { eachWithGift, offerUnitPrice } from '@shared/offer-unit';
 import { packAtEnd, prettySize } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
@@ -83,6 +83,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
   // Claims are about every store, the hidden ones too: «Φθηνότερο εδώ κατά 0,11 €»
   // became 0,01 € when a store the shopper had left out came in (persona test r10).
   const { lead } = claimsOf(allRows, ended);
+  const same = !ended && sameEverywhere(allRows);
   // «3,75 €/κιλό» on every row says the same thing seven times when the packs are equal.
   const samePack = allRows.every((r) => r.size !== null && r.size === allRows[0].size);
 
@@ -103,6 +104,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
 
   return (
     <View>
+      {same ? <Text style={styles.leadLine}>{SAME_PRICE}</Text> : null}
       {lead >= 0.01 ? <Text style={styles.leadLine}>Φθηνότερο εδώ κατά {formatPrice(lead)}</Text> : null}
       <View style={styles.list}>
       {rows.map((row, i) => {
@@ -110,7 +112,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
         const name = chain?.name ?? row.chain ?? '';
         // Ties share the tag: 8,32 € at two chains are both the cheapest, and
         // naming only one would send the shopper to it for no reason.
-        const best = cheapestWord(row, allRows, ended);
+        const best = same ? null : cheapestWord(row, allRows, ended);
         const diff = behind(row, rows, ended);
         // The store's product name runs the row's full width under the store
         // and price (beside the price it wrapped to 9 lines in large text).

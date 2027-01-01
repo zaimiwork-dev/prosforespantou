@@ -3,6 +3,7 @@
 // (lib/barcode-scan), so a scanned product shows what its page will show.
 import { nameByKilo, PER_KILO_NOTE } from './offer-unit.ts';
 import { shownSize } from './pack-info.ts';
+import type { PriceTimeline } from './price-timeline.ts';
 import type { PricePoint } from './watch-alerts.ts';
 
 export type ItemHead = {
@@ -50,3 +51,11 @@ export function onePerStore(points: PricePoint[]): PricePoint[] {
   }
   return [...best.values()].sort((a, b) => a.price - b.price);
 }
+
+/**
+ * The store's history, only while the store itself has a price today. Without one the graph ended
+ * at the cheapest price of ANOTHER store as its own «Σήμερα» (Kinder Bueno at Μασούτης, 3,98 € of
+ * ΑΒ, 2027-01-01). Said by the server, so installed apps draw it right too.
+ */
+export const historyOf = (chain: string, prices: Pick<PricePoint, 'chain'>[], timeline: PriceTimeline): PriceTimeline =>
+  prices.some((p) => p.chain === chain) ? timeline : { ...timeline, quality: 'none' };
