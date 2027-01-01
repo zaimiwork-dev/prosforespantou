@@ -1,4 +1,5 @@
 import { LegalLayout, H2 } from '@/components/LegalLayout';
+import { CONTACT_MAIL } from '@/lib/contact';
 
 export const metadata = {
   title: 'Όροι Χρήσης',
@@ -80,7 +81,7 @@ export default function TermsPage() {
       <div id="epikoinonia" style={{ scrollMarginTop: 90 }}><H2>9. Επικοινωνία</H2></div>
       <p>
         Για ερωτήσεις σχετικά με τους όρους:{' '}
-        <a href="mailto:zaimiwork@gmail.com" style={{ color: '#009de0' }}>zaimiwork@gmail.com</a>.
+        <a href={`mailto:${CONTACT_MAIL}`} style={{ color: '#009de0' }}>{CONTACT_MAIL}</a>.
       </p>
     </LegalLayout>
   );

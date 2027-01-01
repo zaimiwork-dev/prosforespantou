@@ -1,8 +1,11 @@
 import { LegalLayout, H2 } from '@/components/LegalLayout';
+import { CONTACT_MAIL } from '@/lib/contact';
 
 export const metadata = {
   title: 'Πολιτική απορρήτου',
   description: 'Ποια δεδομένα επεξεργάζεται η εφαρμογή Προσφορές Παντού, για ποιο σκοπό, πόσο τα κρατάμε και ποια είναι τα δικαιώματά σου (GDPR).',
+  // Names a person, as the law asks: one tap from every page, not a search result.
+  robots: { index: false, follow: true },
 };
 
 // App-first (owner 2026-12-13: «the privacy page must be for the app»; it is
@@ -34,7 +37,7 @@ const PROFILE_SYNC = process.env.NEXT_PUBLIC_PROFILE_SYNC === '1';
 const A = ({ href, children }) => (
   <a href={href} style={{ color: '#009de0' }}>{children}</a>
 );
-const MAIL = <A href="mailto:zaimiwork@gmail.com">zaimiwork@gmail.com</A>;
+const MAIL = <A href={`mailto:${CONTACT_MAIL}`}>{CONTACT_MAIL}</A>;
 
 export default function PrivacyPage() {
   return (

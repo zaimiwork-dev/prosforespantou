@@ -1,4 +1,5 @@
 import { LegalLayout, H2 } from '@/components/LegalLayout';
+import { CONTACT_MAIL } from '@/lib/contact';
 
 export const metadata = {
   title: 'Πολιτική Cookies',
@@ -180,8 +181,8 @@ export default function CookiesPage() {
       </p>
 
       <p style={{ marginTop: 24, fontSize: 13, color: '#777' }}>
-        Υπεύθυνος επεξεργασίας: το φυσικό πρόσωπο Σίλβι Ζαΐμι. Επικοινωνία:{' '}
-        <a href="mailto:zaimiwork@gmail.com" style={{ color: '#009de0' }}>zaimiwork@gmail.com</a>.
+        Υπεύθυνος επεξεργασίας: δες την <a href="/aporrito" style={{ color: '#009de0' }}>Πολιτική Απορρήτου</a>. Επικοινωνία:{' '}
+        <a href={`mailto:${CONTACT_MAIL}`} style={{ color: '#009de0' }}>{CONTACT_MAIL}</a>.
       </p>
     </LegalLayout>
   );
