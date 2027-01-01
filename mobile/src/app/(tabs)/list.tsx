@@ -16,6 +16,7 @@ import {
   amountOf,
   buildShareText,
   changeQuantity,
+  endsSoon,
   groupByChain,
   isByKilo,
   isExpired,
@@ -34,6 +35,7 @@ import { ListBasketCard } from '@/components/list-basket-card';
 import { ProductPhoto } from '@/components/product-photo';
 import { WatchesView } from '@/components/watches-view';
 import { GearIcon } from '@/components/home/icons';
+import { useToday } from '@/components/use-coming-back';
 import { useWatches } from '@/lib/alerts';
 import { useListPrices } from '@/lib/list-prices';
 import { useNoteGuesses } from '@/lib/note-guesses';
@@ -65,10 +67,14 @@ export default function ListScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      {/* Settings from here too (persona test r2: a tester looked for the
+      {/* The tab says «Λίστα»: a big title over it took the room of a product (owner
+          2027-01-01). Settings from here too (persona test r2: a tester looked for the
           stores choice on the list, where the store totals are). */}
-      <View style={styles.titleRow}>
-        <Text style={[styles.h1, { flex: 1 }]} accessibilityRole="header">Λίστα</Text>
+      <View style={styles.headRow}>
+        <View style={styles.segment} accessibilityRole="tablist">
+          <SegmentButton label={`Λίστα${items.length ? ` (${items.length})` : ''}`} selected={tab === 'list'} onPress={() => setTab('list')} />
+          <SegmentButton label={`Αγαπημένα${favCount ? ` (${favCount})` : ''}`} selected={tab === 'favourites'} onPress={() => setTab('favourites')} />
+        </View>
         <Pressable
           onPress={() => router.push('/settings')}
           accessibilityRole="button"
@@ -76,10 +82,6 @@ export default function ListScreen() {
           style={({ pressed }) => [styles.gear, pressed && { opacity: 0.7 }]}>
           <GearIcon size={26} color={C.brandText} />
         </Pressable>
-      </View>
-      <View style={styles.segment} accessibilityRole="tablist">
-        <SegmentButton label={`Λίστα${items.length ? ` (${items.length})` : ''}`} selected={tab === 'list'} onPress={() => setTab('list')} />
-        <SegmentButton label={`Αγαπημένα${favCount ? ` (${favCount})` : ''}`} selected={tab === 'favourites'} onPress={() => setTab('favourites')} />
       </View>
       {!loaded ? (
         <View style={styles.center}>
@@ -228,13 +230,13 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
       });
     });
 
-  // In large text the pinned panel covered ~60 % of the screen (round 5): there
-  // it keeps only the total and the buttons; these lines go under the list.
+  const leftNote = anyChecked && left < total - 0.004 ? (
+    <Text style={styles.totalNote}>Απομένουν {formatPrice(left)} · έχεις πάρει {formatPrice(total - left)}</Text>
+  ) : null;
+  // Under the list: pinned at the bottom they took the room of a product, and in large
+  // text ~60 % of the screen (round 5).
   const footNotes = (
     <>
-          {anyChecked && left < total - 0.004 ? (
-            <Text style={styles.totalNote}>Απομένουν {formatPrice(left)} · έχεις πάρει {formatPrice(total - left)}</Text>
-          ) : null}
           {offers.length > 0 && notes.length > 0 ? (
             // Say what the total leaves out (persona test r3: «14,83 €» without
             // the milk and coffee she had written, and nothing said so).
@@ -308,35 +310,36 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
             </View>
           </View>
         ) : null}
+        {/* At the end of the list, where the shopping ends; pinned it took the room of a product. */}
+        {checkedCount > 0 ? (
+          <Pressable style={styles.deleteBtn} onPress={deleteChecked} accessibilityRole="button">
+            <Text style={styles.deleteBtnText}>Διαγραφή επιλεγμένων</Text>
+          </Pressable>
+        ) : null}
         {/* Under the list, not above it: the store card pushed a 76-year-old
             tester's own lines (ψωμί, αυγά) off the screen (round 5). */}
         {offers.length > 0 ? <ListBasketCard comparison={basket.offersOnly} items={offers} unpriced={notes.length} /> : null}
-        {large ? <View style={{ gap: 4 }}>{footNotes}</View> : null}
+        <View style={{ gap: 4 }}>
+          {large ? leftNote : null}
+          {footNotes}
+        </View>
       </ScrollView>
 
       <View style={styles.footer}>
-        {offers.length > 0 ? (
-          <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Συνολικό κόστος</Text>
-            <Text style={styles.totalValue}>{formatPrice(total)}</Text>
-          </View>
-        ) : null}
-        {large ? null : footNotes}
+        <View style={styles.footRow}>
+          {offers.length > 0 ? (
+            <View style={styles.flex}>
+              <Text style={styles.totalLabel}>Σύνολο</Text>
+              <Text style={styles.totalValue}>{formatPrice(total)}</Text>
+            </View>
+          ) : null}
+          <Pressable style={[styles.footBtn, offers.length === 0 && styles.flex]} onPress={share} accessibilityRole="button">
+            <Text style={styles.footBtnText}>Κοινοποίηση</Text>
+          </Pressable>
+        </View>
+        {large ? null : leftNote}
         {shareNote === 'copied' ? <Text style={styles.footInfo}>Η λίστα αντιγράφηκε. Επικόλλησέ την σε ένα μήνυμα.</Text> : null}
         {shareNote === 'failed' ? <Text style={styles.footNote}>Δεν άνοιξε η κοινοποίηση. Δοκίμασε ξανά.</Text> : null}
-        <View style={styles.footActions}>
-          <Pressable style={[styles.footBtn, styles.footBtnPrimary]} onPress={share} accessibilityRole="button">
-            <Text style={styles.footBtnPrimaryText}>Κοινοποίηση</Text>
-          </Pressable>
-          {checkedCount > 0 ? (
-            <Pressable
-              style={styles.footBtn}
-              onPress={deleteChecked}
-              accessibilityRole="button">
-              <Text style={styles.footBtnText}>Διαγραφή επιλεγμένων</Text>
-            </Pressable>
-          ) : null}
-        </View>
       </View>
     </View>
   );
@@ -376,44 +379,26 @@ function NoteInput() {
 
 function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
   const T = useType();
+  const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   // «Διάλεξε προϊόν»: turn «γάλα» into a priced offer (owner 2026-12-09).
   const [picking, setPicking] = useState(false);
   return (
     <View style={[styles.item, first && styles.itemFirst]}>
-      <Pressable
-        onPress={() => toggleChecked(item.id)}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: item.checked }}
-        accessibilityLabel={`Το πήρα: ${item.name}`}
-        style={styles.tapBox}>
-        <View style={[styles.box, item.checked && styles.boxOn]}>
-          {item.checked ? (
-            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
-              <Path d="M5 12.5l4.5 4.5L19 7.5" />
-            </Svg>
-          ) : null}
-        </View>
-      </Pressable>
-      <View style={styles.itemBody}>
+      <View style={styles.nameRow}>
+        <CheckCircle item={item} />
         <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={3}>{item.name}</Text>
-        <View style={styles.priceRow}>
-          <Pressable
-            onPress={() => setPicking(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`Διάλεξε προϊόν για «${item.name}»`}
-            style={styles.remove}>
-            <Text style={styles.noteSearch}>Διάλεξε προϊόν</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => remove(item)}
-            accessibilityRole="button"
-            accessibilityLabel={`Αφαίρεση: ${item.name}`}
-            style={styles.remove}>
-            <Text style={styles.removeText}>Αφαίρεση</Text>
-          </Pressable>
-        </View>
+        <Pressable onPress={() => remove(item)} accessibilityRole="button" accessibilityLabel={`Αφαίρεση: ${item.name}`} style={styles.step}>
+          <BinIcon color={C.accentText} />
+        </Pressable>
       </View>
+      <Pressable
+        onPress={() => setPicking(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`Διάλεξε προϊόν για «${item.name}»`}
+        style={styles.pick}>
+        <Text style={styles.noteSearch}>Διάλεξε προϊόν</Text>
+      </Pressable>
       {picking ? <PickProductSheet noteId={item.id} text={item.name} onClose={() => setPicking(false)} /> : null}
     </View>
   );
@@ -421,94 +406,108 @@ function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
 
 function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: CheaperElsewhere }) {
   const T = useType();
+  const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
   const altChain = alt ? chains.find((c) => c.id === alt.chain) : undefined;
   const expired = isExpired(item);
   const byKilo = isByKilo(item);
+  const ends = endsSoon(item, useToday());
   const shelf = shelfRef(item.id);
   const open = () => {
     if (shelf) router.push({ pathname: '/item/[chain]/[code]', params: shelf });
     else router.push({ pathname: '/offer/[id]', params: { id: item.id } });
   };
+  // Two lines a product: what it is, then what it costs beside how many (owner
+  // 2027-01-01). Over four lines each, a phone showed one or two products at a time.
   return (
     <View style={[styles.item, first && styles.itemFirst, expired && styles.itemExpired]}>
-      <Pressable
-        onPress={() => toggleChecked(item.id)}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: item.checked }}
-        accessibilityLabel={`Το πήρα: ${item.name}`}
-        style={styles.tapBox}>
-        <View style={[styles.box, item.checked && styles.boxOn]}>
-          {item.checked ? (
-            <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
-              <Path d="M5 12.5l4.5 4.5L19 7.5" />
-            </Svg>
-          ) : null}
-        </View>
-      </Pressable>
-
-      {/* The photo and the name open the product, as on every other screen (r10). */}
-      <Pressable onPress={open} accessible={false}>
-        <ProductPhoto uri={item.imageUrl} style={styles.thumb} emptyStyle={styles.noThumb} />
-      </Pressable>
-
-      <View style={styles.itemBody}>
-        {/* The size stands last («… Οικογενειακή 425g»): with large letters three lines cut it. */}
-        <Pressable onPress={open} accessibilityRole="link" accessibilityLabel={`Άνοιξε: ${item.name}`}>
-          <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={5}>
-            {item.name}
-          </Text>
+      <View style={styles.nameRow}>
+        <CheckCircle item={item} />
+        {/* The photo and the name open the product, as on every other screen (r10). */}
+        <Pressable onPress={open} accessibilityRole="link" accessibilityLabel={`Άνοιξε: ${item.name}`} style={styles.nameTap}>
+          <ProductPhoto uri={item.imageUrl} style={styles.thumb} emptyStyle={styles.noThumb} />
+          {/* The size stands last («… Οικογενειακή 425g»): with large letters three lines cut it. */}
+          <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={5}>{item.name}</Text>
         </Pressable>
-        <View style={styles.priceRow}>
+      </View>
+      <View style={styles.priceRow}>
+        <View style={styles.priceBox}>
           {expired ? (
             <Text style={styles.expired}>Έληξε</Text>
           ) : (
-            <View>
+            <>
               <Text style={[styles.itemPrice, item.checked && styles.done]}>{formatPrice(item.price * item.quantity)}</Text>
               {/* «3 × 3,98 €»: the line total alone did not say what one costs (round 2). */}
               {byKilo ? (
                 <Text style={styles.each}>{item.quantity > 1 ? `${amountOf(item.quantity, true)} × ${formatPrice(item.price)}` : 'για 1 κιλό'}</Text>
               ) : item.quantity > 1 ? <Text style={styles.each}>{item.quantity} × {formatPrice(item.price)}</Text> : null}
-            </View>
+              {ends && !item.checked ? <Text style={styles.ends}>{ends}</Text> : null}
+            </>
           )}
-          <Pressable
-            onPress={() => remove(item)}
-            accessibilityRole="button"
-            accessibilityLabel={`Αφαίρεση: ${item.name}`}
-            style={styles.remove}>
-            <Text style={styles.removeText}>Αφαίρεση</Text>
-          </Pressable>
         </View>
-        {alt && !expired ? (
-          // An offer there opens that offer; a regular shelf price opens this
-          // item's own page, whose comparison shows it as «Κανονική τιμή».
-          <Pressable
-            onPress={() => {
-              if (alt.kind === 'offer' && alt.offerId) router.push(`/offer/${alt.offerId}`);
-              else open();
-            }}
-            accessibilityRole="link"
-            accessibilityLabel={`Πιο φθηνά ${atChain(alt.chain, altChain?.name ?? alt.chain)}: ${formatPrice(alt.price)}, ${formatPrice(alt.savings)} λιγότερα`}
-            style={styles.cheaper}>
-            <Text style={styles.cheaperText}>
-              {/* The full store name: «στο BZ» was cryptic (round 5). */}
-              Πιο φθηνά {atChain(alt.chain, altChain?.name ?? alt.chain)}: −{formatPrice(alt.savings)}
-            </Text>
-          </Pressable>
-        ) : null}
-        <View style={styles.stepRow}>
-          <View style={styles.stepper}>
-            {/* The last one goes like «Αφαίρεση»: with a way back. */}
-            <StepButton label={`Ένα λιγότερο: ${item.name}`} onPress={() => (item.quantity > 1 ? void changeQuantity(item.id, -1) : remove(item))} minus />
-            <Text style={styles.qty} accessibilityLabel={`Ποσότητα: ${amountOf(item.quantity, byKilo)}`}>
-              {item.quantity}
-            </Text>
-            <StepButton label={`Ένα ακόμα: ${item.name}`} onPress={() => void changeQuantity(item.id, 1)} />
-          </View>
+        <View style={styles.stepper}>
+          {/* The last one goes with a bin in place of the minus, and with a way back. */}
+          {item.quantity > 1 ? (
+            <StepButton label={`Ένα λιγότερο: ${item.name}`} onPress={() => void changeQuantity(item.id, -1)} minus />
+          ) : (
+            <Pressable onPress={() => remove(item)} accessibilityRole="button" accessibilityLabel={`Αφαίρεση: ${item.name}`} style={styles.step}>
+              <BinIcon color={C.accentText} />
+            </Pressable>
+          )}
+          <Text style={styles.qty} accessibilityLabel={`Ποσότητα: ${amountOf(item.quantity, byKilo)}`}>
+            {item.quantity}
+          </Text>
+          <StepButton label={`Ένα ακόμα: ${item.name}`} onPress={() => void changeQuantity(item.id, 1)} />
         </View>
       </View>
+      {alt && !expired ? (
+        // An offer there opens that offer; a regular shelf price opens this
+        // item's own page, whose comparison shows it as «Κανονική τιμή».
+        <Pressable
+          onPress={() => {
+            if (alt.kind === 'offer' && alt.offerId) router.push(`/offer/${alt.offerId}`);
+            else open();
+          }}
+          accessibilityRole="link"
+          accessibilityLabel={`Πιο φθηνά ${atChain(alt.chain, altChain?.name ?? alt.chain)}: ${formatPrice(alt.price)}, ${formatPrice(alt.savings)} λιγότερα`}
+          style={styles.cheaper}>
+          <Text style={styles.cheaperText}>
+            {/* The full store name: «στο BZ» was cryptic (round 5). */}
+            Πιο φθηνά {atChain(alt.chain, altChain?.name ?? alt.chain)}: −{formatPrice(alt.savings)}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
+  );
+}
+
+function CheckCircle({ item }: { item: ListItem }) {
+  const T = useType();
+  const styles = useMemo(() => makeStyles(T), [T]);
+  return (
+    <Pressable
+      onPress={() => toggleChecked(item.id)}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: item.checked }}
+      accessibilityLabel={`Το πήρα: ${item.name}`}
+      style={styles.tapBox}>
+      <View style={[styles.box, item.checked && styles.boxOn]}>
+        {item.checked ? (
+          <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+            <Path d="M5 12.5l4.5 4.5L19 7.5" />
+          </Svg>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+function BinIcon({ color }: { color: string }) {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+    </Svg>
   );
 }
 
@@ -586,22 +585,14 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     noteSearch: { ...T.text.bodyStrong, color: C.brandText },
     screen: { flex: 1, backgroundColor: C.bg },
     flex: { flex: 1 },
-    h1: { ...T.text.hero, color: C.ink, paddingHorizontal: Space[4], paddingTop: Space[4], marginBottom: Space[3] },
-    titleRow: { flexDirection: 'row', alignItems: 'flex-start', paddingRight: Space[2] },
-    gear: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginTop: Space[3] },
-    segment: {
-      flexDirection: 'row',
-      marginHorizontal: Space[4],
-      marginBottom: Space[3],
-      backgroundColor: C.bgSoft,
-      borderRadius: Radius.pill,
-      padding: 4,
-    },
+    headRow: { flexDirection: 'row', alignItems: 'center', paddingTop: Space[2], paddingLeft: Space[4], paddingRight: Space[1], gap: Space[1], marginBottom: Space[1] },
+    gear: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+    segment: { flex: 1, flexDirection: 'row', backgroundColor: C.bgSoft, borderRadius: Radius.pill, padding: 4 },
     segBtn: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, paddingHorizontal: Space[2] },
     segBtnOn: { backgroundColor: C.surface, borderWidth: 1, borderColor: C.line },
     segText: { ...T.text.chip, fontFamily: Fonts.sans600, color: C.ink2, textAlign: 'center' },
     segTextOn: { fontFamily: Fonts.sans700, color: C.brandText },
-    content: { padding: Space[4], paddingBottom: Space[6] },
+    content: { padding: Space[4], paddingTop: Space[3], paddingBottom: Space[6] },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Space[6] },
     emptyTitle: { ...T.text.h2, color: C.ink, textAlign: 'center' },
     emptyText: { ...T.text.body, color: C.ink2, textAlign: 'center', marginTop: Space[2] },
@@ -614,31 +605,32 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     groupName: { ...T.text.title, fontFamily: Fonts.sans900, flex: 1 },
     groupTotal: { ...T.text.title, fontFamily: Fonts.sans900, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     groupCard: { backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, borderTopWidth: 3, overflow: 'hidden' },
-    item: { flexDirection: 'row', alignItems: 'flex-start', padding: Space[3], gap: Space[2], borderTopWidth: 1, borderTopColor: C.line },
+    item: { paddingVertical: 6, paddingRight: Space[2], borderTopWidth: 1, borderTopColor: C.line },
+    nameRow: { flexDirection: 'row', alignItems: 'center' },
+    nameTap: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: Space[2] },
     itemFirst: { borderTopWidth: 0 },
     itemExpired: { opacity: 0.5 },
     tapBox: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
     box: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: C.line2, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface },
     boxOn: { backgroundColor: C.brand, borderColor: C.brand },
-    thumb: { width: 64, height: 64, marginTop: 2, borderRadius: Radius.sm, backgroundColor: C.imageBg },
+    thumb: { width: 48, height: 48, borderRadius: Radius.sm, backgroundColor: C.imageBg },
     noThumb: { backgroundColor: C.bgSoft },
-    itemBody: { flex: 1, minWidth: 0 },
-    itemName: { ...T.text.title, color: C.ink },
+    itemName: { ...T.text.body, fontFamily: Fonts.sans500, color: C.ink, flex: 1, minWidth: 0 },
     done: { textDecorationLine: 'line-through', color: C.ink3Text },
-    itemPrice: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+    itemPrice: { ...T.text.title, fontFamily: Fonts.sans900, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     each: { ...T.text.caption, color: C.ink3Text, fontVariant: ['tabular-nums'] },
     expired: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, color: C.accentText },
-    // Wraps: in large text «Αφαίρεση» ran off the screen (tester 2026-12-22).
-    priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
-    stepRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: Space[1] },
+    ends: { ...T.text.secondary, fontFamily: Fonts.sans700, color: C.accentText },
+    // Under the photo; in large text from the edge, or the price had no room beside the buttons.
+    priceRow: { flexDirection: 'row', alignItems: 'center', gap: Space[2], paddingLeft: T.body > 16 ? Space[3] : 48 },
+    priceBox: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: Space[2] },
     stepper: { flexDirection: 'row', alignItems: 'center', height: 48, borderRadius: 24, backgroundColor: C.bgSoft, borderWidth: 1, borderColor: C.line },
     step: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
     qty: { ...T.text.bodyStrong, fontFamily: Fonts.sans900, minWidth: 28, textAlign: 'center', color: C.ink },
-    remove: { minHeight: 48, justifyContent: 'center', paddingLeft: Space[2] },
-    removeText: { ...T.text.bodyStrong, color: C.accentText },
-    footer: { backgroundColor: C.surface, borderTopWidth: 1, borderTopColor: C.line, padding: Space[4] },
-    totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    totalLabel: { ...T.text.body, color: C.ink2 },
+    pick: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', marginLeft: 48 },
+    footer: { backgroundColor: C.surface, borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: Space[4], paddingVertical: Space[2] },
+    footRow: { flexDirection: 'row', alignItems: 'center', gap: Space[3] },
+    totalLabel: { ...T.text.secondary, color: C.ink2 },
     totalNote: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
     totalValue: { ...T.text.price, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     footNote: { ...T.text.body, color: C.accentText, marginTop: Space[2] },
@@ -646,13 +638,12 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     footInfo: { ...T.text.body, color: C.ink2, marginTop: Space[2] },
     // A text link, not a pill: the column beside the photo is ~200 dp wide and
     // a bordered pill wrapped mid-phrase there.
-    cheaper: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+    cheaper: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingLeft: T.body > 16 ? Space[3] : 48 },
     cheaperText: { ...T.text.secondary, fontFamily: Fonts.sans700, color: C.brandText, textDecorationLine: 'underline' },
-    footActions: { flexDirection: 'row', gap: Space[3], marginTop: Space[3] },
-    footBtn: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface, paddingHorizontal: Space[3] },
-    footBtnPrimary: { backgroundColor: C.brand, borderColor: C.brand },
-    footBtnPrimaryText: { ...T.text.button, color: '#fff', textAlign: 'center' },
-    footBtnText: { ...T.text.button, color: C.brandText, textAlign: 'center' },
+    footBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, backgroundColor: C.brand, paddingHorizontal: Space[5] },
+    footBtnText: { ...T.text.button, color: '#fff', textAlign: 'center' },
+    deleteBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface, paddingHorizontal: Space[3], marginBottom: Space[4] },
+    deleteBtnText: { ...T.text.button, color: C.brandText, textAlign: 'center' },
     favRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, marginBottom: Space[3] },
     favMain: { flex: 1, minHeight: 56, justifyContent: 'center', padding: Space[3] },
     favChain: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },

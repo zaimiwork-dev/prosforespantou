@@ -40,12 +40,12 @@ export async function loadListPrices(
   now: Date = new Date(),
 ): Promise<Record<string, ItemPrices>> {
   if (ids.length === 0) return {};
-  const offers: (LiveOffer & { isActive: boolean; validUntil: Date; product: { barcode: string | null } | null })[] =
+  const offers: (LiveOffer & { isActive: boolean; validUntil: Date; datesFromSource: boolean; product: { barcode: string | null } | null })[] =
     await prisma.discount.findMany({
       where: { id: { in: ids } },
       select: {
         id: true, productId: true, productName: true, supermarket: true, chainItemcode: true,
-        discountedPrice: true, isActive: true, validUntil: true, product: { select: { barcode: true } },
+        discountedPrice: true, isActive: true, validUntil: true, datesFromSource: true, product: { select: { barcode: true } },
       },
     });
   if (offers.length === 0) return {};
@@ -62,11 +62,14 @@ export async function loadListPrices(
 
   const out: Record<string, ItemPrices> = {};
   for (const o of offers) {
+    const live = o.isActive && new Date(o.validUntil).getTime() > now.getTime();
     out[o.id] = {
       chain: o.supermarket,
       price: Number(o.discountedPrice),
-      live: o.isActive && new Date(o.validUntil).getTime() > now.getTime(),
+      live,
       elsewhere: toChainPrices(rivals.get(o.id) ?? []),
+      // Our own bookkeeping date is never told as an end (lib/expiry-label).
+      ...(live && o.datesFromSource ? { until: new Date(o.validUntil).toISOString() } : {}),
     };
   }
   return out;

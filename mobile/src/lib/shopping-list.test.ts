@@ -15,7 +15,7 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 vi.mock('./analytics', () => ({ track: () => {} }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addNote, addToList, amountOf, buildShareText, groupByChain, isByKilo, isExpired, listedQuantity, listName, putBack, putBackAll, removeChecked, removeFromList, replaceNoteWithOffer, replaceNoteWithShelf, shelfRef, toggleChecked, withPriceNow, type ListItem } from './shopping-list';
+import { addNote, addToList, amountOf, buildShareText, endsSoon, groupByChain, isByKilo, isExpired, listedQuantity, listName, putBack, putBackAll, removeChecked, removeFromList, replaceNoteWithOffer, replaceNoteWithShelf, shelfRef, toggleChecked, withPriceNow, type ListItem } from './shopping-list';
 
 const item = (o: Partial<ListItem>): ListItem => ({
   id: 'x', productId: null, name: 'Γάλα', chain: 'ab', price: 2, imageUrl: null,
@@ -95,10 +95,29 @@ describe('withPriceNow', () => {
   });
 
   it('«Αναίρεση» does not save the answer: tomorrow the offer may be running again', async () => {
-    await putBack(withPriceNow(item({ id: 'back' }), now(2, false)), 0);
+    await putBack(withPriceNow(item({ id: 'back' }), { ...now(2, false), until: '2026-11-15T21:59:59Z' }), 0);
     const saved = JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1')) ?? '[]');
     expect(saved.find((i: ListItem) => i.id === 'back')).not.toHaveProperty('ended');
+    expect(saved.find((i: ListItem) => i.id === 'back')).not.toHaveProperty('until');
     await removeFromList('back');
+  });
+});
+
+describe('endsSoon', () => {
+  const noon = Date.parse('2027-01-01T10:00:00Z');
+  const on = (until?: string, live = true) => withPriceNow(item({ validUntil: '2027-01-01T21:59:59Z' }), { chain: 'ab', price: 2, live, elsewhere: [], ...(until ? { until } : {}) });
+
+  it('says today and tomorrow by the day in Athens, nothing later', () => {
+    expect(endsSoon(on('2027-01-01T21:59:59Z'), noon)).toBe('Λήγει σήμερα');
+    expect(endsSoon(on('2027-01-02T21:59:59Z'), noon)).toBe('Λήγει αύριο');
+    expect(endsSoon(on('2027-01-03T21:59:59Z'), noon)).toBeNull();
+  });
+  it('says nothing by the date saved on the phone: the store may have kept the offer longer', () => {
+    expect(endsSoon(item({ validUntil: '2027-01-01T21:59:59Z' }), noon)).toBeNull();
+    expect(endsSoon(on(), noon)).toBeNull();
+  });
+  it('says nothing about an offer that is over', () => {
+    expect(endsSoon(on('2027-01-01T21:59:59Z', false), noon)).toBeNull();
   });
 });
 

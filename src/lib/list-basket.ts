@@ -37,6 +37,9 @@ export type ItemPrices = {
   price: number;
   live: boolean;
   elsewhere: ChainPrice[];
+  // The last moment of a live offer's price (ISO), only when the store itself says it
+  // (added 2027-01-01: the list did not say that a price ends before the shopping).
+  until?: string;
 };
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadItemPrices, loadShelfListPrices, type ListPricesReader } from './list-prices';
+import { loadItemPrices, loadListPrices, loadShelfListPrices, type ListPricesReader } from './list-prices';
 
 const NOW = new Date('2026-12-25T10:00:00Z');
 const day = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
@@ -32,6 +32,21 @@ describe("loadItemPrices: the item's own regular price", () => {
 
   it('is a reading without a code when nothing else is on the record', async () => {
     expect(await ownPrice([{ chainItemcode: null, price: 2.1, recordedAt: day(5) }])).toEqual([2.1]);
+  });
+});
+
+describe('loadListPrices: when the price ends', () => {
+  const ask = async (over: Record<string, unknown>) => {
+    const offer = { id: 'o', productId: 'p', productName: 'Μακαρόνια Νο6 500g', supermarket: 'ab', chainItemcode: null, discountedPrice: 1, isActive: true, validUntil: new Date('2026-12-26T21:59:59Z'), datesFromSource: true, product: { barcode: null }, ...over };
+    const db: ListPricesReader = { ...reader([]), discount: { findMany: async ({ where }) => (where.id ? [offer] : []) } };
+    return (await loadListPrices(db, ['o'], NOW)).o;
+  };
+  it('is told when the store says it', async () => {
+    expect((await ask({})).until).toBe('2026-12-26T21:59:59.000Z');
+  });
+  it('is not told for our own bookkeeping date, nor for an offer taken down', async () => {
+    expect(await ask({ datesFromSource: false })).not.toHaveProperty('until');
+    expect(await ask({ isActive: false })).not.toHaveProperty('until');
   });
 });
 

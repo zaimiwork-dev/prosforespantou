@@ -60,7 +60,8 @@ Smaller things, when they fit:
 - Supabase Pro ($25/month): **not now** (no budget). Bring it up when real users arrive, when the database passes 450 of its 500 MB (394 on 12-24, about 1 MB more a day; the alarm tells; `rebuild-indexes.mjs` wins some back), or when Supabase sends a warning.
 - An always-on small computer at home for Σκλαβενίτης, or keep the laptop.
 - **iPhone** (the owner's own phone): the code is ready. The first free build in a simulated iPhone (`build-ios.yml`, run 53143740757, 01-01) compiled, but the app closed as it opened: very likely Expo's ready-made libraries, made for React Native 0.88.1 while we are on 0.88.0. Since then the build makes them itself and prints the crash report; look at the newest run of `build-ios.yml`. A real iPhone needs the Apple Developer Program, $99 a year. Steps: APP_PLAN.md.
-- Layout questions from the testers: the list «in the shop» shows one to three products at a time; store names each in their own colour.
+- The app's list is tighter (owner 2027-01-01): two lines a product, a bin at quantity 1 in place of «Αφαίρεση», «Λήγει σήμερα/αύριο» by the date the server answers (`until` in `/api/v1/list-prices`).
+- Layout questions from the testers: store names each in their own colour; the stores on the list change places when a quantity changes (biggest sum first).
 
 ## Owner decisions that still hold
 

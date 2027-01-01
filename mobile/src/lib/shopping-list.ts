@@ -4,6 +4,7 @@
 // Behaviour mirrors the website's store (src/lib/store.ts): adding an offer that
 // is already listed raises its quantity; lowering the last unit removes it.
 import { useSyncExternalStore } from 'react';
+import { daysLeft } from '@shared/expiry-label';
 import { priceNow, type ItemPrices } from '@shared/list-basket';
 import type { DealCard } from './api';
 import { track } from './analytics';
@@ -35,6 +36,9 @@ export type ListItem = {
   note?: boolean;
   // Whether the offer is over, as the server answered (withPriceNow). Never saved.
   ended?: boolean;
+  // When the price ends, as the server answered today and only if the store says it. Never
+  // saved: a store keeps an offer longer, and the date of the day it was added went stale.
+  until?: string;
 };
 
 export const isNote = (i: Pick<ListItem, 'note'>) => i.note === true;
@@ -194,7 +198,7 @@ const replaceNote = (noteId: string, count: number | null | undefined, make: (qu
   });
 
 /** «Αναίρεση» after a removal: the line goes back where it was. */
-export function putBack({ ended: _, ...item }: ListItem, index: number) {
+export function putBack({ ended: _, until: _until, ...item }: ListItem, index: number) {
   return store.update((items) => (items.some((i) => i.id === item.id) ? items : [...items.slice(0, index), item, ...items.slice(index)]));
 }
 
@@ -270,7 +274,13 @@ export function removeChecked() {
  * gives it more days, or takes it back early. No answer yet: as it was added.
  */
 export const withPriceNow = (item: ListItem, now: ItemPrices | undefined): ListItem =>
-  now ? { ...item, price: priceNow(item.price, now), ended: !now.live } : item;
+  now ? { ...item, price: priceNow(item.price, now), ended: !now.live, ...(now.until ? { until: now.until } : {}) } : item;
+
+/** «Λήγει σήμερα», «Λήγει αύριο»: nothing without today's answer from the server. */
+export function endsSoon(item: Pick<ListItem, 'until' | 'ended'>, now = Date.now()): string | null {
+  const days = item.until && !item.ended ? daysLeft(item.until, now) : null;
+  return days === 0 ? 'Λήγει σήμερα' : days === 1 ? 'Λήγει αύριο' : null;
+}
 
 export const isExpired = (item: Pick<ListItem, 'validUntil' | 'datesFromSource' | 'ended'>, now = Date.now()) => {
   if (item.ended !== undefined) return item.ended;
