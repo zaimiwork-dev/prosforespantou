@@ -35,7 +35,9 @@ try {
   const ITEMS = `WITH used AS (SELECT * FROM comparison_verdicts WHERE ${USED}),
     items AS (SELECT chain, code, min(name) AS name FROM (
       SELECT chain_a AS chain, code_a AS code, name_a AS name FROM used UNION ALL SELECT chain_b, code_b, name_b FROM used) s GROUP BY 1, 2)`;
-  const [rows, items, barcodes] = await Promise.all([
+  const LISTED = `SELECT supermarket AS chain, chain_itemcode AS code FROM discounts WHERE is_active AND valid_until > now()
+        UNION SELECT supermarket, chain_itemcode FROM price_snapshots WHERE kind = 'normal' AND last_seen_at > now() - interval '10 days'`;
+  const [rows, items, barcodes, twins] = await Promise.all([
     prisma.$queryRawUnsafe(`SELECT pair_key AS key, chain_a || '#' || code_a AS a, chain_b || '#' || code_b AS b, verdict, model,
         CASE WHEN model = '${CUT_MODEL}' THEN reason END AS reason FROM comparison_verdicts WHERE ${USED}`, walls),
     // The store's own name today, else the one judged. Not its product's: an item no
@@ -43,12 +45,18 @@ try {
     prisma.$queryRawUnsafe(`${ITEMS} SELECT i.chain || '#' || i.code AS item, COALESCE(NULLIF(m.item_name, ''), NULLIF(i.name, ''), p.name) AS name,
         p.brand, p.supermarket AS home, CASE WHEN m.matched_via = 'barcode' THEN p.barcode END AS barcode, l.code IS NOT NULL AS listed
       FROM items i LEFT JOIN chain_product_mappings m ON m.supermarket = i.chain AND m.chain_itemcode = i.code LEFT JOIN products p ON p.id = m.product_id
-      LEFT JOIN (SELECT supermarket AS chain, chain_itemcode AS code FROM discounts WHERE is_active AND valid_until > now()
-        UNION SELECT supermarket, chain_itemcode FROM price_snapshots WHERE kind = 'normal' AND last_seen_at > now() - interval '10 days') l ON l.chain = i.chain AND l.code = i.code`, walls),
+      LEFT JOIN (${LISTED}) l ON l.chain = i.chain AND l.code = i.code`, walls),
     // A deduced barcode ('inferred') came FROM these links: never proof.
     prisma.$queryRawUnsafe(`${ITEMS} SELECT DISTINCT i.chain || '#' || i.code AS item, b.barcode
       FROM items i JOIN item_barcodes b ON b.chain = i.chain AND b.chain_itemcode = i.code WHERE b.source <> 'inferred'`, walls),
+    // Names a store uses for two of the items it lists today (rule 8). A code we
+    // made from a printed name (abl-…, dm-…) is no second item.
+    prisma.$queryRawUnsafe(`SELECT array_agg(m.supermarket || '#' || m.chain_itemcode) AS items
+      FROM chain_product_mappings m JOIN (${LISTED}) l ON l.chain = m.supermarket AND l.code = m.chain_itemcode
+      WHERE m.item_name <> '' AND m.chain_itemcode !~ '^[a-z]+-'
+      GROUP BY m.supermarket, lower(regexp_replace(m.item_name, '\\s+', ' ', 'g')) HAVING count(*) > 1`),
   ]);
+  const namesakes = new Map(twins.flatMap(({ items: same }) => same.map((item) => [item, same.filter((x) => x !== item)])));
   const nameOf = new Map(items.map((i) => [i.item, i.name]));
   // A record made from a MAKER_FIRST store's own item only repeats that store.
   const brandOf = new Map(items.filter((i) => i.brand && !MAKER_FIRST.has(i.home)).map((i) => [i.item, i.brand]));
@@ -63,7 +71,7 @@ try {
   }
   const apart = rows.filter((r) => r.verdict === 'different' && WALL_MODELS.has(r.model)).map((r) => [r.a, r.b]);
   const listed = new Set(items.filter((i) => i.listed).map((i) => i.item));
-  const cuts = contradictedLinks({ links, apart, barcodesOf, nameOf: (item) => nameOf.get(item), brandOf: (item) => brandOf.get(item), listed: (item) => listed.has(item) });
+  const cuts = contradictedLinks({ links, apart, barcodesOf, nameOf: (item) => nameOf.get(item), brandOf: (item) => brandOf.get(item), listed: (item) => listed.has(item), namesakes: (item) => namesakes.get(item) ?? [] });
 
   const rowOf = new Map(rows.map((r) => [r.key, r]));
   const cutKeys = new Set(cuts.map((c) => c.pairKey));

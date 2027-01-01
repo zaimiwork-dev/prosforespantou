@@ -7,14 +7,15 @@
 // 1. ATTACH (lib/barcode-links attachByName): a barcode listing from a source
 //    other than the store itself (Wolt) gets the store's own item code when the
 //    names are exactly equal within that store → item_barcodes.chain_itemcode,
-//    matched_via='exact-name'.
+//    matched_via='exact-name'. Taken back when two items share the name by now.
 // 2. LINK (barcodePairs): two stores' items carrying the same barcode → a
 //    comparison_verdicts row, verdict 'same', model 'barcode' (final; read by
 //    every comparison through lib/item-links + lib/comparison-verdict, so it
 //    adds comparisons with no AI call). An existing «unsure» AI verdict yields
 //    to the barcode, and so does an AI «different» (2026-12-03) unless the two
-//    names state different net sizes; an owner decision is never overwritten,
-//    nor a link that link-truth.mjs cut (it looks at the barcodes again itself).
+//    names state different net sizes; an owner decision or a careful reading
+//    (WALL_MODELS) is never overwritten, nor a link that link-truth.mjs cut (it
+//    looks at the barcodes again itself).
 //
 // dotenv first (ESM hoist trap).
 import dotenv from 'dotenv';
@@ -24,23 +25,24 @@ dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 const DRY_RUN = process.env.DRY_RUN === '1';
+const MAX_STALE = 100;
 // Retired chains (lib/constants RETIRED_SUPERMARKET_IDS) have no shop left.
 const SKIP_CHAINS = new Set(['kritikos']);
 
 async function run() {
   const { default: prisma } = await import('../lib/prisma.ts');
-  const { attachByName, barcodePairs } = await import('../lib/barcode-links.ts');
+  const { attachByName, barcodePairs, BY_NAME, staleAttachments } = await import('../lib/barcode-links.ts');
   const { pairKeyOf } = await import('../lib/comparison-verdict.ts');
   const { sameSize, sameSizeByName } = await import('../lib/packaging.ts');
   const { isUniversalGtin } = await import('../lib/gtin.ts');
-  const { CUT_MODEL, printedBarcode, usableBarcodes } = await import('../lib/link-truth.ts');
+  const { CUT_MODEL, printedBarcode, usableBarcodes, WALL_MODELS } = await import('../lib/link-truth.ts');
 
   // Universal GTINs only (2026-12-06): an in-store code (prefix 2…, weight or
   // price in the digits) means a different thing in every store — lib/gtin.
   // Deduced barcodes (source 'inferred', barcodes-from-verdicts) are never
   // proof: they came FROM these links and the AI verdicts.
   const allListings = await prisma.$queryRawUnsafe(
-    `SELECT id::text, source, chain, name, barcode, chain_itemcode AS "chainItemcode" FROM item_barcodes WHERE source <> 'inferred'`);
+    `SELECT id::text, source, chain, name, barcode, chain_itemcode AS "chainItemcode", matched_via AS "matchedVia" FROM item_barcodes WHERE source <> 'inferred'`);
   const listings = allListings.filter((l) => isUniversalGtin(l.barcode));
   const mappings = await prisma.$queryRawUnsafe(
     `SELECT m.supermarket AS chain, m.chain_itemcode AS code, m.item_name AS "itemName", m.matched_via AS via,
@@ -53,7 +55,18 @@ async function run() {
   const items = live.map((m) => ({ chain: m.chain, code: m.code, name: storeName(m) })).filter((i) => i.name);
   console.log(`🔎 barcode listings: ${listings.length} (${listings.filter((l) => l.chainItemcode).length} already on a store item; ${allListings.length - listings.length} in-store/invalid codes ignored); store items with their own name: ${items.length} of ${live.length}`);
 
-  // 1. Attach.
+  // 1. Attach, after taking back what can no longer be told apart. So many at
+  //    once would mean the names went wrong, not the barcodes.
+  const stale = staleAttachments(listings, items);
+  console.log(`   attached before, but two items share the name now: ${stale.length}${stale.length > MAX_STALE ? ' — too many at once, none taken back' : ''}`);
+  if (stale.length > 0 && stale.length <= MAX_STALE) {
+    const gone = new Set(stale);
+    for (const l of listings) if (gone.has(l.id)) { l.chainItemcode = null; l.matchedVia = null; }
+    if (!DRY_RUN) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE item_barcodes SET chain_itemcode = NULL, matched_via = NULL WHERE id = ANY ($1::uuid[]) AND matched_via = '${BY_NAME}'`, stale);
+    }
+  }
   const attach = attachByName(listings.filter((l) => !SKIP_CHAINS.has(l.chain)), items);
   console.log(`   attach by exact name: ${attach.size}`);
   if (!DRY_RUN && attach.size > 0) {
@@ -61,7 +74,7 @@ async function run() {
     for (let i = 0; i < ids.length; i += 1000) {
       const chunk = ids.slice(i, i + 1000);
       await prisma.$executeRawUnsafe(
-        `UPDATE item_barcodes b SET chain_itemcode = v.code, matched_via = 'exact-name'
+        `UPDATE item_barcodes b SET chain_itemcode = v.code, matched_via = '${BY_NAME}'
          FROM unnest($1::uuid[], $2::text[]) AS v(id, code)
          WHERE b.id = v.id AND b.chain_itemcode IS NULL`,
         chunk, chunk.map((id) => attach.get(id)));
@@ -110,12 +123,13 @@ async function run() {
     // 2026-12-03: gpt-oss called same-barcode pairs «different» — Kellogg's
     // Extra 450g, Illy Iper 18 — and they stayed hidden). Never an owner
     // decision, and never two names stating different net sizes (a multipack
-    // can carry its unit's barcode).
-    else if (e.model !== 'owner' && e.verdict !== 'same' && sameSize(p.a.name, p.b.name)) upgrade.push({ ...row, was: e.verdict });
+    // can carry its unit's barcode). Nor someone who looked at both packs
+    // (WALL_MODELS): a store may give one item the barcodes of two.
+    else if (!WALL_MODELS.has(e.model) && e.verdict !== 'same' && sameSize(p.a.name, p.b.name)) upgrade.push({ ...row, was: e.verdict });
     else if (e.verdict === 'same') already++;
     else conflicts.push({ ...row, was: `${e.verdict} (${e.model})` });
   }
-  console.log(`   links: ${create.length} new, ${upgrade.length} AI «unsure»/«different» → same, ${already} already same, ${conflicts.length} conflicts (owner, or different net sizes — left alone)`);
+  console.log(`   links: ${create.length} new, ${upgrade.length} AI «unsure»/«different» → same, ${already} already same, ${conflicts.length} conflicts (read by eye, or different net sizes — left alone)`);
   for (const c of conflicts.slice(0, 15)) console.log(`     ≠ ${c.was}: ${c.chainA} «${c.nameA}» | ${c.chainB} «${c.nameB}» (${c.reason})`);
   if (DRY_RUN) {
     for (const r of create.slice(0, 15)) console.log(`     + ${r.chainA} «${r.nameA}» = ${r.chainB} «${r.nameB}» (${r.reason})`);

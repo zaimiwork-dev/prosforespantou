@@ -66,6 +66,7 @@ describe('Discount Input Validation Schema', () => {
       category: 'Γαλακτοκομικά',
       discounted_price: 5.50,
       original_price: '7.20',
+      valid_from: '2026-12-01', // the default is today: without it the test ends with the year
       valid_until: '2026-12-31',
     };
     

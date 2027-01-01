@@ -7,7 +7,10 @@
 //    (Wolt) names the store's item only by its NAME. It is attached to the
 //    store's own item code when the normalised names are EXACTLY equal, within
 //    the SAME store, and the name is unique on both sides (one item of that
-//    store has it, and every listing with it carries the same barcode).
+//    store has it, and every listing with it carries the same barcode). An item
+//    that already got a barcode this way gets no second one, and an attachment
+//    whose name two items share by now is taken back (2027-01-01: Wolt sent
+//    «Μύδια» with a whisky's barcode, and the whisky's page showed mussels).
 // 2. PAIR: two stores' items carrying the same barcode are the same product —
 //    each such pair becomes a 'same' verdict with model 'barcode' (final; see
 //    lib/comparison-verdict). A barcode claimed by too many items of one store
@@ -21,6 +24,8 @@ import { agreedGtin } from './gtin.ts';
 
 export type BarcodeListing = {
   id: string;
+  /** How it got its item code: 'exact-name' = step 1, by its name. */
+  matchedVia?: string | null;
   chain: string;
   name: string;
   barcode: string;
@@ -57,6 +62,23 @@ export function normalizeItemName(s: string | null | undefined): string {
     .trim();
 }
 
+/** `item_barcodes.matched_via` of a barcode that found its item by name (step 1). */
+export const BY_NAME = 'exact-name';
+
+/** Step 1 again: the listings whose item is no longer the only one of its store with that name. */
+export function staleAttachments(listings: BarcodeListing[], items: StoreItem[]): string[] {
+  const nameOf = new Map(items.map((it) => [`${it.chain}#${it.code}`, normalizeItemName(it.name)]));
+  const count = new Map<string, number>();
+  for (const it of items) {
+    const k = `${it.chain}|${normalizeItemName(it.name)}`;
+    count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  return listings
+    .filter((l) => l.matchedVia === BY_NAME && l.chainItemcode)
+    .filter((l) => (count.get(`${l.chain}|${nameOf.get(`${l.chain}#${l.chainItemcode}`)}`) ?? 0) > 1)
+    .map((l) => l.id);
+}
+
 /** Step 1: listing id → the store item code it is attached to. */
 export function attachByName(listings: BarcodeListing[], items: StoreItem[]): Map<string, string> {
   const itemsByName = new Map<string, string[]>();
@@ -67,8 +89,13 @@ export function attachByName(listings: BarcodeListing[], items: StoreItem[]): Ma
     itemsByName.set(k, [...(itemsByName.get(k) ?? []), it.code]);
   }
   const barcodesByName = new Map<string, Set<string>>();
+  const attached = new Map<string, Set<string>>(); // item → the barcodes its name already brought
   for (const l of listings) {
-    if (l.chainItemcode) continue;
+    if (l.chainItemcode) {
+      const item = `${l.chain}#${l.chainItemcode}`;
+      if (l.matchedVia === BY_NAME) attached.set(item, (attached.get(item) ?? new Set<string>()).add(agreedGtin(l.barcode)));
+      continue;
+    }
     const k = `${l.chain}|${normalizeItemName(l.name)}`;
     if (!barcodesByName.has(k)) barcodesByName.set(k, new Set());
     barcodesByName.get(k)!.add(agreedGtin(l.barcode));
@@ -82,6 +109,8 @@ export function attachByName(listings: BarcodeListing[], items: StoreItem[]): Ma
     const codes = [...new Set(itemsByName.get(k) ?? [])];
     if (codes.length !== 1) continue; // no item, or two items share the name
     if ((barcodesByName.get(k)?.size ?? 0) !== 1) continue; // the name carries two barcodes
+    const has = attached.get(`${l.chain}#${codes[0]}`);
+    if (has && !has.has(agreedGtin(l.barcode))) continue; // … one of them attached before
     out.set(l.id, codes[0]);
   }
   return out;

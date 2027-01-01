@@ -5,10 +5,10 @@ import { beforeCut, contradictedLinks, CUT_MODEL, cutReason, identicalNames, mak
 const X = '5201193216390', Y = '8076800195057', Z = '8585002504432';
 
 // items: chain#code → [name, ...barcodes]; links: [a, b, model?]; brands: chain#code → the store's brand field
-function run(items: Record<string, string[]>, links: [string, string, string?][], apart: [string, string][] = [], brands: Record<string, string> = {}, gone: string[] = []) {
+function run(items: Record<string, string[]>, links: [string, string, string?][], apart: [string, string][] = [], brands: Record<string, string> = {}, gone: string[] = [], twins: string[] = []) {
   const barcodesOf = new Map(Object.entries(items).filter(([, v]) => v.length > 1).map(([k, v]) => [k, new Set(v.slice(1))]));
   const rows: TruthLink[] = links.map(([a, b, model = 'openai/gpt-oss-120b low']) => ({ pairKey: `${a}=${b}`, a, b, model }));
-  const cuts = contradictedLinks({ links: rows, apart, barcodesOf, nameOf: (k) => items[k]?.[0], brandOf: (k) => brands[k], listed: (k) => !gone.includes(k) });
+  const cuts = contradictedLinks({ links: rows, apart, barcodesOf, nameOf: (k) => items[k]?.[0], brandOf: (k) => brands[k], listed: (k) => !gone.includes(k), namesakes: (k) => (twins.includes(k) ? twins.filter((x) => x !== k) : []) });
   return Object.fromEntries(cuts.map((c) => [c.pairKey, c.why]));
 }
 
@@ -222,6 +222,25 @@ describe('two items one store lists side by side are two products', () => {
       'marketin#1': ['ΠΙΝΔΟΣ σνίτσελ κοτόπουλο 420γρ'], 'marketin#2': ['ΠΙΝΔΟΣ σνίτσελ κοτόπουλο 420γρ -20%'], 'marketin#3': ['ΠΙΝΔΟΣ Σνίτσελ Κοτόπουλο 420γρ (-20% Φθηνότερα)'],
       'masoutis#1': ['Πίνδος Σνίτσελ Κοτόπουλο 420γρ.', X],
     }, [['marketin#1', 'masoutis#1'], ['marketin#2', 'masoutis#1'], ['marketin#3', 'masoutis#1']])).toEqual({});
+  });
+});
+
+describe('one name on two items of a store', () => {
+  // Σκλαβενίτης, 2027-01-01: the bottle 1,78, the can 1,55, both «ΑΜΣΤΕΛ Μπίρα Lager 500ml».
+  const BOTTLE = 'sklavenitis#4026670', CAN = 'sklavenitis#4026399';
+  const items = { [BOTTLE]: ['ΑΜΣΤΕΛ Μπίρα Lager 500ml'], [CAN]: ['ΑΜΣΤΕΛ Μπίρα Lager 500ml', X], 'masoutis#1': ['Άμστελ Μπίρα Lager 500ml.', X] };
+  const twins = [BOTTLE, CAN];
+  it('points to neither: only a barcode links them', () => {
+    expect(run(items, [[BOTTLE, 'masoutis#1', 'name-exact'], [CAN, 'masoutis#1', 'barcode']], [], {}, [], twins)).toEqual({ [`${BOTTLE}=masoutis#1`]: 'one name, two items' });
+    expect(run(items, [[BOTTLE, 'masoutis#1', 'name-exact']])).toEqual({}); // one item of that name: as before
+  });
+  it('someone who looked at the packs may link one of them', () => {
+    const can = { [BOTTLE]: ['ΑΛΦΑ Μπίρα Lager 500ml'], [CAN]: ['ΑΛΦΑ Μπίρα Lager 500ml'], 'masoutis#1': ['Άλφα Μπίρα Lager 500ml.', X] };
+    expect(run(can, [[BOTTLE, 'masoutis#1', 'name-exact'], [CAN, 'masoutis#1', 'claude-opus-5-6']], [[BOTTLE, 'masoutis#1']], {}, [], twins)).toEqual({ [`${BOTTLE}=masoutis#1`]: 'one name, two items' });
+  });
+  it('an old and a new code of one product are no two items', () => {
+    const skip = { 'galaxias#1': ['Skip Active Clean 20 μεζ', X], 'galaxias#2': ['Skip Active Clean 20 μεζ', Y], 'ab#1': ['SKIP Active Clean 20 Μεζούρες', X, Y], 'sklavenitis#1': ['SKIP Active Clean 20 πλύσεις'] };
+    expect(run(skip, [['galaxias#1', 'ab#1', 'barcode'], ['galaxias#2', 'ab#1', 'barcode'], ['sklavenitis#1', 'galaxias#1']], [], {}, [], ['galaxias#1', 'galaxias#2'])).toEqual({});
   });
 });
 

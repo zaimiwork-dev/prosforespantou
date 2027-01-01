@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachByName, barcodePairs, normalizeItemName, MAX_ITEMS_PER_BARCODE_PER_STORE } from './barcode-links';
+import { attachByName, barcodePairs, BY_NAME, normalizeItemName, MAX_ITEMS_PER_BARCODE_PER_STORE, staleAttachments } from './barcode-links';
 
 describe('normalizeItemName', () => {
   it('ignores case, accents, punctuation and unit spellings', () => {
@@ -41,6 +41,29 @@ describe('attachByName', () => {
       { id: 'w5', chain: 'lidl', name: 'Φρεσκούλης Σαλάτα Μεσογειακή 150g', barcode: '5', chainItemcode: null },
     ], items);
     expect(got.size).toBe(0);
+  });
+});
+
+// Wolt sent «Μύδια» with its own barcode in November and with Jack Daniel's in
+// December: scanning the whisky showed Σκλαβενίτης' mussels (2027-01-01).
+describe('what a name brought before', () => {
+  const mussels = [{ chain: 'sklavenitis', code: '1221435', name: 'Μύδια Ψίχα Εισαγωγής 450g' }];
+  const wolt = (id: string, barcode: string, chainItemcode: string | null, matchedVia: string | null = chainItemcode && BY_NAME) =>
+    ({ id, chain: 'sklavenitis', name: 'Μύδια Ψίχα Εισαγωγής 450g', barcode, chainItemcode, matchedVia });
+  it('a second barcode is not attached by name', () => {
+    expect(attachByName([wolt('w1', '5203172012214', '1221435'), wolt('w2', '5099873089798', null)], mussels).size).toBe(0);
+  });
+  it('the same one is, and a barcode the store itself gave is no obstacle', () => {
+    expect([...attachByName([wolt('w1', '5203172012214', '1221435'), wolt('w2', '5203172012214', null)], mussels)]).toEqual([['w2', '1221435']]);
+    expect([...attachByName([wolt('s1', '5203172012214', '1221435', 'store-search'), wolt('w2', '5203172012221', null)], mussels)]).toEqual([['w2', '1221435']]);
+  });
+  // ΑΒ writes no «Light»: its Light and its classic 6x330ml have one name.
+  it('is taken back when two items share the name', () => {
+    const cola = (code: string) => ({ chain: 'ab', code, name: 'COCA COLA Αναψυκτικό Cola Κουτί 6x330ml' });
+    const row = { id: 'w1', chain: 'ab', name: 'Coca-Cola 6x330ml', barcode: '5449000283900', chainItemcode: '7092490', matchedVia: BY_NAME };
+    expect(staleAttachments([row], [cola('7092490')])).toEqual([]);
+    expect(staleAttachments([row], [cola('7092490'), cola('7092439')])).toEqual(['w1']);
+    expect(staleAttachments([{ ...row, matchedVia: 'store-search' }], [cola('7092490'), cola('7092439')])).toEqual([]);
   });
 });
 

@@ -34,7 +34,12 @@
 //      Président butter (82%) sat with everyone's 60%, its own included. The one
 //      whose name is closer to ALL the names of the barcode group stays;
 //   7. nor are two sizes ever linked by name. Names change: «σόδα 330ml 6τεμ» was
-//      once taken for the single can, and nobody looked at that link again.
+//      once taken for the single can, and nobody looked at that link again;
+//   8. a name a store uses for two of its items points to neither. Σκλαβενίτης
+//      sells «ΑΜΣΤΕΛ Μπίρα Lager 500ml» twice, the bottle at 1,78 and the can at
+//      1,55, and the bottle was compared with everyone's can (2027-01-01: 8 of
+//      the 15 such links were wrong). Only a barcode, or someone who looked at the
+//      packs (WALL_MODELS), links them.
 // Every other link joining two barcode groups is a contradiction and is cut.
 // Links among items without any barcode are left as they are: nothing here can
 // judge them.
@@ -52,7 +57,7 @@ import { saysOpposite } from './opposites.ts';
 import { sameSizeByName } from './packaging.ts';
 
 export type TruthLink = { pairKey: string; a: string; b: string; model: string };
-export type LinkCut = { pairKey: string; why: 'read as different' | 'barcodes differ' | 'between two barcodes' | 'closer to another' | 'another maker' | 'opposite names' | 'another size' | 'two of one store' };
+export type LinkCut = { pairKey: string; why: 'read as different' | 'barcodes differ' | 'between two barcodes' | 'closer to another' | 'another maker' | 'opposite names' | 'another size' | 'two of one store' | 'one name, two items' };
 
 // Decided by a person (admin «Συγκρίσεις»).
 export const FIRM_MODELS = new Set(['owner']);
@@ -145,7 +150,7 @@ function meeting(links: readonly { a: string; b: string }[]): string[][] {
   return groups;
 }
 
-export function contradictedLinks({ links: given, apart = [], barcodesOf, nameOf, brandOf = () => null, listed = () => false }: {
+export function contradictedLinks({ links: given, apart = [], barcodesOf, nameOf, brandOf = () => null, listed = () => false, namesakes = () => [] }: {
   links: TruthLink[];
   apart?: readonly (readonly [string, string])[];
   barcodesOf: Map<string, Set<string>>;
@@ -154,6 +159,8 @@ export function contradictedLinks({ links: given, apart = [], barcodesOf, nameOf
   brandOf?: (item: string) => string | null | undefined;
   /** The store lists it today. */
   listed?: (item: string) => boolean;
+  /** The other items the store lists today under the very same name. */
+  namesakes?: (item: string) => readonly string[];
 }): LinkCut[] {
   const shareBarcode = (a: string, b: string) => {
     const [x, y] = [barcodesOf.get(a), barcodesOf.get(b)];
@@ -161,7 +168,13 @@ export function contradictedLinks({ links: given, apart = [], barcodesOf, nameOf
   };
   const cuts: LinkCut[] = [];
 
-  // Rules 4, 5 and 7 first: such a link must not speak for its neighbours either.
+  // Two codes of one product (an old and a new pack) are no riddle: barcodes join them.
+  const oneProduct = new Map<string, number>();
+  meeting(given.filter((l) => shareBarcode(l.a, l.b))).forEach((group, i) => { for (const item of group) oneProduct.set(item, i); });
+  const nameOfTwo = (item: string) => namesakes(item).some((other) => !shareBarcode(item, other)
+    && (!oneProduct.has(item) || oneProduct.get(item) !== oneProduct.get(other)));
+
+  // Rules 4, 5, 7 and 8 first: such a link must not speak for its neighbours either.
   const namesMaker = (item: string, other: string) => {
     const name = nameOf(item);
     if (!name || !MAKER_FIRST.has(storeOf(item))) return true;
@@ -173,7 +186,8 @@ export function contradictedLinks({ links: given, apart = [], barcodesOf, nameOf
     if (FIRM_MODELS.has(l.model) || shareBarcode(l.a, l.b)) return true;
     const why = opposite(l.a, l.b) ? 'opposite names'
       : !namesMaker(l.a, l.b) || !namesMaker(l.b, l.a) ? 'another maker'
-      : !sameSizeByName(nameOf(l.a), nameOf(l.b)) ? 'another size' : null;
+      : !sameSizeByName(nameOf(l.a), nameOf(l.b)) ? 'another size'
+      : !WALL_MODELS.has(l.model) && (nameOfTwo(l.a) || nameOfTwo(l.b)) ? 'one name, two items' : null;
     if (why) cuts.push({ pairKey: l.pairKey, why });
     return !why;
   });
