@@ -4,7 +4,7 @@
 // the fields are the app's, so a browser is written where the app writes its own version.
 'use client';
 
-import { agreedToAll, DEVICE_DAY_KEY, onConsentChange } from '@/lib/consent';
+import { agreedToAll, agreedToArea, DEVICE_DAY_KEY, onConsentChange } from '@/lib/consent';
 import { getSessionId } from '@/lib/session-id';
 import { useShoppingListStore } from '@/lib/store';
 import { getTextSize } from '@/lib/text-size';
@@ -32,6 +32,8 @@ async function sendDevice() {
       locale: navigator.language?.slice(0, 16),
       textSize: getTextSize(),
       theme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+      // The server reads the area from the connection; the browser is not asked for a position.
+      area: agreedToArea() || undefined,
       myChains: useShoppingListStore.getState().preferredStores.slice(0, 30),
     }),
   });

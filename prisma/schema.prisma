@@ -700,7 +700,8 @@ model PriceReport {
 // χρήσης» (owner decision 2026-12-13: collect what we may, declare it all).
 // Keyed by the random install id the app already sends with its events
 // (ClickEvent.sessionId); deleted from the phone when consent is withdrawn.
-// No name, email, IP or location. Created by src/scripts/ensure-app-installs.mjs
+// No name, email or IP; `area` (country / region / city from the connection) only for website
+// visitors who said yes to it. Created by src/scripts/ensure-app-installs.mjs
 // (not `db push`: it would drop the hand-made trigram index).
 model AppInstall {
   sessionId   String   @id @map("session_id")
@@ -714,6 +715,7 @@ model AppInstall {
   theme       String?
   myChains    String[] @map("my_chains")
   onlyMine    Boolean? @map("only_mine")
+  area        String?
   firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(6)
   lastSeenAt  DateTime @map("last_seen_at") @db.Timestamptz(6)
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { InstallProfile } from './install-profile';
+import { areaOf, InstallProfile } from './install-profile';
 
 const ok = { sessionId: '3f2b8c1e-aaaa-4bbb-8ccc-123456789abc', platform: 'android' as const };
 
@@ -31,4 +31,11 @@ describe('InstallProfile', () => {
     const r = InstallProfile.safeParse({ ...ok, email: 'a@b.gr' });
     expect(r.success && 'email' in r.data).toBe(false);
   });
+});
+
+it('the area is the city the connection shows, never a position', () => {
+  const h = (o: Record<string, string>) => areaOf(new Headers(o));
+  expect(h({ 'x-vercel-ip-country': 'GR', 'x-vercel-ip-country-region': 'B', 'x-vercel-ip-city': 'Thessalon%C3%ADki', 'x-vercel-ip-latitude': '40.64' })).toBe('GR / B / Thessaloníki');
+  expect(h({ 'x-vercel-ip-country': 'GR', 'x-vercel-ip-city': '%' })).toBe('GR / - / %');
+  expect(h({ 'x-forwarded-for': '1.2.3.4' })).toBeNull();
 });

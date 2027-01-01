@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { agreedToAll, CONSENT_DAY_KEY, CONSENT_KEY, DEVICE_DAY_KEY, getConsent, hasAnalyticsConsent, setConsent } from './consent';
+import { agreedToAll, agreedToArea, CONSENT_DAY_KEY, CONSENT_KEY, DEVICE_DAY_KEY, getConsent, hasAnalyticsConsent, setConsent } from './consent';
 
 let kept;
 beforeEach(() => {
@@ -37,4 +37,13 @@ it('a no is asked again after half a year, not before', () => {
   // One from before days were kept stays a no.
   kept.delete(CONSENT_DAY_KEY);
   expect(getConsent()).toBe('rejected');
+});
+it('the area needs a yes to a message that lists it', () => {
+  setConsent('accepted');
+  expect([agreedToAll(), agreedToArea()]).toEqual([true, false]);
+  vi.setSystemTime(new Date('2027-01-02T00:10:00Z'));
+  setConsent('accepted');
+  expect(agreedToArea()).toBe(true);
+  setConsent('rejected');
+  expect(agreedToArea()).toBe(false);
 });

@@ -34,6 +34,8 @@ try {
       "first_seen_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
       "last_seen_at"  TIMESTAMPTZ NOT NULL
     )`);
+  // 2027-01-01: the area of a website visitor who said yes to it (lib/api/install-profile).
+  await client.query(`ALTER TABLE "app_installs" ADD COLUMN IF NOT EXISTS "area" TEXT`);
   await client.query(`CREATE INDEX IF NOT EXISTS "app_installs_last_seen_at_idx" ON "app_installs" ("last_seen_at")`);
   await client.query('COMMIT');
   console.log('ok: app_installs in place');

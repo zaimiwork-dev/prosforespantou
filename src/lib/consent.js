@@ -17,6 +17,8 @@ export const CONSENT_KEY = 'cookie-consent';
 export const CONSENT_DAY_KEY = 'cookie-consent-day';
 export const DEVICE_DAY_KEY = 'pp-device-day'; // when the device was last sent (lib/visit-sync)
 export const ASK_AGAIN_DAYS = 180;
+// The first day whose message also lists the area: an earlier yes does not cover it.
+export const AREA_SINCE = '2027-01-02';
 export const CONSENT_EVENT = 'consent-change'; // window event so the banner + gate react live
 
 export function getConsent() {
@@ -46,6 +48,10 @@ export function agreedToAll() {
   } catch {
     return false;
   }
+}
+
+export function agreedToArea() {
+  return agreedToAll() && localStorage.getItem(CONSENT_DAY_KEY) >= AREA_SINCE;
 }
 
 export function setConsent(value) {

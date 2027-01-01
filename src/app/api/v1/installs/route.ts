@@ -10,7 +10,7 @@ import * as Sentry from '@sentry/nextjs';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { dayRoom } from '@/lib/day-room';
-import { InstallProfile } from '@/lib/api/install-profile';
+import { areaOf, InstallProfile } from '@/lib/api/install-profile';
 import { fail, rateLimited, preflight, readJson } from '@/lib/api/respond';
 
 const CORS = { 'Access-Control-Allow-Origin': '*' };
@@ -32,6 +32,7 @@ export async function POST(req: Request) {
     theme: d.theme ?? null,
     myChains: d.myChains ?? [],
     onlyMine: d.onlyMine ?? null,
+    area: d.area ? areaOf(req.headers) : undefined, // undefined: not written
     lastSeenAt: now,
   };
   try {
