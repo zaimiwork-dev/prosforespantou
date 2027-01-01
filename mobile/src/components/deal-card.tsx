@@ -19,6 +19,7 @@ import { track } from '@/lib/analytics';
 import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
 import { dietLabels } from '@/lib/diet';
 import { fitFontSize } from '@/lib/fit-text';
+import { cardName, sizeLine, titleOf } from '@/lib/tell-apart';
 import { useSettings } from '@/lib/settings';
 import { addToList, amountOf, changeQuantity, isByKilo, listedQuantity, listName, useIsListed } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
@@ -26,7 +27,7 @@ import { noteRailTap } from '@/lib/for-you';
 import { Tag } from '@/components/ui/tag';
 import { showToast } from '@/components/ui/toast';
 import { useToday } from '@/components/use-coming-back';
-import { usualPriceOf } from '@/components/deal-card-model';
+import { spokenCard, usualPriceOf } from '@/components/deal-card-model';
 
 const ADD_SIZE = 48;
 
@@ -37,10 +38,12 @@ function tagFor(deal: Deal): { text: string; tone: 'good' | 'neutral' } | null {
     // Another store may have the same lowest price: «φθηνότερο από 3 άλλα» counted it as dearer.
     return { text: `Το φθηνότερο σε ${deal.compareChains} καταστήματα`, tone: 'good' };
   }
+  // Another store asks the same or less: that first. The green «χαμηλότερη που είχε εδώ» stood
+  // on a shampoo that was the dearest of five (persona test r11, Σταύρος; 1,785 cards, 2027-01-01).
+  if (deal.compareChains >= 2) return { text: `Σε ${deal.compareChains} καταστήματα`, tone: 'neutral' };
   // Its own history at this store, not a comparison (see offer/[id] VERDICT_LABEL).
   if (deal.verdict === 'lowest') return { text: 'Η χαμηλότερη τιμή που είχε εδώ', tone: 'good' };
   if (deal.verdict === 'good') return { text: 'Κάτω από το συνηθισμένο', tone: 'good' };
-  if (deal.compareChains >= 2) return { text: `Σε ${deal.compareChains} καταστήματα`, tone: 'neutral' };
   return null;
 }
 
@@ -92,9 +95,12 @@ export function DealCardView({
   onPress,
   position,
   source,
+  apart,
 }: {
   deal: Deal;
   width?: number;
+  // Where its name parts from a neighbour's that begins the same (lib/tell-apart).
+  apart?: readonly number[];
   onPress?: (deal: Deal) => void;
   // Slot in the list, sent with the click statistic when the screen knows it.
   position?: number;
@@ -154,13 +160,13 @@ export function DealCardView({
     : { fontSize: chainSize, lineHeight: Math.round((T.text.bodyStrong.lineHeight * chainSize) / T.text.bodyStrong.fontSize) };
   const tag = tagFor(deal);
   const diet = dietLabels(deal.name);
+  const size = sizeLine(deal.name, deal.size);
   // The name and the small price lines the same way (round 8, Ρούλα, large
   // text: «Απορρυπαντικ / ό», «0,18 €/μεζού…»): the letters shrink a little,
   // only when a word (or the line) would not fit — the card itself is unchanged.
   const room = width ? width - 2 * Space[3] : 0;
-  const titleText = deal.title || deal.name;
   const titleBase = Math.min(T.text.title.fontSize, 19);
-  const titleSize = room ? fitFontSize(titleText, room, titleBase, 'regular', 0.8) : titleBase;
+  const { text: titleText, size: titleSize } = cardName(titleOf(deal), apart, { width: room, base: titleBase, min: titleBase * 0.8, lines: 3 });
   const titleFit = titleSize === titleBase ? null
     : { fontSize: titleSize, lineHeight: Math.round((Math.min(T.text.title.lineHeight, 24) * titleSize) / titleBase) };
   const lineFit = (text: string) => {
@@ -180,7 +186,9 @@ export function DealCardView({
       <Pressable
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`${deal.name}, ${formatPrice(deal.price)}, ${chain?.name ?? deal.chain ?? ''}`}
+        accessibilityLabel={spokenCard(deal, chainName, [
+          usual !== null ? `κανονικά ${formatPrice(usual)}` : null, pieceText, unitText, eyebrow?.text, tag?.text, ...diet,
+        ])}
         style={({ pressed }) => pressed && styles.pressed}>
         <View style={styles.imageWrap}>
           <ProductPhoto uri={deal.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
@@ -222,9 +230,9 @@ export function DealCardView({
           <Text style={[styles.title, titleFit]} numberOfLines={3}>
             {titleText}
           </Text>
-          {deal.size ? (
+          {size ? (
             <Text style={styles.secondary} numberOfLines={1}>
-              {deal.size}
+              {size}
             </Text>
           ) : null}
           {/* From the FULL name, so a cut title never hides it (lib/diet). */}
@@ -267,7 +275,7 @@ export function DealCardView({
 
       {usual !== null || deal.unit ? (
         <Pressable onPress={open} accessible={false} style={styles.notes}>
-          {usual !== null ? <Text style={styles.secondary}>συνήθως {formatPrice(usual)}</Text> : null}
+          {usual !== null ? <Text style={styles.secondary}>κανονικά {formatPrice(usual)}</Text> : null}
           {/* A pack: the store's price stays the big number, one piece in small
               letters (owner 2026-12-03). `piece` is absent on an older server. */}
           {/* Two lines at most: a line too long even when smaller wraps, never «…». */}

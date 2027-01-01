@@ -1586,21 +1586,18 @@
       "shelf": [
         {
           "from": "2026-06-18T10:07:21.894Z",
-          "to": "2026-08-16T07:57:22.307Z",
-          "price": 1.3
-        },
-        {
-          "from": "2026-08-16T07:57:22.307Z",
-          "to": "2026-09-06T11:48:29.955Z",
-          "price": 1.04
-        },
-        {
-          "from": "2026-09-06T11:48:29.955Z",
           "to": "2026-11-08T14:30:18.109Z",
           "price": 1.3
         }
       ],
       "promos": [
+        {
+          "at": "2026-08-16T07:57:22.307Z",
+          "until": "2026-09-06T11:48:29.955Z",
+          "price": 1.04,
+          "kind": "mono",
+          "ongoing": false
+        },
         {
           "at": "2026-11-04T09:45:21.951Z",
           "until": "2026-11-11T17:00:00.000Z",
@@ -1609,11 +1606,13 @@
           "ongoing": true
         }
       ],
+      "quality": "ok",
+      "reliable": true,
       "stats": {
         "shelfNow": 1.3,
         "shelfFirst": 1.3,
         "shelfChangePct": null,
-        "shelfChanges": 2,
+        "shelfChanges": 0,
         "lowest": {
           "price": 1.04,
           "at": "2026-08-16T07:57:22.307Z"
@@ -1622,13 +1621,11 @@
           "price": 1.3,
           "at": "2026-06-18T10:07:21.894Z"
         },
-        "promoCount": 1,
+        "promoCount": 2,
         "currentPrice": 1.04,
         "currentIsLowest": true,
         "suspect": false
-      },
-      "quality": "ok",
-      "reliable": true
+      }
     }
   },
   {

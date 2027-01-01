@@ -18,12 +18,13 @@ import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { DEPARTMENTS } from '@/lib/categories';
 import { CATEGORIES } from '@/lib/constants';
 import { getPersonalPool, getWeeklyEssentials } from '@/actions/get-active-deals';
-import { isStaple } from '@/lib/hotness';
+import { demandOf, STAPLE_DEMAND } from '@/lib/demand';
+import { isSoldOutOnline } from '@/lib/sticker';
 import { POPULAR_MIN_STORES, rankPopular, type PopularCandidate } from '@/lib/popular';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { capPerFamily } from '@/lib/deal-family';
 import { dedupeDeals } from '@/lib/dedupe-deals';
-import { byEnd, byHot, endsSoon, loadLiveOffers, type LiveOffer } from '@/lib/live-offers';
+import { byEndAt, byHot, endsSoon, loadLiveOffers, type LiveOffer } from '@/lib/live-offers';
 import { sharedList } from '@/lib/shared-list';
 import {
   aisleOrder,
@@ -81,21 +82,29 @@ const saves = (r: LiveOffer) => {
   const s = displayedSaving(r);
   return s != null && s.percent >= MIN_SAVING_PERCENT && s.percent <= MAX_SAVING_PERCENT && s.euros >= MIN_SAVING_EUROS;
 };
-const savingScore = (r: LiveOffer) => savingRank(displayedSaving(r)?.percent ?? 0, r.category);
+// How much homes buy it (lib/demand), by its shelf.
+const demand = (r: LiveOffer) => demandOf({ name: r.productName, shelf: { cat: r.browseCat, sub: r.browseSub, leaf: r.browseLeaf }, category: r.category, month: new Date().getMonth() + 1 });
+// A basic of the weekly shop: the first rails keep to these.
+const staple = (r: LiveOffer) => demand(r) >= STAPLE_DEMAND;
+const savingScore = (r: LiveOffer) => savingRank(displayedSaving(r)?.percent ?? 0, demand(r));
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // Every rail's candidates as ids, and each card once: an offer that is hot, new
 // and ending soon is stored once, not three times.
 const getFeedPools = sharedList(
-  'feed-pools:v6',
+  'feed-pools:v9',
   async () => {
     const now = Date.now();
     const live = [...(await loadLiveOffers())].sort(byHot);
+    // Sold out at the store's e-shop: still an offer in its shops, but not one to open the
+    // home with (persona test r10: three of the six first of «Λήγουν σύντομα»).
+    const showable = live.filter((r) => !isSoldOutOnline(r.description));
     const best = (keep: (r: LiveOffer) => boolean, order?: (a: LiveOffer, b: LiveOffer) => number, perStore = PER_STORE) => {
-      const rows = live.filter(keep);
+      const rows = showable.filter(keep);
       return balanceByChain(order ? rows.sort(order) : rows, perStore, PER_BRAND);
     };
-    const bySavingScore = (a: LiveOffer, b: LiveOffer) => savingScore(b) - savingScore(a) || byId(a, b);
+    const score = new Map(live.map((r) => [r.id, savingScore(r)]));
+    const bySavingScore = (a: LiveOffer, b: LiveOffer) => score.get(b.id)! - score.get(a.id)! || byId(a, b);
 
     const rails: Record<string, LiveOffer[]> = {
       // «Τα πιο δημοφιλή», only if the popular ranking finds too few: the hottest staples.
@@ -108,7 +117,7 @@ const getFeedPools = sharedList(
       // Cheapest of at least two OTHER chains: a claim worth a rail.
       cheapest: best((r) => r.isCheapestInCluster && r.comparisonCount >= 2),
       fresh: best((r) => r.createdAt >= now - NEW_DAYS * 86_400_000),
-      ending: best((r) => endsSoon(r, now), byEnd),
+      ending: best((r) => endsSoon(r, now), byEndAt(now)),
     };
     for (const d of DEPT_IDS) rails[`dept:${d}`] = best((r) => r.category === d);
 
@@ -220,10 +229,6 @@ export async function getPopular(input: { chains?: string[]; limit?: number } = 
   });
 }
 
-// A weekly-shop staple for the first two rails. Personal care is left out:
-// «καφέ» (the colour) made a hair-colour spray a «coffee» (2026-12-10).
-const staple = (r: { productName: string; category?: string | null }) => isStaple(r.productName) && r.category !== 'Προσωπική Φροντίδα';
-
 const deptTitle = (id: string) => {
   const c = CATEGORIES.find((x) => x.id === id) as { id: string; label: string; full?: string } | undefined;
   return c?.full ?? id;
@@ -250,7 +255,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       const card = new Map(shared.cards.map((r) => [r.id, r]));
       const rail = (name: string): Row[] => (shared.rails[name] ?? []).map((id) => card.get(id)).filter((r): r is Row => r != null);
       const pools = {
-        hot: rail('hot'), savings: [...new Set([...rail('savings'), ...rail('stapleSavings')])],
+        hot: rail('hot'), savings: rail('savings'), stapleSavings: rail('stapleSavings'),
         cheapest: rail('cheapest'), fresh: rail('fresh'), ending: rail('ending'),
       };
       const byDept: Record<string, Row[]> = Object.fromEntries(DEPT_IDS.map((d) => [d, keep(rail(`dept:${d}`))]));
@@ -274,14 +279,16 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
           { id: `dept:${id}`, title: deptTitle(id), subtitle: null, seeAll: { category: id } },
           pickRail(byDept[id] ?? [], { limit: 10, seen }),
         );
-      const bySaving = (rows: Row[], minPercent: number, minEuros: number) => rows
-        .map((row) => ({ row, saving: displayedSaving(row as never) }))
-        .filter((x) => x.saving && x.saving.percent >= minPercent && x.saving.euros >= minEuros)
-        .sort((a, b) =>
-          savingRank(b.saving!.percent, b.row.category) - savingRank(a.saving!.percent, a.row.category)
-          || a.row.id.localeCompare(b.row.id))
-        .map((x) => x.row);
-      const { savings } = pools;
+      // The pool is in order already (bySavingScore).
+      const worth = (rows: Row[], minPercent: number, minEuros: number) => rows.filter((row) => {
+        const saving = displayedSaving(row as never);
+        return saving != null && saving.percent >= minPercent && saving.euros >= minEuros;
+      });
+      // The small card of the home prints the store's own crossed-out price and nothing else, so under
+      // «Μεγαλύτερες εκπτώσεις» those come first; a saving only our price history knows fills up
+      // (persona test r10: two of its cards showed no discount at all).
+      const crossedFirst = (rows: Row[]) => [...rows.filter((r) => r.originalPrice != null), ...rows.filter((r) => r.originalPrice == null)];
+      const { savings, stapleSavings } = pools;
       // The headline count: only their stores' offers when that is all they see.
       const total = allow ? [...allow].reduce((n, c) => n + (shared.byChain[c] ?? 0), 0) : shared.total;
 
@@ -298,13 +305,13 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         add({ id: 'popular', title: HOME_V2_TITLES.popular, subtitle: null, seeAll: { screen: 'popular' } }, await popularRail());
         // The biggest real savings on everyday products; all products when the
         // shopper's stores have too few of those this week.
-        const staplesDrops = pickRail(capPerCategory<Row>(bySaving(keep(savings).filter(staple), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), 3), { limit: RAIL, seen });
+        const staplesDrops = pickRail(capPerCategory<Row>(crossedFirst(keep(stapleSavings)), 3), { limit: RAIL, seen });
         if (staplesDrops.length > 0) {
           add({ id: 'drops-staples', title: HOME_V2_TITLES.drops, subtitle: null, seeAll: { sort: 'discount' } }, staplesDrops);
         } else {
           add(
             { id: 'drops', title: HOME_V2_TITLES.drops, subtitle: null, seeAll: { sort: 'discount' } },
-            pickRail(bySaving(keep(savings), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), { limit: RAIL, seen }),
+            pickRail(crossedFirst(keep(savings)), { limit: RAIL, seen }),
           );
         }
         add(
@@ -323,13 +330,13 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       // προτεινόμενα»). Reasoning and sources: CONTEXT.md «Home order».
       // 1. The products most households buy, on offer: what several different
       //    shoppers actually clicked first (only with real traffic), then the
-      //    staples with the highest hot score (lib/hotness: KVI, brand, mechanic).
+      //    basics with the highest hot score (lib/hotness).
       add({ id: 'popular', title: 'Τα πιο δημοφιλή σε προσφορά', subtitle: 'Όσα αγοράζονται πιο συχνά', seeAll: null }, await popularRail());
 
       // 2. The biggest real savings — on those same everyday products.
       add(
         { id: 'drops-staples', title: 'Μεγάλες εκπτώσεις σε δημοφιλή', subtitle: 'Η μεγαλύτερη μείωση τιμής σε όσα αγοράζεις συχνά', seeAll: { sort: 'discount' } },
-        pickRail(capPerCategory<Row>(bySaving(keep(savings).filter(staple), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), 3), { limit: RAIL, seen }),
+        pickRail(capPerCategory<Row>(keep(stapleSavings), 3), { limit: RAIL, seen }),
       );
 
       // 3. «Τα βασικά της εβδομάδας»: one recognised offer per household basic,
@@ -362,7 +369,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
         const others = savings.filter((r) => r.supermarket != null && !allow.has(r.supermarket));
         add(
           { id: 'elsewhere', title: 'Αξίζει και αλλού', subtitle: 'Μεγάλες προσφορές σε άλλα καταστήματα', seeAll: null },
-          pickRail(bySaving(others, ELSEWHERE_MIN_PERCENT, ELSEWHERE_MIN_EUROS), { limit: ELSEWHERE_RAIL, seen, perChain: 2 }),
+          pickRail(worth(others, ELSEWHERE_MIN_PERCENT, ELSEWHERE_MIN_EUROS), { limit: ELSEWHERE_RAIL, seen, perChain: 2 }),
         );
       }
 
@@ -373,7 +380,7 @@ export async function getFeed(input: { chains?: string[]; interests?: string[]; 
       // Every big saving, not only on staples.
       add(
         { id: 'drops', title: 'Όλες οι μεγάλες εκπτώσεις', subtitle: 'Με τη μεγαλύτερη μείωση τιμής', seeAll: { sort: 'discount' } },
-        pickRail(bySaving(keep(savings), MIN_SAVING_PERCENT, MIN_SAVING_EUROS), { limit: RAIL, seen }),
+        pickRail(keep(savings), { limit: RAIL, seen }),
       );
       add(
         { id: 'new', title: 'Νέες προσφορές', subtitle: `Μπήκαν τις τελευταίες ${NEW_DAYS} μέρες`, seeAll: { sort: 'newest' } },

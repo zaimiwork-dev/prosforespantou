@@ -2,7 +2,6 @@
 // chips and «Είδες πρόσφατα». The sections themselves are home/rail-paged.
 import { useMemo } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { FeedSection, MetaResponse } from '@/lib/api';
 import { dealsLink } from '@/components/deals/deals-link';
@@ -11,6 +10,8 @@ import { formatPrice } from '@/lib/format';
 import { noteInterest } from '@/lib/interest';
 import { useRecentlyViewed, type ViewedOffer } from '@/lib/recently-viewed';
 import { Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
+import { ProductPhoto } from '@/components/product-photo';
+import { countOf, offersIn } from './count';
 import { CategoryIcon } from './icons';
 
 const GAP = Space[3];
@@ -39,11 +40,12 @@ export function openSeeAll(seeAll: NonNullable<FeedSection['seeAll']>) {
   router.navigate(dealsLink(params));
 }
 
-export function CategoryChips({ categories }: { categories: MetaResponse['categories'] }) {
+/** `stores`: count (and show) only what these stores have today. */
+export function CategoryChips({ categories, stores }: { categories: MetaResponse['categories']; stores?: string[] }) {
   const s = useS();
   const T = useType();
   const C = T.c;
-  const rows = useMemo(() => categories.filter((c) => c.offers > 0), [categories]);
+  const rows = useMemo(() => categories.map((c) => ({ ...c, offers: offersIn(c, stores) })).filter((c) => c.offers > 0), [categories, stores]);
   if (rows.length === 0) return null;
   return (
     <FlatList
@@ -59,7 +61,7 @@ export function CategoryChips({ categories }: { categories: MetaResponse['catego
             router.navigate(dealsLink({ category: c.id }));
           }}
           accessibilityRole="button"
-          accessibilityLabel={`${c.full}, ${c.offers} προσφορές`}
+          accessibilityLabel={`${c.full}, ${countOf(c.offers, 'προσφορά', 'προσφορές')}`}
           style={({ pressed }) => [s.chip, pressed && { opacity: 0.7 }]}>
           <CategoryIcon id={c.id} size={22} color={C.brandText} />
           <Text style={[T.text.chip, { color: C.ink }]}>{c.label}</Text>
@@ -113,7 +115,7 @@ function RecentCard({ item }: { item: ViewedOffer }) {
       accessibilityLabel={`${item.name}, ${formatPrice(item.price)}`}
       style={({ pressed }) => [s.recent, pressed && { opacity: 0.7 }]}>
       <View style={s.thumb}>
-        {item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={{ width: '100%', height: '100%' }} contentFit="contain" /> : null}
+        <ProductPhoto uri={item.imageUrl} style={{ width: '100%', height: '100%' }} emptyStyle={{ backgroundColor: C.bgSoft }} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[T.text.secondary, { color: C.ink }]} numberOfLines={3}>

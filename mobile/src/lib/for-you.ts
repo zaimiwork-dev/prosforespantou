@@ -9,12 +9,13 @@
 // row's first page and whether it was ever opened from it. An offer shown on
 // five days and never opened is sent back as `skip` so the row does not nag.
 // «×» («Δεν θα το ξαναδείς εδώ») is kept on the phone too and sent as
-// `exclude`, so a hidden product never comes back.
+// `exclude`, so a hidden product never comes back, and as `hidden`, so its near
+// twin does not take the place (Jacobs Φουντούκι → Jacobs Βανίλια, tester r11).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type DealCard, type FeedSection } from './api';
 import { createPersistedStore } from './persisted-store';
 import { useSettings } from './settings';
-import { dayOf, summarize, getTaste, useTaste } from './taste';
+import { dayOf, summarize, getTaste, useTaste, withKept } from './taste';
 import { useShoppingList } from './shopping-list';
 
 export const SKIP_AFTER_DAYS = 5;
@@ -23,7 +24,7 @@ export const RAIL_SIZE = 12;
 export const PAGE_SIZE = 40;
 // Personal picks needed before the row moves to the top of the home.
 export const TOP_AFTER = 6;
-export const MAX_HIDDEN = 200;
+export const MAX_HIDDEN = 200; // the server's limit for `hidden` too
 const MAX_TRACKED = 400;
 const MAX_IDS = 300; // the server's limit per id list
 // The home's headline rows (server ids): «Για σένα» goes after them for a new
@@ -80,7 +81,6 @@ const counts = createPersistedStore<RailCounts>('prosfores-pantou:for-you-rail:v
 
 export const noteRailShown = (ids: string[]) => void counts.update((c) => noteShown(c, ids, dayOf(Date.now())));
 export const noteRailTap = (id: string) => void counts.update((c) => noteTapped(c, id));
-export const clearRailCounts = () => counts.update(() => EMPTY);
 
 // ---------- «×»: hidden from «Για σένα» ----------
 
@@ -108,7 +108,6 @@ const hidden = createPersistedStore<HiddenEntry[]>('prosfores-pantou:for-you-hid
 
 export const hideFromForYou = (d: Hideable) => void hidden.update((h) => addHidden(h, hiddenKey(d), Date.now()));
 export const unhideFromForYou = (d: Hideable) => void hidden.update((h) => removeHidden(h, hiddenKey(d)));
-export const clearHiddenForYou = () => hidden.update(() => NO_HIDDEN);
 
 /** The keys hidden on this phone (for the «Δεν θα το ξαναδείς εδώ» panel). */
 export function useHiddenForYou(): Set<string> {
@@ -141,6 +140,29 @@ type Last = { key: string; deals: DealCard[]; personal: number };
 let last: Last | null = null;
 let lastShown: string[] = [];
 
+// «Καθαρισμός ιστορικού» empties the memory, and the row of the old taste goes
+// with it: it stayed on Αρχική until the next pull to refresh (tester r10).
+let wipes = 0;
+const wipeListeners = new Set<() => void>();
+const onWipe = (l: () => void) => {
+  wipeListeners.add(l);
+  return () => void wipeListeners.delete(l);
+};
+const wipeCount = () => wipes;
+const askAgain = () => {
+  last = null;
+  wipes += 1;
+  wipeListeners.forEach((l) => l());
+};
+export async function clearForYou() {
+  const back = await Promise.all([counts.clear(), hidden.clear()]);
+  askAgain();
+  return async () => {
+    await Promise.all(back.map((undo) => undo()));
+    askAgain();
+  };
+}
+
 export type ForYou = {
   deals: DealCard[];
   personal: number;
@@ -159,7 +181,8 @@ export function useForYou(opts: { shown?: string[]; ready?: boolean } = {}): For
   const { items: listItems } = useShoppingList();
   const only = onlyMine && myChains.length > 0;
   const chainsKey = myChains.join(',');
-  const key = `${chainsKey}|${only ? 1 : 0}`;
+  const wiped = useSyncExternalStore(onWipe, wipeCount, wipeCount);
+  const key = `${chainsKey}|${only ? 1 : 0}|${wiped}`;
   const [state, setState] = useState<Last | null>(last && last.key === key ? last : null);
   const [tick, setTick] = useState(0);
   const [failedKey, setFailedKey] = useState<string | null>(null);
@@ -180,10 +203,11 @@ export function useForYou(opts: { shown?: string[]; ready?: boolean } = {}): For
       const exclude = buildExclude(hidden.get(), listRef.current);
       try {
         const res = await api.forYou({
-          items: summarize(getTaste(), Date.now()),
+          items: summarize(withKept(getTaste(), listRef.current, Date.now()), Date.now()),
           chains: myChains.length ? myChains : undefined,
           only: only || undefined,
           exclude: exclude.length ? exclude : undefined,
+          hidden: hidden.get().length ? hidden.get().map((h) => h.key) : undefined,
           skip: skipIds(counts.get()).slice(0, MAX_IDS),
           limit: PAGE_SIZE,
           fill: true,

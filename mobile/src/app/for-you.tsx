@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { hiddenKey, useForYou, useHiddenForYou } from '@/lib/for-you';
 import { useSettings } from '@/lib/settings';
+import { dealsApart } from '@/lib/tell-apart';
 import { ForYouCard } from '@/components/home/for-you-card';
 import { gapFor, pagedCardWidth } from '@/components/home/rail-paged';
 import { PagedRailSkeleton } from '@/components/ui/skeleton';
@@ -20,6 +21,7 @@ export default function ForYouScreen() {
   const cardWidth = pagedCardWidth(width, cols);
   const { deals, loading, failed, refresh } = useForYou();
   const hidden = useHiddenForYou();
+  const apart = useMemo(() => dealsApart(deals), [deals]);
 
   return (
     <FlatList
@@ -29,7 +31,7 @@ export default function ForYouScreen() {
       data={deals}
       keyExtractor={(d) => d.id}
       numColumns={cols}
-      renderItem={({ item, index }) => <ForYouCard deal={item} width={cardWidth} position={index} hidden={hidden.has(hiddenKey(item))} />}
+      renderItem={({ item, index }) => <ForYouCard deal={item} width={cardWidth} position={index} hidden={hidden.has(hiddenKey(item))} apart={apart.get(item.id)} />}
       columnWrapperStyle={[styles.row, { gap, marginBottom: gap }]}
       ListEmptyComponent={
         loading ? (

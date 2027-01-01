@@ -25,7 +25,7 @@ type State = { status: 'loading' } | { status: 'error' } | { status: 'done'; dea
 
 // One row to choose: an offer, or a product at its regular price.
 type Choice = {
-  key: string; title: string; size: string | null; chain: string; price: number; unit: DealCard['unit'];
+  key: string; title: string; size: string | null; maker?: string | null; chain: string; price: number; unit: DealCard['unit'];
   imageUrl: string | null; heading?: string; put: (quantity: number | null) => unknown;
 };
 
@@ -74,7 +74,8 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
       const { chain, code } = p.item;
       const price = p.price!.value;
       return {
-        key: `shelf:${chain}:${code}`, title: p.name, size: null, chain, price, imageUrl: p.imageUrl,
+        // Two «Φρέσκο Γάλα Ελαφρύ 1lt» of one store, 2,31 € and 1,05 €: who makes it tells them apart (persona test r11).
+        key: `shelf:${chain}:${code}`, title: p.name, size: null, maker: p.brand, chain, price, imageUrl: p.imageUrl,
         unit: unitPrice(p.unitInfo ? `${p.name} ${p.unitInfo}` : p.name, price),
         heading: i === 0 && state.deals.length > 0 ? 'Χωρίς προσφορά, στην κανονική τιμή' : undefined,
         put: (quantity) => replaceNoteWithShelf(noteId, { chain, code, name: p.name, price, imageUrl: p.imageUrl, productId: p.productId }, quantity),
@@ -139,7 +140,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
                   style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
                   onPress={() => pick(d)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Διάλεξε: ${d.title}, ${formatPrice(d.price)} ${atChain(d.chain, nameOf(d.chain))}${count > 1 ? `, ${amount} ${formatPrice(d.price * count)}` : ''}`}>
+                  accessibilityLabel={`Διάλεξε: ${d.title}${d.maker ? `, ${d.maker}` : ''}, ${formatPrice(d.price)} ${atChain(d.chain, nameOf(d.chain))}${count > 1 ? `, ${amount} ${formatPrice(d.price * count)}` : ''}`}>
                   {d.imageUrl ? (
                     <Image source={{ uri: d.imageUrl }} style={styles.thumb} contentFit="contain" />
                   ) : (
@@ -150,6 +151,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
                       {d.title}
                       {d.size ? <Text style={styles.size}> {d.size}</Text> : null}
                     </Text>
+                    {d.maker ? <Text style={styles.store}>{d.maker}</Text> : null}
                     <Text style={styles.store}>{nameOf(d.chain)}</Text>
                   </View>
                   <View style={styles.right}>

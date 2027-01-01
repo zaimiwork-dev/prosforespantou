@@ -18,7 +18,7 @@ import { useShoppingList } from '@/lib/shopping-list';
 import { TOP_AFTER, forYouSection, hiddenKey, insertForYou, shownIds, useForYou, useHiddenForYou, withoutRepeats } from '@/lib/for-you';
 import { shouldShowAskCard } from '@/lib/ask-card';
 import { AskCard } from '@/components/ask-card';
-import { formatCount } from '@/components/home/count';
+import { formatCount, storesWithOffers } from '@/components/home/count';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { PagedRailSkeleton } from '@/components/ui/skeleton';
 import { Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
@@ -110,11 +110,11 @@ export default function HomeScreen() {
 
   // Every section uses the small card; «Για σένα» adds only a quiet «×».
   const plainCard = useCallback(
-    (deal: DealCard, index: number, w: number) => <DealCardCompact deal={deal} width={w} position={index} />,
+    (deal: DealCard, index: number, w: number, apart?: readonly number[]) => <DealCardCompact deal={deal} width={w} position={index} apart={apart} />,
     [],
   );
   const forYouCard = useCallback(
-    (deal: DealCard, index: number, w: number) => <ForYouCard deal={deal} width={w} position={index} hidden={hidden.has(hiddenKey(deal))} />,
+    (deal: DealCard, index: number, w: number, apart?: readonly number[]) => <ForYouCard deal={deal} width={w} position={index} hidden={hidden.has(hiddenKey(deal))} apart={apart} />,
     [hidden],
   );
   const skeletonWidth = pagedCardWidth(width, cols);
@@ -134,7 +134,7 @@ export default function HomeScreen() {
         case 'chips':
           return meta ? (
             <View style={{ marginTop: Space[2] }}>
-              <CategoryChips categories={meta.categories} />
+              <CategoryChips categories={meta.categories} stores={only ? myChains : undefined} />
             </View>
           ) : null;
         case 'chains':
@@ -201,7 +201,7 @@ export default function HomeScreen() {
       <HomeHeader listCount={listCount} />
       {/* «Μόνο τα καταστήματά μου»: their count, not «9 αλυσίδες» (round 2). */}
       {/* Until their feed is here no number: every store's 20.195 stood beside «2 αλυσίδες» (r9). */}
-      <HomeHero total={(feed.placeholder ? null : data?.total) ?? (only ? null : meta?.total ?? null)} chainCount={only ? myChains.length : meta?.chains.length ?? 0} />
+      <HomeHero total={(feed.placeholder ? null : data?.total) ?? (only ? null : meta?.total ?? null)} chainCount={storesWithOffers(meta?.chains ?? [], only ? myChains : null)} />
       {metaError ? <MetaFallback onRetry={retryMeta} /> : null}
     </View>
   );

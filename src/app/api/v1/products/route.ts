@@ -51,12 +51,12 @@ export async function GET(req: Request) {
     const { q, offset } = parsed.data;
     const chains = parsed.data.chains?.split(',');
     // scope 'all': every product, photo or not («every single item they sell»).
-    const { products, total } = await getCatalogProducts(q
-      ? { search: q, mode: 'catalog', scope: 'all', limit: PAGE, offset, chains }
-      : { mode: 'catalog', scope: 'all', limit: PAGE, offset, chains, browse: { cat, sub, leaf } });
+    const { products, total, searchedAs } = await getCatalogProducts(q
+      ? { search: q, mode: 'catalog', scope: 'all', limit: PAGE, offset, chains, elsewhere: true }
+      : { mode: 'catalog', scope: 'all', limit: PAGE, offset, chains, browse: { cat, sub, leaf }, elsewhere: true });
     const rows = products.map(toProductRow).filter((r): r is ProductRow => r !== null);
     const next = offset + PAGE;
-    return timed(ok({ query: q ?? '', products: rows, total, nextOffset: next < total ? next : null }), { db: performance.now() - t0 });
+    return timed(ok({ query: q ?? '', products: rows, total, nextOffset: next < total ? next : null, ...(searchedAs ? { searchedAs } : {}) }), { db: performance.now() - t0 });
   } catch (error) {
     Sentry.captureException(error);
     console.error('[api/v1] products unavailable:', error);

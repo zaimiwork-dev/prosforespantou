@@ -12,9 +12,9 @@ import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import type { ListProduct } from '@/lib/api';
 import { useChains } from '@/lib/chains';
-import { fitFontSize } from '@/lib/fit-text';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
-import { listTarget, openTarget, pctOf, shortName, trailingSize, unitOf } from '@/lib/product-list-view';
+import { listTarget, openTarget, pctOf, trailingSize, unitOf } from '@/lib/product-list-view';
+import { cardName, sizeLine } from '@/lib/tell-apart';
 import { addNote, addShelfToList, addToList, amountOf, changeQuantity, isByKilo, type ListItem } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
 import { FollowHeart } from '@/components/watch-sheet';
@@ -27,17 +27,17 @@ const DENSE_NAME = 14;
 // One store under a narrow card: «ΑΒ Βασιλόπουλος» does not fit three across.
 const SHORT: Record<string, string> = { ab: 'ΑΒ' };
 
-export const ProductCard = memo(function ProductCard({ p, width, inList, showUnit, searched, common }: {
+export const ProductCard = memo(function ProductCard({ p, width, inList, showUnit, name, apart }: {
   p: ListProduct;
   width: number;
   /** the list line already holding this product, if any */
   inList: ListItem | null;
   /** «Φθηνότερο ανά κιλό»: show the price per unit it sorts by */
   showUnit: boolean;
-  /** the search (or branch name): its word is left out of the short name */
-  searched?: string | null;
-  /** words most of the list shares, left out too (lib/product-list-view commonWords) */
-  common?: ReadonlySet<string>;
+  /** the short name (lib/product-list-view shortName) */
+  name: string;
+  /** where it parts from another one that begins the same (lib/tell-apart) */
+  apart?: readonly number[];
 }) {
   const T = useType();
   const C = T.c;
@@ -55,11 +55,13 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
   const unit = showUnit ? unitOf(p) : null;
   // No size on file: the one at the end of the name moves to the size line.
   const size = p.size || trailingSize(p.name);
-  const shown = useMemo(() => shortName(p.name, size, searched, common), [p.name, size, searched, common]);
   // «παστερίωση / ς»: a word longer than the card makes the name a little
   // smaller (never under 12) instead of breaking.
   const nameSize = dense ? DENSE_NAME : T.text.secondary.fontSize;
-  const fitted = fitFontSize(shown, width - 2 * (dense ? 6 : Space[2]) - 2, nameSize, 'regular', Math.max(0.75, 12 / nameSize));
+  const { text: shown, size: fitted } = useMemo(
+    () => cardName(name, apart, { width: width - 2 * (dense ? 6 : Space[2]) - 2, base: nameSize, min: Math.max(12, nameSize * 0.75), lines: 3 }),
+    [name, apart, width, dense, nameSize],
+  );
   const priceText = formatPrice(best.price);
   const target = openTarget(p);
   const item = target && 'code' in target ? target : null;
@@ -118,7 +120,7 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
         <View style={s.text}>
           <Text style={[s.where, n > 1 && s.whereMany]} numberOfLines={1}>{where}</Text>
           <Text style={[s.title, fitted < nameSize && { fontSize: fitted }]} numberOfLines={3}>{shown}</Text>
-          <Text style={s.size} numberOfLines={dense || big ? 2 : 1}>{size || ' '}</Text>
+          <Text style={s.size} numberOfLines={dense || big ? 2 : 1}>{sizeLine(p.name, size) || ' '}</Text>
           <View style={s.priceRow}>
             {n > 1 ? <Text style={s.from}>από</Text> : null}
             <Text style={[s.price, dense && n > 1 && priceText.length >= 7 && s.priceLong, best.offer && s.priceSale]} numberOfLines={1}>{priceText}</Text>

@@ -16,8 +16,9 @@
 // components and server actions alike.
 
 import { categorize, DEPARTMENTS } from './categories.ts';
+import { brandByEar } from './brands-by-ear.ts';
 import { oneAlphabet } from './one-alphabet.ts';
-import { isSimpleQuery, parseQuery, UNIT_PATTERNS, type ParsedQuery, type QueryNumber, type QueryWord } from './search-query.ts';
+import { giftAsked, isSimpleQuery, parseQuery, queryText, UNIT_PATTERNS, type ParsedQuery, type QueryNumber, type QueryWord } from './search-query.ts';
 
 const GREEKLISH_MAP: Record<string, string> = {
   th: 'θ', ch: 'χ', ps: 'ψ', ou: 'ου', mp: 'μπ',
@@ -41,6 +42,7 @@ const SYNONYMS = [
   // Words the chains write two ways. Counts are live offers per spelling on
   // 2026-11-16 (.local-scratch/spelling-pairs.mjs): a shopper typing one
   // spelling was not shown the other.
+  ['αντηλιακ', 'αντιηλιακ'],
   ['μπυρ', 'μπιρ'], // μπύρα 17 / μπίρα 58
   ['αυγα', 'αβγα'],
   ['beer', 'μπυρα', 'μπιρα'],
@@ -75,7 +77,7 @@ const FRUIT = ['μηλα', 'πορτοκαλια', 'μπανανεσ', 'μπαν
 const VEGETABLES = ['ντοματεσ', 'αγγουρια', 'μαρουλι', 'λαχανο', 'κολοκυθια', 'καροτα', 'μπροκολο', 'σπανακι', 'πιπεριεσ', 'κουνουπιδι', 'κρεμμυδια', 'πατατεσ', 'μελιτζανεσ', 'πρασο'];
 // Bin bags: stores write «απορριμμάτων» (or a slip of it), shoppers «σκουπιδιών».
 const RUBBISH = ['απορριμματ', 'απορριματ', 'απορ.'];
-const FISH = ['τσιπουρ', 'λαβρακι', 'σολομοσ', 'μπακαλιαρ', 'γαυροσ', 'σαρδελ', 'γλωσσα', 'περκα', 'ξιφια', 'κολιοσ', 'φαγκρι'];
+const FISH = ['τσιπουρ', 'λαβρακι', 'σολομοσ', 'μπακαλιαρ', 'γαυροσ', 'σαρδελ', 'γλωσσα', 'περκα', 'ξιφια', 'φαγκρι']; // not «κολιόσ»: on a pack it is the dairy
 
 // One-way: the shopper's everyday word → how product names say it. Not the
 // other way round — «ελαιόλαδο» must not bring sunflower oil.
@@ -110,8 +112,21 @@ const ONE_WAY: Record<string, string[]> = {
   κρασι: ['οινοσ', 'οινου', 'οινων', 'wine'],
   κρασια: ['οινοσ', 'οινου', 'οινων', 'wine'],
   οινοσ: ['κρασι'],
+  // Nobody writes it, everybody says it.
+  οδοντοπαστα: ['οδοντοκρεμα'],
   // The plural found four offers, «Νεράιδες» wine first; the names say «Νερό» (persona test r9).
   νερα: ['νερο'],
+  // What a grandmother calls them: each found nothing with the thing on offer (persona test r11, Δέσποινα).
+  σπορελαιο: ['ηλιελαιο', 'αραβοσιτελαιο', 'καλαμποκελαιο'],
+  μπελντεσ: ['τοματοπολτ', 'πελτε'],
+  πελτεσ: ['τοματοπολτ'],
+  πελτε: ['τοματοπολτ'],
+  γιουφκαδεσ: ['χυλοπιτ'],
+  κοκκινογουλια: ['παντζαρ'],
+  κοκκινογουλι: ['παντζαρ'],
+  μπουγαδα: ['απορρυπαντικο πλυντηριου ρουχων', 'απορρυπαντικο ρουχων', 'υγρο πλυντηριου ρουχων', 'σκονη πλυντηριου ρουχων'],
+  βουτηματα: ['κουλουρακ', 'μπισκοτ'],
+  πιτυριδα: ['αντιπιτυριδικ'],
 };
 
 // The same, for words that bend (μοσχαρίσιος, -α, -ια): matched by how they start.
@@ -136,6 +151,11 @@ const ONE_WAY_START: [RegExp, string[]][] = [
   [/^πρωτειν/, ['protein', 'πρωτειν']],
   // «εμφιαλωμένο νερό»: no name says bottled.
   [/^εμφιαλωμεν/, ['νερο', 'μεταλλικο']],
+  [/^κουνουπι(α|ων)$/, ['κουνουπιων', 'εντομοαπωθητικ', 'ιπταμενων εντομων']],
+  [/^νυχτ/, ['night', 'νυκτ']],
+  [/^φραπε/, ['στιγμιαι', 'frappe']],
+  [/^κονιακ/, ['cognac', 'brandy', 'μπραντι', 'metaxa']],
+  [/^παιδι(ων|α|κο|κη|κα|κοσ|κεσ)$/, ['παιδικ', 'kids', 'junior']],
   [/^μωρ(ου|ο|α|ων)$/, ['βρεφικ', 'baby', 'μωρ']],
   [/^καλαμαρακι/, ['καλαμαρ']],
   [/^(λαδοκολλ?|λαδοχαρτ)/, ['αντικολλητικο χαρτι', 'αντικολλητικα φυλλα', 'χαρτι ψησιματοσ']],
@@ -181,6 +201,13 @@ export function expandSearch(query: string): string[] {
   const raw = normalizeSearchText(query.trim());
   if (!raw) return [];
   const terms = new Set<string>([raw]);
+  // «κολγκέιτ» → colgate, beside what was typed (lib/brands-by-ear).
+  const brand = brandByEar(raw);
+  if (brand) terms.add(brand);
+
+  // «χυμό», «τόνο», «καφέ», as one writes them on a list: the name says «Χυμός». Without it the
+  // pineapple «σε φυσικό χυμό» was the first juice.
+  if (/^(?:[α-ω]{3,}ο|καφε)$/.test(raw)) terms.add(`${raw}σ`);
 
   const isLatin = /^[a-zA-Z\s]+$/.test(raw);
   // «Schär», «Müller»: a German/French letter means a foreign brand, not
@@ -322,6 +349,34 @@ export function thingWords(p: ParsedQuery): QueryWord[] {
   return things.length < p.words.length ? things : [];
 }
 
+/**
+ * The query without what it is for and the words packs rarely say («κιμάς για μπιφτέκια» → «κιμασ»),
+ * or null. For a thing that is clear on its own only: «υγρό για πιάτα» without «πιάτα» is any liquid.
+ * Who it is for («who») is never let go: cat food is not any pet food.
+ */
+export function softened(p: ParsedQuery): string | null {
+  const hard = p.words.filter((w) => !w.soft || w.soft === 'who');
+  if (hard.length === 0 || hard.length === p.words.length) return null;
+  const clear = searchIntentDepartment(hard.map((w) => w.text).join(' '), hard.flatMap((w) => w.variants)) !== 'Άλλο';
+  const kept = p.words.filter((w) => !w.soft || w.soft === 'who' || (w.soft === 'for' && !clear));
+  return kept.length === p.words.length ? null : queryText(kept.map((w) => w.text), p.numbers);
+}
+
+// What was typed plus, for Latin letters, the Greek it stands for: «krema galaktos» asks for cream as
+// much as «κρέμα γάλακτος» does. Without it every cream counted as an unasked variant, and the app said
+// «δεν βρήκαμε ακριβώς» above 52 creams on offer (persona test r10).
+const askedMemo = new Map<string, string>();
+function asked(query: string): string {
+  let text = askedMemo.get(query);
+  if (text === undefined) {
+    const raw = normalizeSearchText(query);
+    text = /[a-z]/.test(raw) ? [raw, ...parseQuery(query).words.flatMap((w) => w.variants.filter((v) => !/[a-z]/.test(v)))].join(' ') : raw;
+    if (askedMemo.size > 500) askedMemo.clear();
+    askedMemo.set(query, text);
+  }
+  return text;
+}
+
 // How strongly one term matches one deal. 0 = no match.
 function termScore(term: string, name: string, rest: string, category = ''): number {
   if (!term || term.length < 2) return 0;
@@ -338,12 +393,26 @@ function termScore(term: string, name: string, rest: string, category = ''): num
 }
 
 export const CATEGORY_INTENT_BOOST = 50;
+// «γύρος», «τσιπούρα», «μπρόκολο»: the store keeps most of them in the freezer. They are the thing too,
+// a little after the fresh one; without this the app said «δεν βρήκαμε ακριβώς γύρος» above 23 of them.
+// Only when the name starts with it: a lemon ice cream is no lemon, a pie with peppers no pepper.
+const FROZEN_TOO = new Set(['Κρέας & Ψάρι', 'Φρούτα & Λαχανικά']);
+const FROZEN_DISH = /παγωτ|σορμπε|γρανιτ|πιτα(?![α-ω])|πιτακ|πιτσ|pizza|μπουγατσ|ζυμη|φυλλο|σφολιατ|ψωμι|γευμα|σαλτσα|μιγμα|μειγμα/;
+function departmentBoost(intentDept: string, candidateDept: string | null | undefined, name: string, terms: string[]): number {
+  if (intentDept === 'Άλλο') return 0;
+  if (candidateDept === intentDept) return CATEGORY_INTENT_BOOST;
+  if (candidateDept !== 'Κατεψυγμένα' || !FROZEN_TOO.has(intentDept) || FROZEN_DISH.test(name)) return 0;
+  const first = name.split(/[^a-z0-9α-ωϊϋΐΰσ]+/).filter(Boolean).slice(0, 4);
+  return terms.some((t) => t.length >= 3 && first.some((w) => w.startsWith(t))) ? CATEGORY_INTENT_BOOST - 12 : 0;
+}
 
 // Tie-break: the earlier the word stands in the name, the likelier it names
 // the product («Φέτα ΠΟΠ», «Eurofood Φέτα») rather than one of its flavours
 // («Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά») — they all scored 150 and came
 // out in update order (catalogue, 2026-12-03). Never more than popularity.
-const POSITION_BONUS = [6, 4, 2];
+// The second word counts as much as the first (2027-01-01): most names open with the
+// maker, and «Γάλα …» of one store stood above every «Όλυμπος Γάλα …».
+const POSITION_BONUS = [6, 6, 4, 2];
 function positionBonus(terms: string[], name: string): number {
   const words = name.split(/[^a-z0-9α-ωϊϋΐΰσ]+/).filter(Boolean);
   for (let i = 0; i < Math.min(words.length, POSITION_BONUS.length); i++) {
@@ -355,12 +424,27 @@ function positionBonus(terms: string[], name: string): number {
 // Words the categorizer leaves out on purpose, because inside a product name
 // they say little («Τόνος σε νερό», «Νερό ντεμακιγιάζ»). Typed on their own
 // they are clear: «νερό» showed tuna and make-up remover first (2026-12-22).
-const TYPED_DEPARTMENT: Record<string, string> = { νερο: 'Κάβα', νερα: 'Κάβα' };
+// Herbs and spices too (2027-01-01): «ρίγανη» opened with four bags of crisps,
+// «χαμομήλι» with baby wipes, and «πιπέρι» was read as peppers.
+const ofDepartment = (dept: string, words: string) => Object.fromEntries(words.split(' ').map((w) => [w, dept]));
+const TYPED_DEPARTMENT: Record<string, string> = {
+  ...ofDepartment('Κάβα', 'νερο νερα'),
+  ...ofDepartment('Είδη Παντοπωλείου', 'ριγανη πιπερι παπρικα κανελα βανιλια βανιλιεσ βασιλικοσ θυμαρι δεντρολιβανο κουρκουμασ κουρκουμα κυμινο μοσχοκαρυδο γαρυφαλλο δαφνη καρυ σουσαμι ελιεσ ελια'),
+  ...ofDepartment('Πρωινό & Ροφήματα', 'χαμομηλι'),
+};
+// «Λάδι σώματος», «μάσκα μαλλιών με αβοκάντο», «γάλα σώματος»: for the body, whatever it is made of.
+const BODY = /(^|[^α-ω])(σωμα(?![α-ω])|σωματοσ|μαλλια|μαλλιων|προσωπο|προσωπου|χεριων|δερμα(?![α-ω])|δερματοσ|ποδιων|νυχια|νυχιων|χειλη|χειλιων)/;
+// «Καφετιέρα» is no coffee and «φόρμα κέικ» no cake.
+const TOOL = /καφετιερ|ψωμιερ|τοστιερ|φριτεζ|αυγοθηκ|αυγουλιερ|κοφτησ|στυφτησ|ποτηρ|κατσαρολ|τηγανι(?![α-ω])|φορμα|ταψι|σουρωτηρι|τριφτησ|μαχαιρι|κουταλ|πιρουνι|φλιτζαν|κουπα(?![α-ω])|κουπεσ|θερμοσ(?![α-ω])/;
 
 export function searchIntentDepartment(query: string, terms = expandSearch(query)): string {
+  const words = normalizeSearchText(query).split(/[^a-zα-ω]+/).filter(Boolean);
+  const typed = words.map((w) => TYPED_DEPARTMENT[w]).find(Boolean);
+  if (typed && words.length === 1) return typed;
   const direct = categorize(query);
+  if (FOOD.has(direct) && BODY.test(words.join(' '))) return CARE;
+  if (FOOD.has(direct) && TOOL.test(words.join(' '))) return 'Είδη Καθαρισμού & Σπιτιού';
   if (direct !== 'Άλλο') return direct;
-  const typed = normalizeSearchText(query).split(/[^a-zα-ω]+/).map((w) => TYPED_DEPARTMENT[w]).find(Boolean);
   if (typed) return typed;
 
   // Greeklish queries ("gala") need the expanded Greek spelling ("γαλα") for
@@ -384,6 +468,10 @@ export function scoreSearchResult<T extends SearchableDeal>(
   const name = normalizeSearchText(deal.productName);
   if (lacksAskedFreeFrom(query, name)) return 0;
   const rest = normalizeSearchText(deal.description);
+  // «1+1»: the gift is the thing asked for, and it stands in the store's own offer text. «Δεν βρήκαμε
+  // ακριβώς «1+1»» was said above 108 of them (persona test r10, Αλέξανδρος). Not the «5+1» of a pack.
+  const gift = giftAsked(terms[0]);
+  if (gift) return new RegExp(`(^|[^0-9])${gift.replace('+', ' ?\\+ ?')}(?![0-9])`).test(`${name} ¦ ${rest}`) ? 100 + (plain ? 0 : Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1) : 0;
   const category = normalizeSearchText(deal.category);
   let best = 0;
   for (const term of terms) {
@@ -392,7 +480,7 @@ export function scoreSearchResult<T extends SearchableDeal>(
   }
   if (best === 0) return 0;
   const candidateDept = deal.category || categorize(deal.productName);
-  if (!plain && intentDept !== 'Άλλο' && candidateDept === intentDept) best += CATEGORY_INTENT_BOOST;
+  if (!plain) best += departmentBoost(intentDept, candidateDept, name, terms);
   best -= petPenalty(intentDept, candidateDept);
   best -= alcoholFreePenalty(query, name);
   if (!plain) best += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1; // popularity = tiebreak only
@@ -484,8 +572,14 @@ function numberScore(n: QueryNumber, name: string): number {
 // found, just below the people food.
 const PETS = 'Είδη Κατοικιδίων';
 export const PET_PENALTY = 40;
+// The same for what is washed with, when food is asked: «γιαούρτι με μέλι» opened
+// with five body lotions, which really do say both words (2027-01-01).
+const CARE = 'Προσωπική Φροντίδα';
+const NOT_EATEN = new Set([CARE, 'Είδη Καθαρισμού & Σπιτιού']);
+const FOOD = new Set(['Κρέας & Ψάρι', 'Γαλακτοκομικά & Είδη Ψυγείου', 'Φρούτα & Λαχανικά', 'Τυριά & Αλλαντικά', 'Αρτοποιία', 'Είδη Παντοπωλείου', 'Πρωινό & Ροφήματα', 'Κατεψυγμένα', 'Κονσέρβες', 'Σαλάτες & Αλοιφές', 'Κάβα', 'Σνακ & Γλυκά']);
 function petPenalty(intentDept: string, candidateDept: string | null | undefined): number {
-  return candidateDept === PETS && intentDept !== PETS ? PET_PENALTY : 0;
+  if (candidateDept === PETS) return intentDept !== PETS ? PET_PENALTY : 0;
+  return candidateDept && NOT_EATEN.has(candidateDept) && FOOD.has(intentDept) ? PET_PENALTY : 0;
 }
 
 // «μπύρα» sorted by €/λίτρο showed alcohol-free beers on top (persona test r2:
@@ -496,7 +590,7 @@ const BEER = /μπυρ|μπιρ|beer|bier|radler/;
 const ALCOHOL_FREE = new RegExp(`χωρισ αλκοολ|αλκοολ 0|alcohol[ -]?free|non[ -]?alcoholic|(^|${B})(ανευ|free|zero)(?=${B}|$)|(^|${B})0[.,]0(?![0-9])|(^|${B})0 ?%`);
 const ASKS_ALCOHOL_FREE = new RegExp(`χωρισ|ανευ|free|zero|αλκοολ|(^|${B})0(?![0-9])`);
 function alcoholFreePenalty(query: string, name: string): number {
-  return BEER.test(name) && ALCOHOL_FREE.test(name) && !ASKS_ALCOHOL_FREE.test(normalizeSearchText(query)) ? ALCOHOL_FREE_PENALTY : 0;
+  return BEER.test(name) && ALCOHOL_FREE.test(name) && !ASKS_ALCOHOL_FREE.test(asked(query)) ? ALCOHOL_FREE_PENALTY : 0;
 }
 
 // A meat search means the meat (persona round 8: «μοσχαρι» by €/κιλό put
@@ -514,7 +608,8 @@ const PREPARED = new RegExp(`(^|${B})(σουβλακ|μπιφτεκ|burger|μπ�
 // jars, cold cuts — every meat-named row there on 12-19 was processed).
 const NOT_MEAT_DEPTS = new Set(['Τυριά & Αλλαντικά', 'Βρεφικά Είδη', 'Είδη Παντοπωλείου', 'Αρτοποιία', 'Σαλάτες & Αλοιφές', 'Κονσέρβες']);
 function notTheMeat(query: string, name: string, candidateDept: string | null | undefined): boolean {
-  const q = normalizeSearchText(query);
+  // «μοσχάρι για σούπα» is meat: the soup is what it is for.
+  const q = asked(query).replace(/ για .*$/, '');
   if (!MEAT_ASKED.test(q)) return false;
   PREPARED.lastIndex = 0;
   if (PREPARED.test(q)) return false; // the search names the form itself
@@ -529,7 +624,8 @@ function notTheMeat(query: string, name: string, candidateDept: string | null | 
 export const UNASKED_VARIANT = 8;
 // still: the thing itself in another make («μπανάνες» → organic bananas): lower,
 // yet a full match — the list said «δεν βρήκαμε ακριβώς μπανάνες» (2026-12-22).
-const VARIANTS: { name: RegExp; asked: RegExp; still?: true }[] = [
+// other: another thing altogether, which only shares the words: below everything that is the thing.
+const VARIANTS: { name: RegExp; asked: RegExp; still?: true; other?: true }[] = [
   // «Freelact» is Όλυμπος' lactose-free line: ΑΒ names it without «χωρίς
   // λακτόζη» (data check 12-17 flagged the same barcode as an ordinary yoghurt).
   { name: /χωρισ λακτοζη|lactose[ -]?free|lacto[ -]?free|freelact/, asked: /λακτοζ|lacto/ },
@@ -542,11 +638,11 @@ const VARIANTS: { name: RegExp; asked: RegExp; still?: true }[] = [
   { name: /κακαο|σοκολατουχ/, asked: /κακαο|σοκολ|cocoa|choco/ },
   { name: /ηλιελαιο|σπορελαιο|αραβοσιτελαιο|sunflower/, asked: /ηλιελ|σπορελ|αραβοσ|sunflower|ηλιοτροπ/ },
   // «γαλα βρεφικο 2» brought baby body milk and creams (round 4).
-  { name: /γαλα\s+σωματοσ|body\s*milk|γαλακτωμα|καθαρισμου|κρεμα/, asked: /σωματ|body|γαλακτωμ|καθαρισ|κρεμ/ },
+  { name: /γαλα\s+σωματοσ|body\s*milk|γαλακτωμα|καθαρισμου|κρεμα/, asked: /^(?!.*(γαλα|gala|milk))|σωματ|body|γαλακτωμ|καθαρισ|κρεμ/ },
   // «φετα» showed «OCEANA γλαύκος φέτα» (a fish SLICE) as the cheapest feta per kilo (round 5).
   // … and «Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά», a spread, as the cheapest one (2026-12-22).
   { name: /(^|[^a-zα-ω])(παστα|αλοιφη|ντιπ|dip|κρακερ|τσιπσ|chips|πιτσα|pizza|σαλατα)[^a-zα-ω].*φετ/, asked: /^(?!.*(φετα|feta))|παστα|αλοιφ|ντιπ|dip|κρακερ|τσιπσ|chips|πιτσ|pizza|σαλατ/ },
-  { name: /(γλαυκ|σολομ|ξιφι|μπακαλιαρ|τονο|πεσκανδρ|φιλετο).{0,30}φετ|φετ.{0,30}(γλαυκ|σολομ|ξιφι|μπακαλιαρ)/, asked: /γλαυκ|σολομ|ξιφι|μπακαλ|τονο|πεσκ|ψαρ/ },
+  { name: /(γλαυκ|σολομ|ξιφι|μπακαλιαρ|τονο|πεσκανδρ|φιλετο).{0,30}φετ|φετ.{0,30}(γλαυκ|σολομ|ξιφι|μπακαλιαρ)/, asked: /^(?!.*(φετα|feta))|γλαυκ|σολομ|ξιφι|μπακαλ|τονο|πεσκ|ψαρ/ },
   // «αυγα» put an egg-white chocolate product before eggs (round 4).
   { name: /ασπραδι|egg\s*white/, asked: /ασπραδ|white/ },
   // «γάλα» showed six tins of condensed milk before any fresh one, «σερβιέτες»
@@ -557,24 +653,48 @@ const VARIANTS: { name: RegExp; asked: RegExp; still?: true }[] = [
   { name: /τονοσαλ|γευμα|κους κους/, asked: /^(?!.*(φακεσ|φακη|φασολια|ρεβιθια))|τονο|γευμα|κους/ },
   // «νερό»: tuna in water, micellar water (the department boost alone lets a popular one through).
   { name: /τονοσ|σολομ|σαρδελ|ντεμακ|micell|προσωπου/, asked: /^(?!.*νερ[οα])|τονο|σολομ|σαρδελ|ντεμακ|micell|προσωπ/ },
+  // «νερό» is still water: a sparkling one, or one with mastic, came first (2027-01-01).
+  { name: /ανθρακουχ|sparkling|αναψυκτ|μαστιχ/, asked: /^(?!.*νερ[οα])|ανθρακ|sparkl|αναψυκτ|μαστιχ|σοδ/, still: true },
+  // «γάλα φρέσκο» put a suckling pig first («χοιρίδιο γάλακτος»).
+  { name: /χοιριδ|μοσχαρ|αρνι|κατσικακι/, asked: /^(?!.*γαλα)|χοιρ|μοσχ|αρνι|κατσικ|κρεασ/, other: true },
+  // «ντομάτες», «πατάτες» on their own are the fresh ones: sun-dried in oil, then tins, came first (r10, Νίκος).
+  { name: /λιαστ|αποφλοι|κονσερβ|ψιλοκομμ|passata|πολτο|τριμμεν|κυβακ|παστα|τουρσι|κατεψυγμ|κτψ|προτηγαν|τσιπσ|chips|πουρε|σκονη|αποξηρ|σιροπι|μαρμελαδα|σαλτσα|σουπα|σε σπρει|spray|χαλβασ|κομποστα/, asked: new RegExp(`^(?!(${[...FRUIT, ...VEGETABLES, 'τοματεσ', 'ντοματα', 'τοματα', 'πατατα', 'κρεμμυδι', 'καροτο'].join('|')})$)`) },
+  // «φουντούκια», «μέλι», «κανέλα» on their own are the thing, not the chocolate, the cake or the soap that
+  // holds some: the first were chocolates, biscuits and softeners (2027-01-01).
+  { name: /σοκολατ|chocolat|μπισκοτ|cookie|γκοφρετ|κρουασαν|κεικ|cake|παγωτ|χαλβα|παστελι|τσουρεκ|(^|[^α-ω])μπαρ(α|εσ)(?![α-ω])|δημητριακ|επιδορπ|γιαουρτ|κεφιρ|κρεμα|πραλιν|τσιχλ|τσικλ|ζελε|στρουντελ|strudel|rolls|λικερ|χυμοσ|ποτο(?![α-ω])|ροφημα|smoothie|muffin|μαλακτικ|σαμπουαν|αφρολουτρ|αφροντουσ|σαπουν|μωρομαντ|μαντηλακ|υγειασ|οδοντοκρεμ|αποσμητικ|τσιπσ|chips|κρακερ|σνακ|snack|pringles|lay.?s(?![a-z])|cheetos|sticks|στικσ|κριτσιν|ταρτ|tart|γευση|γεμιση|σαντιγι|shampoo|οδοντικ|απορρυπαντ|καθαριστ|πιατων|αποσμητ|μουσταρδ|chutney|σαλτσ|μαρμελαδ|καφε[σ ]/,
+    asked: /^(?!(φουντουκια|φουντουκι|φυστικια|φιστικια|αμυγδαλα|αμυγδαλο|καρυδια|κασιουσ|σταφιδεσ|σουσαμι|μελι|κανελα|βανιλια|βανιλιεσ|μεντα|δυοσμοσ|ριγανη|πιπερι|παπρικα|βασιλικοσ|κερασια|φραουλεσ|ροδακινα|βερικοκα|καρυδα|χαμομηλι|πορτοκαλια|λεμονια|μηλα|αβοκαντο|ανανασ)$)/, other: true },
+  // «χυμός» is drunk: two tins of tomato juice for cooking stood first, the orange juices fourth (r11).
+  { name: /τοματ|σε (φυσικο )?χυμο|κομποστ/, asked: /^(?!.*(χυμ(οσ|ο|οι|ουσ)(?![α-ω])|juice|(^|[^a-z])[xh]ymo))|τοματ|tomat|λαχαν|vegetable/, other: true },
+  // «γλυκό» on its own: sweetcorn, a shower gel and sweet wine were first.
+  { name: /καλαμποκ|αφρολουτρ|κρεμοσαπ|σαμπουαν|σωματοσ|κρασι|οινοσ|λευκοσ|ερυθροσ|ροζε|τραχαν|πιπερι|παπρικα|πατατ|σαλτσα|μουσταρδ/, asked: /^(?!γλυκ[οα]$)/, other: true },
+  // «ζαμπόν για τοστ»: Cheetos «με γεύση τοστ ζαμπόν τυρί» were first.
+  { name: /(σνακ|snack|τσιπσ|chips|πατατακ|γαριδακ|κρακερ).*(ζαμπον|μπεικον|τοστ)/, asked: /^(?!.*(ζαμπον|μπεικον|τοστ))|σνακ|snack|τσιπσ|chips|πατατακ|γαριδακ|κρακερ|cheetos|lay|tasty|τσακιρ|jumbo|ruffles|dorit|pringles/, other: true },
   { name: /ακρατει/, asked: /^(?!.*(σερβιετ|πανεσ|πανα|servietes|panes))|ακρατ|ενηλικ|tena|sani|discreet/ },
 ];
 // Free-from searches are a safety question (persona round 4, a coeliac
 // dietitian): «Barilla χωρίς γλουτένη» also listed regular Barilla penne.
 // When the search asks for lactose- or gluten-free, a name that does not say
 // so is not a result at all.
-const FREE_FROM = [VARIANTS[0], VARIANTS[1]];
+// Sugar and salt too (persona test r10, Φανή, diabetic): «γιαούρτι χωρίς ζάχαρη» brought nine yogurts
+// «χωρίς λακτόζη», because one «χωρίς» is like another to a word search. «30% λιγότερη» is not without.
+const WITHOUT = (what: string, en: string) => new RegExp(
+  `(χωρισ|χωρ[.]|διχωσ|ανευ|without|no|zero|(^|[^0-9.,])0 ?%)(?: (?!λιγ|λγ|less|απο|και|with|με )[^ ]+){0,4}? (${what}|${en})|${en}[ -]?free|(^|[^a-z])zero(?![a-z]).*(${en})`);
+const FREE_FROM: { name: RegExp; asked: RegExp }[] = [
+  VARIANTS[0], VARIANTS[1],
+  { name: new RegExp(`${WITHOUT('ζαχαρ|σακχαρ', 'sugar').source}|(^|[^a-zα-ω])zero([^a-zα-ω]|$)`), asked: /(χωρισ|διχωσ|ανευ|without|no)( [^ ]+)? (ζαχαρ|σακχαρ|sugar)|sugar[ -]?free/ },
+  { name: new RegExp(`${WITHOUT('αλατ', 'salt').source}|αναλατ|unsalted`), asked: /(χωρισ|διχωσ|ανευ|without|no)( [^ ]+)? (αλατι|salt)|αναλατ|unsalted|salt[ -]?free/ },
+];
 // Exported: callers that also rank a spelling-corrected query apply it with the
 // query AS TYPED — a correction must never drop «gluten» and let regular pasta in.
 export function lacksAskedFreeFrom(query: string, name: string): boolean {
-  const q = normalizeSearchText(query);
+  const q = asked(query);
   return FREE_FROM.some((v) => v.asked.test(q) && !v.name.test(name));
 }
 
 function unaskedVariants(query: string, name: string, otherThing = false): number {
-  const q = normalizeSearchText(query);
+  const q = asked(query);
   let n = 0;
-  for (const v of VARIANTS) if (!(otherThing && v.still) && v.name.test(name) && !v.asked.test(q)) n++;
+  for (const v of VARIANTS) if (!(otherThing && v.still) && v.name.test(name) && !v.asked.test(q)) n += v.other ? 6 : 1;
   return n * UNASKED_VARIANT;
 }
 
@@ -597,7 +717,7 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
   if (missing === 0 && p.words.length > 1 && name.includes(p.words.map((w) => w.text).join(' '))) score += PHRASE_HIT;
   for (const n of p.numbers) score += numberScore(n, name);
   const candidateDept = deal.category || categorize(deal.productName);
-  if (!plain && intentDept !== 'Άλλο' && candidateDept === intentDept) score += CATEGORY_INTENT_BOOST;
+  if (!plain) score += departmentBoost(intentDept, candidateDept, name, p.words.flatMap((w) => w.variants));
   score -= petPenalty(intentDept, candidateDept);
   score -= alcoholFreePenalty(p.raw, name);
   if (!plain) score += Math.min(Math.max(deal.hotScore ?? 0, 0), 60) * 0.1;
@@ -613,9 +733,11 @@ export function scoreParsedQuery(p: ParsedQuery, deal: SearchableDeal, intentDep
 // one. null for an empty query. Used by the offers search and the catalogue.
 // plain: without the department boost and popularity (see isStrongMatch).
 export function makeScorer(query: string, plain = false): ((deal: SearchableDeal) => number) | null {
+  const parsed = parseQuery(query);
+  const gift = giftAsked(parsed.raw);
+  if (gift) return (deal) => scoreSearchResult(gift, deal, [gift], 'Άλλο', plain);
   const terms = expandSearch(query);
   if (terms.length === 0) return null;
-  const parsed = parseQuery(query);
   // What department does this query "mean"? Reuses the catalog categorizer, so
   // searching a staple boosts the rows that live where the staple lives.
   const intentDept = searchIntentDepartment(query, isSimpleQuery(parsed) ? terms : parsed.words.flatMap((w) => w.variants));

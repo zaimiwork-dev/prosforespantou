@@ -8,7 +8,8 @@ import { after } from 'next/server';
 import { discountInputSchema } from '@/lib/validations/discount-input';
 import * as Sentry from "@sentry/nextjs";
 import { sendAlertEmail } from '@/lib/email';
-import { computeHotScore } from '@/lib/hotness';
+import { estimateHotScore } from '@/lib/hotness';
+import { displayedSaving } from '@/lib/displayed-saving';
 import { alertMatchesDiscount } from '@/lib/alert-match';
 
 const SM_MAPPING: Record<string, string> = {
@@ -139,12 +140,12 @@ export async function createDiscount(input: unknown) {
           isFeatured: data.isFeatured,
           featuredUntil: data.featuredUntil,
           featuredLabel: data.featuredLabel,
-          hotScore: computeHotScore({
+          hotScore: estimateHotScore({
             productName: data.productName,
             description: data.description,
-            discountPercent: data.discountPercent,
+            category: data.category,
+            saving: displayedSaving(data),
             createdAt: new Date(),
-            clicks: 0,
           }),
         },
       });

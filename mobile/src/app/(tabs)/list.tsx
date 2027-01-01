@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -23,6 +22,7 @@ import {
   withPriceNow,
   isNote,
   putBack,
+  putBackAll,
   removeChecked,
   removeFromList,
   shelfRef,
@@ -31,6 +31,7 @@ import {
   type ListItem,
 } from '@/lib/shopping-list';
 import { ListBasketCard } from '@/components/list-basket-card';
+import { ProductPhoto } from '@/components/product-photo';
 import { WatchesView } from '@/components/watches-view';
 import { GearIcon } from '@/components/home/icons';
 import { useWatches } from '@/lib/alerts';
@@ -113,7 +114,6 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
-  const [confirming, setConfirming] = useState(false);
   // null = nothing to say; 'copied' = the share sheet failed and the text was
   // copied instead; 'failed' = neither worked.
   const [shareNote, setShareNote] = useState<null | 'copied' | 'failed'>(null);
@@ -178,23 +178,22 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
   const checkedCount = items.filter((i) => i.checked).length;
   const chainOf = (id: string | null) => chains.find((c) => c.id === id);
 
-  // An armed «Διαγραφή επιλεγμένων» gives itself back if the shopper does nothing.
-  useEffect(() => {
-    if (!confirming) return undefined;
-    const t = setTimeout(() => setConfirming(false), 5000);
-    return () => clearTimeout(t);
-  }, [confirming]);
-
+  // The same place in the tree as in the list below (second in the scroll view): the
+  // box must stay the same one, or the keyboard closed after the first word (r10).
   if (items.length === 0) {
     return (
-      <ScrollView contentContainerStyle={styles.emptyContent} keyboardShouldPersistTaps="handled">
-        <Text style={styles.emptyTitle}>Η λίστα σου είναι άδεια</Text>
-        <Text style={styles.emptyText}>Γράψε τι θέλεις να πάρεις, ή πρόσθεσε προσφορές για να δεις πόσο θα κοστίσουν τα ψώνια σου και σε ποιο κατάστημα.</Text>
-        <NoteInput />
-        <Pressable style={styles.primary} onPress={() => router.navigate('/deals')} accessibilityRole="button">
-          <Text style={styles.primaryText}>Δες προσφορές</Text>
-        </Pressable>
-      </ScrollView>
+      <View style={styles.flex}>
+        <ScrollView contentContainerStyle={styles.emptyContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <>
+            <Text style={styles.emptyTitle}>Η λίστα σου είναι άδεια</Text>
+            <Text style={styles.emptyText}>Γράψε τι θέλεις να πάρεις, ή πρόσθεσε προσφορές για να δεις πόσο θα κοστίσουν τα ψώνια σου και σε ποιο κατάστημα.</Text>
+          </>
+          <NoteInput />
+          <Pressable style={styles.primary} onPress={() => router.navigate('/deals')} accessibilityRole="button">
+            <Text style={styles.primaryText}>Δες προσφορές</Text>
+          </Pressable>
+        </ScrollView>
+      </View>
     );
   }
 
@@ -217,14 +216,17 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
     }
   };
 
-  const deleteChecked = () => {
-    if (!confirming) {
-      setConfirming(true);
-      return;
-    }
-    setConfirming(false);
-    removeChecked();
-  };
+  // At once, with «Αναίρεση» like every other removal here. It asked «Σίγουρα;» for five
+  // seconds and then could not be undone (testers r10).
+  const deleteChecked = () =>
+    void removeChecked().then((gone) => {
+      if (gone.length === 0) return;
+      showToast({
+        message: gone.length === 1 ? `Διαγράφηκε: ${gone[0].item.name}` : `Διαγράφηκαν ${gone.length} προϊόντα`,
+        actionLabel: 'Αναίρεση',
+        onAction: () => void putBackAll(gone),
+      });
+    });
 
   // In large text the pinned panel covered ~60 % of the screen (round 5): there
   // it keeps only the total and the buttons; these lines go under the list.
@@ -253,9 +255,10 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
 
   return (
     <View style={styles.flex}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         {(() => {
-          const line = cheapestLine(basket.whole, basket.left, basket.approx, formatPrice, (id) => chainOf(id)?.name ?? id);
+          // Of words alone («ψωμί») it compared one bread of one brand (persona test r10).
+          const line = offers.length === 0 ? null : cheapestLine(basket.whole, basket.left, basket.approx, formatPrice, (id) => chainOf(id)?.name ?? id);
           const best = basket.whole.complete[0];
           if (!line || !best) return null;
           const chain = chainOf(best.chain);
@@ -327,13 +330,10 @@ function ShoppingListView({ items }: { items: ListItem[] }) {
           </Pressable>
           {checkedCount > 0 ? (
             <Pressable
-              style={[styles.footBtn, confirming && styles.footBtnDanger]}
+              style={styles.footBtn}
               onPress={deleteChecked}
-              accessibilityRole="button"
-              accessibilityLabel={confirming ? 'Σίγουρα; Πάτησε ξανά για διαγραφή των επιλεγμένων' : 'Διαγραφή επιλεγμένων'}>
-              <Text style={[styles.footBtnText, confirming && { color: '#fff' }]}>
-                {confirming ? 'Σίγουρα;' : 'Διαγραφή επιλεγμένων'}
-              </Text>
+              accessibilityRole="button">
+              <Text style={styles.footBtnText}>Διαγραφή επιλεγμένων</Text>
             </Pressable>
           ) : null}
         </View>
@@ -349,8 +349,9 @@ function NoteInput() {
   const styles = useMemo(() => makeStyles(T), [T]);
   const [text, setText] = useState('');
   const add = () => {
-    if (!text.trim()) return;
-    void addNote(text);
+    const line = text.trim();
+    if (!line) return;
+    void addNote(line).then((added) => showToast({ message: added ? `Μπήκε στη λίστα: ${line}` : `Υπάρχει ήδη στη λίστα: ${line}`, durationMs: 2500 }));
     setText('');
   };
   return (
@@ -384,7 +385,7 @@ function NoteRow({ item, first }: { item: ListItem; first: boolean }) {
         onPress={() => toggleChecked(item.id)}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: item.checked }}
-        accessibilityLabel={`Βάλε τικ: ${item.name}`}
+        accessibilityLabel={`Το πήρα: ${item.name}`}
         style={styles.tapBox}>
         <View style={[styles.box, item.checked && styles.boxOn]}>
           {item.checked ? (
@@ -426,13 +427,17 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
   const expired = isExpired(item);
   const byKilo = isByKilo(item);
   const shelf = shelfRef(item.id);
+  const open = () => {
+    if (shelf) router.push({ pathname: '/item/[chain]/[code]', params: shelf });
+    else router.push({ pathname: '/offer/[id]', params: { id: item.id } });
+  };
   return (
     <View style={[styles.item, first && styles.itemFirst, expired && styles.itemExpired]}>
       <Pressable
         onPress={() => toggleChecked(item.id)}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: item.checked }}
-        accessibilityLabel={`Βάλε τικ: ${item.name}`}
+        accessibilityLabel={`Το πήρα: ${item.name}`}
         style={styles.tapBox}>
         <View style={[styles.box, item.checked && styles.boxOn]}>
           {item.checked ? (
@@ -443,17 +448,18 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
         </View>
       </Pressable>
 
-      {item.imageUrl ? (
-        <Image source={{ uri: item.imageUrl }} style={styles.thumb} contentFit="contain" />
-      ) : (
-        <View style={[styles.thumb, styles.noThumb]} />
-      )}
+      {/* The photo and the name open the product, as on every other screen (r10). */}
+      <Pressable onPress={open} accessible={false}>
+        <ProductPhoto uri={item.imageUrl} style={styles.thumb} emptyStyle={styles.noThumb} />
+      </Pressable>
 
       <View style={styles.itemBody}>
         {/* The size stands last («… Οικογενειακή 425g»): with large letters three lines cut it. */}
-        <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={5}>
-          {item.name}
-        </Text>
+        <Pressable onPress={open} accessibilityRole="link" accessibilityLabel={`Άνοιξε: ${item.name}`}>
+          <Text style={[styles.itemName, item.checked && styles.done]} numberOfLines={5}>
+            {item.name}
+          </Text>
+        </Pressable>
         <View style={styles.priceRow}>
           {expired ? (
             <Text style={styles.expired}>Έληξε</Text>
@@ -480,8 +486,7 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
           <Pressable
             onPress={() => {
               if (alt.kind === 'offer' && alt.offerId) router.push(`/offer/${alt.offerId}`);
-              else if (shelf) router.push({ pathname: '/item/[chain]/[code]', params: shelf });
-              else router.push(`/offer/${item.id}`);
+              else open();
             }}
             accessibilityRole="link"
             accessibilityLabel={`Πιο φθηνά ${atChain(alt.chain, altChain?.name ?? alt.chain)}: ${formatPrice(alt.price)}, ${formatPrice(alt.savings)} λιγότερα`}
@@ -494,11 +499,12 @@ function ItemRow({ item, first, alt }: { item: ListItem; first: boolean; alt?: C
         ) : null}
         <View style={styles.stepRow}>
           <View style={styles.stepper}>
-            <StepButton label="Μείωση ποσότητας" onPress={() => changeQuantity(item.id, -1)} minus />
+            {/* The last one goes like «Αφαίρεση»: with a way back. */}
+            <StepButton label={`Ένα λιγότερο: ${item.name}`} onPress={() => (item.quantity > 1 ? void changeQuantity(item.id, -1) : remove(item))} minus />
             <Text style={styles.qty} accessibilityLabel={`Ποσότητα: ${amountOf(item.quantity, byKilo)}`}>
               {item.quantity}
             </Text>
-            <StepButton label="Αύξηση ποσότητας" onPress={() => changeQuantity(item.id, 1)} />
+            <StepButton label={`Ένα ακόμα: ${item.name}`} onPress={() => void changeQuantity(item.id, 1)} />
           </View>
         </View>
       </View>
@@ -647,7 +653,6 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     footBtnPrimary: { backgroundColor: C.brand, borderColor: C.brand },
     footBtnPrimaryText: { ...T.text.button, color: '#fff', textAlign: 'center' },
     footBtnText: { ...T.text.button, color: C.brandText, textAlign: 'center' },
-    footBtnDanger: { backgroundColor: C.accent, borderColor: C.accent },
     favRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, marginBottom: Space[3] },
     favMain: { flex: 1, minHeight: 56, justifyContent: 'center', padding: Space[3] },
     favChain: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },

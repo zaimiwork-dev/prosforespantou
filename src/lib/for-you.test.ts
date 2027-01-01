@@ -65,11 +65,16 @@ describe('ranking', () => {
     expect(r.picks[0].id).toBe(mine.id);
   });
   it('a brand-only match ranks below a type match of the same strength', () => {
-    const brandOnly = cand({ type: 'other/x', brand: 'Δέλτα', category: 'Κονσέρβες' });
+    const brandOnly = cand({ type: 'other/x', brand: 'Δέλτα' });
     const typeOnly = cand({ type: 'dairy/milk', brand: 'Zzz' });
     const r = rankForYou({ items: [milk, coffee], candidates: [...pool().slice(0, 4), brandOnly, typeOnly, ...pool().slice(5)], limit: 40 });
     const ids = r.picks.map((c) => c.id);
     expect(ids.indexOf(typeOnly.id)).toBeLessThan(ids.indexOf(brandOnly.id));
+  });
+  it('a liked brand means nothing in another aisle', () => {
+    const cereal = cand({ type: 'bakery/cereal', brand: 'Δέλτα', category: 'Αρτοποιία' });
+    const r = rankForYou({ items: [milk, coffee], candidates: pool([cereal]), limit: 40 });
+    expect(r.picks.map((c) => c.id)).not.toContain(cereal.id);
   });
   it('an aisle-only match is never recommended', () => {
     const aisleOnly = cand({ type: 'other/y', brand: 'Nope', category: 'Γαλακτοκομικά & Είδη Ψυγείου' });
@@ -88,6 +93,11 @@ describe('ranking', () => {
 
 describe('diversity, exclude, skip, scoping', () => {
   const many = Array.from({ length: 30 }, (_, i) => cand({ type: 'dairy/milk', brand: i < 10 ? 'Δέλτα' : `B${i}`, chain: i < 15 ? 'ab' : 'lidl', hot: 50 - i }));
+  it('a product with no brand in the catalogue counts by the first word of its name', () => {
+    const kefir = Array.from({ length: 6 }, (_, i) => cand({ type: `dairy/kind${i}`, maker: 'νουνου', chain: 'lidl', hot: 90 }));
+    const r = rankForYou({ items: [milk, coffee], candidates: [...kefir.map((c) => ({ ...c, type: 'dairy/milk' })), ...many], limit: 12 });
+    expect(r.picks.filter((c) => c.maker === 'νουνου').length).toBeLessThanOrEqual(2);
+  });
   it('caps per brand, type and chain inside the first 12', () => {
     const r = rankForYou({ items: [milk, coffee], candidates: [...many, ...pool().slice(5)], limit: 40 });
     const first = r.picks.slice(0, 12);
@@ -115,10 +125,45 @@ describe('diversity, exclude, skip, scoping', () => {
     const all = pool();
     const only = rankForYou({ items: [milk, coffee], candidates: all, chains: ['ab', 'lidl'], only: true, limit: 40 });
     expect(only.picks.every((c) => c.chain === 'ab' || c.chain === 'lidl')).toBe(true);
-    const twinA = cand({ type: null, category: 'Κονσέρβες', brand: 'Δέλτα', chain: 'ab', hot: 10, pct: 10 });
-    const twinB = cand({ type: null, category: 'Κονσέρβες', brand: 'Δέλτα', chain: 'mymarket', hot: 10, pct: 10 });
+    const twinA = cand({ type: null, brand: 'Δέλτα', chain: 'ab', hot: 10, pct: 10 });
+    const twinB = cand({ type: null, brand: 'Δέλτα', chain: 'mymarket', hot: 10, pct: 10 });
     const order = (chains?: string[]) => rankForYou({ items: [milk, coffee], candidates: [twinA, twinB, ...all], chains, limit: 40 }).picks.map((c) => c.id);
     expect(order(['mymarket']).indexOf(twinB.id)).toBeLessThan(order(['mymarket']).indexOf(twinA.id));
+  });
+});
+
+describe('turns: every kind they like gets its place (v3)', () => {
+  const beer = item({ productId: 'beer', brand: 'Φιξ', type: 'drinks/beer', category: 'Κάβα', score: 20, days: 5, strong: 5 });
+  const dog = item({ productId: 'dog', brand: 'Pedigree', type: 'pets/dog', category: 'Είδη Κατοικιδίων', score: 5, days: 2, strong: 1 });
+  const beers = Array.from({ length: 20 }, (_, i) => cand({ type: 'drinks/beer', brand: `Beer${i}`, category: 'Κάβα', hot: 90, pct: 40, chain: `c${i % 9}` }));
+  const dogs = Array.from({ length: 3 }, (_, i) => cand({ type: 'pets/dog', brand: `Dog${i}`, category: 'Είδη Κατοικιδίων', hot: 5, pct: 5, chain: `c${i}` }));
+  it('the weaker kind comes among the first cards, not after twenty of the stronger', () => {
+    const r = rankForYou({ items: [beer, dog], candidates: [...beers, ...dogs], limit: 12 });
+    expect(r.picks.slice(0, 4).some((c) => c.type === 'pets/dog')).toBe(true);
+  });
+  it('a kind that has run dry makes room for discovery', () => {
+    const other = Array.from({ length: 60 }, (_, i) => cand({ type: `x/${i}`, brand: `X${i}`, category: `A${i}`, hot: 90, pct: 40 }));
+    const r = rankForYou({ items: [beer, dog], candidates: [...beers, ...dogs, ...other], limit: 40, fill: true });
+    expect(r.picks).toHaveLength(40);
+    expect(r.picks.filter((c) => c.type === 'drinks/beer').length).toBeLessThan(12);
+    expect(r.personal).toBeGreaterThanOrEqual(6);
+  });
+  it('«×» on one keeps its near twin away too, and the rest of the kind stays', () => {
+    const jacobs = (i: number) => cand({ type: 'drinks/coffee/greek', brand: 'Jacobs', maker: 'jacobs', category: 'Πρωινό & Ροφήματα', hot: 99, pct: 40, chain: `c${i}` });
+    const all = pool([jacobs(1), jacobs(2)]);
+    const ask = (hidden?: { maker: string | null; type: string | null }[]) => rankForYou({ items: [milk, coffee], candidates: all, limit: 6, hidden }).picks;
+    expect(ask().some((c) => c.maker === 'jacobs')).toBe(true);
+    const after = ask([{ maker: 'jacobs', type: 'drinks/coffee/greek' }]);
+    expect(after.some((c) => c.maker === 'jacobs')).toBe(false);
+    expect(after.some((c) => c.type === 'drinks/coffee/greek')).toBe(true);
+  });
+  it('a kind bought yesterday rests', () => {
+    const at = (since?: number) => {
+      const ids = rankForYou({ items: [milk, { ...coffee, since }], candidates: pool(), limit: 9 }).picks;
+      return ids.findIndex((c) => c.type === 'drinks/coffee/greek');
+    };
+    expect(at(1)).toBeGreaterThan(at());
+    expect(at(30)).toBe(at());
   });
 });
 
@@ -172,6 +217,7 @@ describe('buy-again (v2): the due product leads, the one just bought does not', 
     const one = { title: 'x', score: 1, days: 1, strong: 0 };
     expect(ForYouRequest.safeParse({ items: [{ ...one, every: 7, since: 3 }], fill: true, shown: ['a'] }).success).toBe(true);
     expect(ForYouRequest.safeParse({ items: [{ ...one, every: 0, since: 3 }] }).success).toBe(false);
+    expect(ForYouRequest.safeParse({ items: [{ ...one, since: 3 }], hidden: ['p1'] }).success).toBe(true); // ticked once
   });
 });
 
@@ -207,16 +253,16 @@ describe('discovery (v2 `fill`): «Για σένα» for everyone', () => {
     }
   });
   it('a weekly staple beats an occasional buy of the same quality', () => {
-    const spray = cand({ category: 'Είδη Καθαρισμού & Σπιτιού', brand: 'Vapona', type: 'x/spray', hot: 90, pct: 30, staple: false });
-    const milkDeal = cand({ category: 'Γαλακτοκομικά & Είδη Ψυγείου', brand: 'Νουνού', type: 'x/milk', hot: 90, pct: 30, staple: true });
+    const spray = cand({ category: 'Είδη Καθαρισμού & Σπιτιού', brand: 'Vapona', type: 'x/spray', hot: 90, pct: 30, demand: 1 });
+    const milkDeal = cand({ category: 'Γαλακτοκομικά & Είδη Ψυγείου', brand: 'Νουνού', type: 'x/milk', hot: 90, pct: 30, demand: 9 });
     const r = rankForYou({ items: [], candidates: [spray, milkDeal, ...market().slice(10)], fill: true, limit: 12 });
     const ids = r.picks.map((c) => c.id);
     expect(ids.indexOf(milkDeal.id)).toBeLessThan(ids.indexOf(spray.id));
     expect(ids).toContain(spray.id);
   });
-  it('for a stranger, diapers do not lead: an aisle only some homes buy counts less', () => {
-    const diapers = cand({ category: 'Βρεφικά Είδη', brand: 'Babylino', type: 'x/diapers', hot: 100, pct: 30, staple: true });
-    const butter = cand({ category: 'Γαλακτοκομικά & Είδη Ψυγείου', brand: 'Όλυμπος', type: 'x/butter', hot: 80, pct: 30, staple: true });
+  it('for a stranger, diapers do not lead: what only some homes buy counts less', () => {
+    const diapers = cand({ category: 'Βρεφικά Είδη', brand: 'Babylino', type: 'x/diapers', hot: 100, pct: 30, demand: 4 });
+    const butter = cand({ category: 'Γαλακτοκομικά & Είδη Ψυγείου', brand: 'Όλυμπος', type: 'x/butter', hot: 80, pct: 30, demand: 6 });
     const r = rankForYou({ items: [], candidates: [diapers, butter, ...market().slice(10)], fill: true, limit: 40 });
     const ids = r.picks.map((c) => c.id);
     expect(ids[0]).toBe(butter.id);

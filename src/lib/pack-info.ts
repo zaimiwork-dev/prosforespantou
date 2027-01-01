@@ -78,6 +78,7 @@ export function foldSizes(name: string): string {
   let n = foldLetters(name).replace(COUNT_LAST_RE, (_, size, unit, times, packs) => `${times ?? packs}x${size}${unit}`);
   if (STOCK_RE.test(n)) n = n.replace(SOUP_CASE_RE, '');
   if (LAUNDRY_RE.test(n)) n = n.replace(/(\d{2,3})\s?μ(?![a-zα-ω²\d])/g, '$1μεζ');
+  if (AIR_RE.test(n)) n = n.replace(/(?<![\d.,])([5-9]|[1-9]\d)(\s*)lt?(?![a-zα-ω])/g, '$1$2ml');
   if (folded.size >= 20_000) folded.clear();
   folded.set(name, n);
   return n;
@@ -95,6 +96,13 @@ const STOCK_RE = /(?<![α-ω])(?:κυβ(?:οι|ους|ος)(?![α-ω])|[zζ]ωμ
 const SOUP_CASE_RE = /\d{1,3}\s*[x*×χ\/]\s*(?=\d{1,2}\s*(?:lt|l)(?![a-zα-ω]))/g;
 // Γαλαξίας writes the doses of a detergent as «45Μ». Elsewhere «50Μ» is metres.
 const LAUNDRY_RE = /πλυντ|απορρυπ|dishwash|αρκαδι/;
+// «Airwick Ανταλλακτικό Ηλ. Συσκεύης 19lt» (My Market): the bottle in the plug holds 19 ml. At
+// «0,21 €/λίτρο» it stood among the waters in «Φθηνότερο ανά κιλό» (persona test r11, 2027-01-01).
+const AIR_RE = /αρωματικ[οα] χωρ|αποσμητικ[οα] χωρ|air ?wick|glade|scented oil|diffuser/;
+// The litres of stock cubes are the soup they make, not what is in the box: no «€/λίτρο».
+const CUBES_RE = /(?<![α-ω])κυβ(?:οι|ουσ|ος|οσ)(?![α-ω])/;
+const CUBES_IN_RE = /(\d{1,2})\s*(?:κυβ|τεμ|τμχ)/;
+const LITRES_RE = /\d+(?:[.,]\d+)?\s*lt?(?![a-zα-ω])/g;
 const foldLetters = (name: string) =>
   name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/mεζ/g, 'μεζ')
     .replace(/(\d\s*)[τt][εe][μm](?![a-z])/g, '$1τεμ')
@@ -105,6 +113,8 @@ const foldLetters = (name: string) =>
     .replace(/(\d)λιτρ[οα](?![a-zα-ω])/g, '$1lt')
     .replace(/(\d\s*)(?:γr|gρ|γp)(?![a-zα-ω])/g, '$1gr')
     .replace(/(\d\s*)[kκ]gr?(?![a-zα-ω])/g, '$1kg')
+    // «ΓΙΑΟΥΡΤΙ 2% IKG» (Γαλαξίας): a capital I for the 1.
+    .replace(/(?<=^|\s)[iιl][kκ]g(?![a-zα-ω])/g, '1kg')
     .replace(/(\d)κιλ[οα](?![a-zα-ω])/g, '$1κιλ')
     // «300Γ», «3x80γ», «70 CL» (Γαλαξίας). Not «500CL», a slip for 500 ml, nor
     // «8X300Γ» at 3,32 €: eight to the carton.
@@ -337,7 +347,7 @@ const ROLL_PAPER_RE = /χαρτι\s+(?:υγει|κουζιν)|χαρτοπετσ
 
 export function unitPrice(name: string | null | undefined, price: number | null | undefined): UnitPrice | null {
   if (!name || !price || !Number.isFinite(price) || price <= 0) return null;
-  const n = foldSizes(name).replace(RANGE_RE, ' ').replace(RANGE_TWICE_RE, ' ').trim();
+  let n = foldSizes(name).replace(RANGE_RE, ' ').replace(RANGE_TWICE_RE, ' ').trim();
   // The product list of the app joins the name and the product's own unit text.
   if (UNCLEAR_PACK_RE.test(n)) return null;
 
@@ -346,6 +356,11 @@ export function unitPrice(name: string | null | undefined, price: number | null 
 
   const eggs = eggCount(name);
   if (eggs) return perPieces(price, eggs);
+  if (CUBES_RE.test(n)) {
+    const cubes = parseInt(n.match(CUBES_IN_RE)?.[1] ?? '', 10);
+    if (cubes >= 2) return perPieces(price, cubes);
+    n = n.replace(LITRES_RE, ' ');
+  }
 
   // «16 ρολά … 1.968kg»: per roll is what people compare (persona test 2026-12-02).
   const rolls = rollsIn(n);
@@ -615,7 +630,8 @@ const UNIT_PRICE_RE = /€|\d\s*\/\s*(?:κιλ|λιτ|kg|l)/i;
  */
 export function storedSize(unitInfo: string | null | undefined): string | null {
   const t = (unitInfo ?? '').trim();
-  if (UNIT_WORD_RE.test(foldSizes(t))) return null;
+  // «1 g» on every loose fruit, cheese and meat of Μασούτης is its blank for «by the kilo».
+  if (UNIT_WORD_RE.test(foldSizes(t)) || /^1\s?g$/i.test(t)) return null;
   return t && t !== '-' && t !== '—' && !/€|eur/i.test(t) && !UNIT_PRICE_RE.test(t) ? t : null;
 }
 
@@ -709,8 +725,9 @@ const TRAILING_SIZE_RE = new RegExp(
   String.raw`(?<![\d\-–])\s*\(?\s*(?:(?:[6-9]|[1-9]\d)\/)?(~?\s*(?:${ONE_SIZE}\s*(?:\/|\+\s*(?:δ[ωώ]ρο\s*)?)\s*|\d{3,4}\+)?${ONE_SIZE})\s*\)?\s*[.,]?\s*$`,
   'i',
 );
-// «340ΓΡ.(Σ.Β.285ΓΡ.)» (Γαλαξίας, often cut off: «355ΓΡ(ΣΒ2»): the drained weight.
-const DRAINED_END_RE = /(\d\s?(?:γρ?|gr?)\.?)\s*\(?\s*σ\.?\s?β\.?\s*(\d[\d.,x×χ*]*)\s*(γρ?|gr?)?\.?\s*\)?\s*$/i;
+// «340ΓΡ.(Σ.Β.285ΓΡ.)» (Γαλαξίας, often cut off: «355ΓΡ(ΣΒ2»), «400gr (Στραγγιστό Βάρος 280gr)»: the
+// drained weight. Read as the size, a 400 g tin said «280g» beside its price per kilo (persona test r10).
+const DRAINED_END_RE = /(\d\s?(?:γρ?|gr?)\.?)\s*[/(]?\s*(?:σ\.?\s?β\.?|στρ(?:αγγ?[α-ωάέήίόύώ]*)?\s*\.?\s*β(?:[αά]ρος)?\.?)\s*(\d[\d.,x×χ*]*)\s*(γρ?|gr?)?\.?\s*\)?\s*$/i;
 const STARS_FIRST_RE = new RegExp(String.raw`^.*?${BRANDY}\*`, 'i');
 const PIECES_TIMES_RE = new RegExp(String.raw`(\d)\s*${PIECE_WORD}?\s*[xχ*×]\s*(?=\d)`, 'giu');
 
@@ -737,6 +754,8 @@ export function prettySize(size: string | null | undefined): string | null {
     .replace(/(\d)\s*(?:ml|μλ)\.?(?![a-zα-ω])/giu, '$1ml')
     .replace(/(\d)\s*(?:λιτ[α-ω]*|λτ|lt|l)\.?(?![a-zα-ω])/giu, '$1lt')
     .replace(/(\d)\s*(?:τεμ[α-ω]*|τμχ)\.?(?![a-zα-ω])/giu, '$1τεμ.')
+    // «14μεζ 700lt», «Penne 500kg»: a slip for ml and g, as foldLetters reads it.
+    .replace(/(?<![\d.,])([2-9]\d\d|[1-3]\d{3})(lt|kg)/g, (_, n, unit) => `${n}${unit === 'kg' ? 'g' : 'ml'}`)
     .replace(/(\d)\.(\d{3})(?=kg|lt)/g, '$1,$2')
     .replace(UNDER_ONE_RE, (_, part, unit) => `${Number(part.padEnd(3, '0'))}${unit === 'kg' ? 'g' : 'ml'}`);
 }
@@ -760,5 +779,141 @@ export function splitNameAndSize(name: string | null | undefined): NameParts {
   // «Γάλα 1lt» — a one-word title is worse than the clamp; keep it whole.
   if (title.split(/\s+/).filter(Boolean).length < 2) return { title: name, size: null };
   const size = m[1].replace(/\s+/g, '').replace(/\.$/, '').replace(/\.?\+δ[ωώ]ρο/i, ' + δώρο ');
-  return { title, size: STOCK_RE.test(foldLetters(name)) ? size.replace(SOUP_CARTON_RE, '') : size };
+  const read = foldLetters(name);
+  if (AIR_RE.test(read)) return { title, size: size.replace(/^([5-9]|[1-9]\d)(?:lt?|λτ)$/iu, '$1ml') };
+  return { title, size: STOCK_RE.test(read) ? size.replace(SOUP_CARTON_RE, '') : size };
+}
+
+// How many are in the pack, at the end of a name: «… 58 πλύσεις», «… (52τμχ)», «… 4x15τεμ.»,
+// «… 60+20μεζ». Said only there, and a card cut it: of two SKIPs side by side one was for 84
+// washes and one for 100 (2,200 of 18,210 offers, 2027-01-01). Not «Νο4+12τεμ»: a nappy's number.
+const COUNT_WORDS: [RegExp, string][] = [
+  [/^(?:τεμ|τμχ?$|pcs)/iu, 'τεμ.'], [/^(?:μεζ|mez)/iu, 'μεζούρες'], [/^πλ/iu, 'πλύσεις'], [/^φ[ύυ]/iu, 'φύλλα'], [/^(?:κ[άα]|caps)/iu, 'κάψουλες'],
+  [/^ταμ/iu, 'ταμπλέτες'], [/^ρο/iu, 'ρολά'], [/^κ[ύυ]/iu, 'κύβοι'], [/^φα/iu, 'φακελάκια'], [/^πυρ/iu, 'πυραμίδες'],
+];
+const COUNT_END_RE = new RegExp(
+  String.raw`\s*\(?\s*((?<![\d.,])\d{1,2}\s*[xχ×*]\s*\d{1,3}|(?<![\p{L}\d.,])\d{1,3}(?:\+|\s\+\s)\d{1,3}|(?<![\d.,\-–+/])\d{1,4})`
+  + String.raw`\s*(τεμ(?:[άα]χια)?|τμχ?|pcs|μεζ(?:ο[ύυ]ρες)?|mez|πλ[ύυ]σεις|φ[ύυ]λλ(?:α|ων)|κ[άα]ψουλες|caps|ταμπλ[έε]τες|ρολ[άα]|κ[ύυ]βοι|φακελ[άα]κια|πυραμ[ίι]δες)\.?\s*\)?[\s.]*$`, 'iu');
+// «Μπίρα 5x330ml +1 Δώρο», «6x330ml (5+1 Δώρο)»: the gift stands behind the size.
+const GIFT_END_RE = /^(.*?\S)\s*\(?\s*(?:(\d{1,2})\s*)?\+\s*(\d{1,2})\s*δ[ωώ]ρο\.?\s*\)?[\s.]*$/iu;
+const EGGS_END_RE = /\s(\d{1,2})\s*[xχ×*]\s*(\d{2}\s*-\s*\d{2})\s*(?:γρ?|gr?)\.?\s*$/iu;
+const FREE = String.raw`(?:δ[ωώ]ρο|δωρε[άα]ν(?:\s+προ[ιϊΐί][όο]ν)?)`;
+const WEIGHT_GIFT_RE = new RegExp(String.raw`^(.*\d\s*(?:kg|gr?|γρ?|ml|lt|l)\.?\s*\+\s*\d[\d.,]*\s*(?:kg|gr?|γρ?|ml|lt|l)\.?|.*\s\d{3,4}\+\d{2,4}\s*(?:γρ?|gr?|ml)\.?)\s*${FREE}\.?\s*$`, 'iu');
+// «650g +20% Δωρεάν Προϊόν», «800gr (+35% Δωρεάν Προϊόν)»: the chicken of four stores.
+const PERCENT_GIFT_RE = new RegExp(String.raw`^(.*\d\s*(?:kg|gr?|γρ?|ml|lt|l)\.?)\s*\(?\s*\+\s*(\d{1,3})\s*%\s*${FREE}\.?\s*\)?\s*$`, 'iu');
+// «… 400gr 20% Φθηνότερα», «… 500ml. (Επιστρεφόμενη Φιάλη)», «Σκόρδο 50gr Γυάλινο Βάζο»: one size, and
+// words behind it that state no number of their own (a second size, «+ Ποτήρια», a set stay whole).
+const SIZE_INSIDE_RE = /^(\D*?(?:\S*\d\S*\s+\D*?){0,2}?\S\s+\d[\d.,xχ×*]*\s*(?:kg|gr?|γρ?|ml|lt|l)\.?)(?:\s+|(?=[(/]))\/?\s*(\(?(?:έκπτωση\s*)?[-–]?\s?\d{1,2}\s?%(?:\s*φθην[α-ωά-ώ]*)?\)?|1\s?τεμ[α-ωά-ώ]*\.?|[^\d+&€]+)$/iu;
+const NOT_INSIDE_RE = /δ[ωώ]ρο|ποτ[ήη]ρ|σετ(?![α-ωά-ώ])|[x×*]\s*$/iu;
+// «1 kgr», «1κιλό»: as one more way to write it, for the size at the end.
+const plainKilo = (s: string) => s.replace(/(\d\s?)(?:[kκ]gr|κιλ[όο])\.?(?=\s*$)/iu, '$1kg');
+// «Coca-Cola 2x1lt», «Campari 700ml»: a name of one long word still says what it is.
+const ONE_WORD = /^\S{5,}$/u;
+
+// What people count, before the weight: a detergent said «4,5lt» and toilet paper «704g»
+// under its name, and the 100 washes or 8 rolls stood in the part a card cuts (persona test
+// r11, Κατερίνα; 600 offers, 2027-01-01). «8τεμ.» and «8άρι» are rolls only on paper in rolls.
+const COUNTED_END_RE = /[\s,(]*(?<![\d.,\-–+/\p{L}])(\d{1,3}(?:\s?\+\s?\d{1,2})?)\s*(μεζ(?:ο[ύυ]ρες)?|mez|πλ[ύυ]σεις|ρολ[άα]|κ[ύυ]βοι|τεμ(?:[άα]χια)?|τμχ?|[άα]ρι)\.?\s*\)?[\s.]*$/iu;
+function countedFirst(name: string, { title, size }: NameParts): NameParts {
+  const m = title.match(COUNTED_END_RE);
+  if (!m || !size) return { title, size };
+  const word = COUNT_WORDS.find(([re]) => re.test(m[2]))?.[1] ?? 'τεμ.';
+  const rolls = word === 'ρολά' || (word === 'τεμ.' && unitPrice(name, 100)?.per === 'ρολό');
+  if (word === 'τεμ.' && !rolls) return { title, size };
+  const rest = title.slice(0, m.index).replace(/[\s,.\-–/(]+$/, '').trim();
+  if (rest.split(/\s+/).filter(Boolean).length < 2) return { title, size };
+  return { title: rest, size: `${m[1].replace(/\s+/g, '')} ${rolls ? 'ρολά' : word} · ${size}` };
+}
+// «Pampers … Mega Pack (58τεμ) Νο4», «Babylino … 46τεμ Νο4+ (10-15Kg)»: My Market writes the
+// pieces before the number, and the card said no count at all.
+const PIECES_INSIDE_RE = /\s*\(?\s*(?<![\d.,]|[+×*]\s?|\d\s?[xχ]\s?)(\d{1,3})\s*(?:τεμ|τμχ)\.?\s*(?:\)|\/)?(?=\s)/giu;
+const EGGS_INSIDE_RE = /\s(\d{1,2})\s*(?:τεμ\.?|τμχ\.?|[άα]δ(?:α|ες))\s*(\d{2}\s*-\s*\d{2})\s*(?:γρ?|gr?)\.?(?![\p{L}])/iu;
+// «Βαφή Μαλλιών 7/1 Ξανθό 1 Τεμάχιο»: one is one; the words took the shade's place.
+const ONE_PIECE_RE = /\s+1\s?τεμ(?:[άα]χιο)?\.?\s*$/iu;
+
+/**
+ * The name and what the pack holds, for a card: the size at its end, else how many
+ * pieces, washes or sheets it says there. DISPLAY ONLY, like prettySize.
+ */
+export function packAtEnd(name: string | null | undefined): NameParts {
+  const own = splitNameAndSize(name);
+  if (name && own.size) return countedFirst(name, own);
+  if (!name) return own;
+  if (ONE_PIECE_RE.test(name)) {
+    const bare = name.replace(ONE_PIECE_RE, '');
+    if (bare.split(/\s+/).length >= 2) return packAtEnd(bare);
+  }
+  const text = plainKilo(name.normalize('NFC'));
+  const kilo = text === name ? own : splitNameAndSize(text);
+  if (kilo.size) return kilo;
+  // «· » stands for the second word splitNameAndSize asks for.
+  const single = splitNameAndSize(`· ${text}`);
+  if (single.size && ONE_WORD.test(single.title.slice(2))) return { title: single.title.slice(2), size: single.size };
+  const eggs = text.match(EGGS_END_RE);
+  if (eggs && eggCount(name)) return { title: text.slice(0, eggs.index).trim(), size: `${eggs[1]}×${eggs[2]}g` };
+  const weight = text.match(WEIGHT_GIFT_RE);
+  if (weight) {
+    const { title, size } = splitNameAndSize(weight[1]);
+    if (size?.includes('+')) return { title, size: `${size.replace(/\s*\+\s*/, ' + ')} δώρο` };
+  }
+  const free = text.match(PERCENT_GIFT_RE);
+  if (free) {
+    const { title, size } = splitNameAndSize(free[1]);
+    if (size) return { title, size: `${size} + ${free[2]}% δώρο` };
+  }
+  const inside = text.match(SIZE_INSIDE_RE);
+  if (inside && !NOT_INSIDE_RE.test(inside[2]) && !SET_RE.test(foldLetters(text))) {
+    const { title, size } = splitNameAndSize(inside[1]);
+    const rest = /^1\s?τεμ/iu.test(inside[2]) ? '' : ` ${inside[2].trim()}`;
+    if (size) return { title: title + rest, size };
+  }
+  const gift = text.match(GIFT_END_RE);
+  if (gift) {
+    const { title, size } = splitNameAndSize(gift[1]);
+    return size ? { title, size: gift[2] ? `${size} (${gift[2]}+${gift[3]} δώρο)` : `${size} + ${gift[3]} δώρο` } : own;
+  }
+  const m = text.match(COUNT_END_RE);
+  if (!m) {
+    const boxed = eggCount(name) ? text.match(EGGS_INSIDE_RE) : null;
+    if (boxed) return { title: text.replace(boxed[0], '').trim(), size: `${boxed[1]}×${boxed[2].replace(/\s/g, '')}g` };
+    const pieces = NAPPY_RE.test(foldSizes(name)) ? [...text.matchAll(PIECES_INSIDE_RE)] : [];
+    if (pieces.length === 1) return { title: text.replace(pieces[0][0], '').replace(/\s+/g, ' ').trim(), size: `${pieces[0][1]}τεμ.` };
+  }
+  if (!m || m[1] === '1') return own;
+  const title = text.slice(0, m.index).replace(/[\s,.\-–/(]+$/, '').trim();
+  if (title.split(/\s+/).filter(Boolean).length < 2) return own;
+  const word = COUNT_WORDS.find(([re]) => re.test(m[2]))![1];
+  return { title, size: `${m[1].replace(/\s+/g, '').replace(/[xχ*]/iu, '×')}${word === 'τεμ.' ? '' : ' '}${word}` };
+}
+
+/**
+ * The size under a product's name in the catalogue: what the name itself says, and
+ * the one on file where the name says none. «1 l» stood under beers of 500ml and
+ * «500 g» under fifteen eggs, while the name lost its true size to that line (persona
+ * test r10: 913 of 17,385 products that state both). Eggs are counted: 53-63 g is one egg.
+ * «Το κιλό» and «Η συσκευασία» stay: they say what the price buys.
+ */
+export function shownSize(name: string | null | undefined, unitInfo: string | null | undefined): string | null {
+  const stored = prettySize(storedSize(unitInfo));
+  const fixed = foldSizes(stored ?? '');
+  if (stored && (PER_KILO_RE.test(fixed) || UNCLEAR_PACK_RE.test(fixed))) return stored;
+  const eggs = eggCount(name);
+  if (eggs) return `${eggs}τεμ.`;
+  const own = prettySize(countedFirst(name ?? '', splitNameAndSize(name)).size);
+  const n = foldSizes(name ?? '');
+  const [says, filed] = [netQuantity(name), netQuantity(stored)];
+  if (!stored) return own ?? (GIFT_END_RE.test(name ?? '') ? null : packAtEnd(name).size);
+  // «20 Φακελάκια 1.6gr» + «20x1.6gr»: the one on file says the whole of it.
+  const whole = foldSizes(stored).match(MULTI_SIZE_RE);
+  if (own && says && whole && !MULTI_SIZE_RE.test(n) && says.qty <= 60 && Math.abs(num(whole[2], whole[3]) - says.qty) < 0.05 * says.qty && new RegExp(String.raw`(?<!\d)${whole[1]}(?!\d)`).test(n)) return stored;
+  const count = filed ? 0 : parseInt(stored, 10) || 0;
+  const counted = [parsePack(name ?? '')?.units];
+  // «Σακούλες 25L» + «30 τεμ.»: the name leaves out how many.
+  if (own) return count >= 2 && counted[0] === undefined && !new RegExp(String.raw`(?<!\d)${count}(?!\d)`).test(n) ? `${own} · ${stored.replace(/^κάθε συσκ\S*\s*/i, '')}` : own;
+  if (says && filed) return says.per === filed.per && sameNetSize(name, stored) ? stored : null;
+  if (filed) return stored;
+  // «1 τμχ» is a store's blank too: the name that counts («30τεμ», «2x20τεμ») is right.
+  const times = n.match(MULTI_COUNT_RE);
+  if (times) counted.push(parseInt(times[1], 10) * parseInt(times[2], 10));
+  return count > 0 && counted[0] !== undefined && !counted.includes(count) ? null : stored;
 }

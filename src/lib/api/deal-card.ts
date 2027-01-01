@@ -20,6 +20,7 @@ import type { PiecePrice, UnitPrice } from '../pack-info.ts';
 import { cardLines, offerPiecePrice, offerUnitPrice, recordSize, withoutPackDiscount } from '../offer-unit.ts';
 import { offerCategory } from '../display-category.js';
 import { priceCondition, stickerText } from '../sticker.ts';
+import { properWords } from '../proper-words.ts';
 
 export const SITE_ORIGIN = 'https://prosforespantou.gr';
 
@@ -149,8 +150,8 @@ export function resolveImage(row: Pick<Row, 'imageUrl' | 'product'>): string | n
 const stickerOf = stickerText;
 
 // Lidl writes some names with a leading «- » («- Κιμάς βόειος XXL», round 4), other
-// stores with two spaces, which a phone draws as a gap, or with «Pants Plus | Εσώρουχα».
-const cardName = (row: Pick<Row, 'productName' | 'product'>) => (row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '').replace(/[\s|]+/g, ' ').trimEnd();
+// stores with two spaces, which a phone draws as a gap, or with «Pants Plus | Εσώρουχα». Words in capitals: lib/proper-words.
+const cardName = (row: Pick<Row, 'productName' | 'product'>) => properWords((row.productName || row.product?.name || '').replace(/^[\s\-–—]+/, '').replace(/[\s|]+/g, ' ').trimEnd());
 // The store's own words about the size or the unit come first (lib/offer-unit).
 const pricedText = (row: Pick<Row, 'productName' | 'product' | 'description' | 'discountedPrice'>) => ({
   name: cardName(row), price: row.discountedPrice, description: row.description, unitInfo: recordSize(row.product),

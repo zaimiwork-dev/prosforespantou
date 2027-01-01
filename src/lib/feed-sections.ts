@@ -14,9 +14,9 @@
 // Strip-safe (no enums) and explicit .ts extensions: scripts may import it.
 import { dedupeDeals } from './dedupe-deals.ts';
 import { capPerFamily, familyKey } from './deal-family.ts';
-import { DEPT_PRIOR } from './hotness.ts';
-import { baselineForCard } from './baseline-price.ts';
 import { DEPARTMENTS } from './categories.ts';
+
+export { displayedSaving } from './displayed-saving.ts';
 
 export type RailRow = {
   id: string;
@@ -99,28 +99,6 @@ export function markSeen(rows: RailRow[], seen: Set<string>): void {
   for (const d of rows) for (const k of keysOf(d)) seen.add(k);
 }
 
-// The saving the CARD will print for this row — a chain-published was-price,
-// else the guarded «κανονικά ~X €» baseline (lib/baseline-price). Ranking the
-// «Μεγάλες εκπτώσεις» rail by anything else would promise a number the card
-// then does not show.
-export function displayedSaving(row: {
-  discountedPrice: number;
-  originalPrice?: number | null;
-  discountPercent?: number | null;
-  baselinePrice?: number | null;
-  impliedPercent?: number | null;
-  baselineAt?: Date | string | null;
-}): { percent: number; euros: number } | null {
-  const price = row.discountedPrice;
-  if (!(price > 0)) return null;
-  if (row.originalPrice != null && row.originalPrice > price) {
-    const percent = row.discountPercent ?? Math.round((1 - price / row.originalPrice) * 100);
-    return percent > 0 ? { percent, euros: row.originalPrice - price } : null;
-  }
-  const baseline = baselineForCard(row);
-  return baseline ? { percent: baseline.percent, euros: baseline.price - price } : null;
-}
-
 // At most `perChain` rows per chain (of them `perFamily` of one brand), order
 // kept. Pools arrive ranked by hotScore, and hotScore favours whichever chain has
 // the most comparison coverage (measured 2026-11-11: a 40-row «Καθαριστικά» pool
@@ -146,29 +124,14 @@ export function balanceByChain<T extends { supermarket: string | null; productNa
   });
 }
 
-// Order for «Μεγάλες εκπτώσεις»: the printed percentage, nudged by department.
-// Ranked on the percentage alone the rail was deodorant, floor wipes and a
-// face towel — true, and useless for the weekly shop. Same judgement as
-// hotness (−50 % on olive oil is news, on chewing gum it is not), same
-// DEPT_PRIOR, here worth 2 percentage points per step.
-export function savingRank(percent: number, category: string | null | undefined): number {
-  return percent + 2 * (DEPT_PRIOR[category ?? ''] ?? 0);
+// Order for «Μεγάλες εκπτώσεις»: the printed percentage, nudged by how much homes
+// buy the product (lib/demand, 0–10). Ranked on the percentage alone the rail was
+// deodorant, floor wipes and a face towel: true, and useless for the weekly shop.
+export function savingRank(percent: number, demand: number): number {
+  return percent + 2 * (demand - 5);
 }
 
 const KNOWN = new Set<string>(DEPARTMENTS);
-
-// Department rails: what this shopper looks at first (on-device interests,
-// sent as a parameter — no profile is kept on the server), then the weekly
-// shop's own order (hotness DEPT_PRIOR). «Άλλο» is not a department anyone
-// browses.
-export function orderDepartments(interests: string[] = []): { id: string; personal: boolean }[] {
-  const mine = [...new Set(interests)].filter((c) => KNOWN.has(c) && c !== 'Άλλο');
-  const rest = DEPARTMENTS.filter((c) => c !== 'Άλλο' && !mine.includes(c))
-    .map((id, i) => ({ id, i }))
-    .sort((a, b) => (DEPT_PRIOR[b.id] ?? 0) - (DEPT_PRIOR[a.id] ?? 0) || a.i - b.i)
-    .map((x) => x.id);
-  return [...mine.map((id) => ({ id, personal: true })), ...rest.map((id) => ({ id, personal: false }))];
-}
 
 // The aisle rails at the bottom of the home, the same for everyone (owner
 // 2026-12-10: the shopper's own aisles jumped to the top and pushed the rest

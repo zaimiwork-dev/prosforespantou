@@ -139,10 +139,11 @@ export type DealsResponse = { deals: DealCard[]; total: number; nextOffset: numb
 export type TypeFacet = { key: string; label: string; count: number };
 // total: how many offers were found; `deals` holds the best 60 (added
 // 2026-12-22; absent on an older server).
-export type SearchResponse = { query: string; deals: DealCard[]; strong?: number; facets?: TypeFacet[]; total?: number };
+// searchedAs: no product has all the words typed, these were looked for instead (server 2027-01-01).
+export type SearchResponse = { query: string; deals: DealCard[]; strong?: number; facets?: TypeFacet[]; total?: number; searchedAs?: string };
 
 // GET /api/v1/products — the whole catalogue, on offer or not (added 2026-12-02).
-export type ProductsResponse = { query: string; products: ProductRow[]; total: number; nextOffset: number | null };
+export type ProductsResponse = { query: string; products: ProductRow[]; total: number; nextOffset: number | null; searchedAs?: string };
 
 // GET /api/v1/browse — the «Όλα τα προϊόντα» tree (added 2026-12-11): groups →
 // subgroups → (some) a third level, with products and today's offers in each.
@@ -240,6 +241,8 @@ export type ForYouRequest = {
   fill?: boolean;
   // Offers and products already on the home rows: never used as discovery.
   shown?: string[];
+  // Sent away with «×» (in `exclude` too, which older servers read): their near twins stay away as well.
+  hidden?: string[];
 };
 export type ForYouResponse = {
   deals: DealCard[];

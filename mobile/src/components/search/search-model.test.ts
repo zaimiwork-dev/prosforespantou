@@ -68,8 +68,8 @@ describe('sortDeals', () => {
     expect(ids('price')).toEqual(['d', 'b', 'a', 'c', 'e']);
   });
 
-  it('sorts by €/κιλό-λίτρο; rows without a comparable unit price go last, in server order', () => {
-    expect(ids('unit')).toEqual(['b', 'e', 'a', 'c', 'd']);
+  it('sorts by €/κιλό-λίτρο; another unit follows, and rows without a unit price go last', () => {
+    expect(ids('unit')).toEqual(['b', 'e', 'a', 'd', 'c']);
   });
 
   it('keeps the full matches first in a price sort (persona test r2: pies above feta)', () => {

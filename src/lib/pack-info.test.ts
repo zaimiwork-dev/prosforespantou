@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countAfterSize, eggCount, nameBeside, netQuantity, parsePack, perUnitPrice, piecePrice, prettySize, sameNetSize, sameTin, sameTotalWeight, sizeConflict, sizeLinkAction, splitNameAndSize, storedSize, tinNote, unitPrice } from './pack-info';
+import { shownSize, countAfterSize, eggCount, nameBeside, netQuantity, packAtEnd, parsePack, perUnitPrice, piecePrice, prettySize, sameNetSize, sameTin, sameTotalWeight, sizeConflict, sizeLinkAction, splitNameAndSize, storedSize, tinNote, unitPrice } from './pack-info';
 
 // €/κιλό-€/λίτρο — the shelf-label number. Names are real DB rows.
 describe('unitPrice', () => {
@@ -499,12 +499,12 @@ describe('sizes the stores write in their own way (test walk of 2026-12-24)', ()
     expect(parsePack('ΑΛΦΑ Μπύρα 6*330ml')?.units).toBe(6);
   });
 
-  it('stock cubes: by the cube, by the litre of soup when no count is given, never by the carton', () => {
+  it('stock cubes: by the cube, never by the litre of soup or by the carton', () => {
     for (const n of ['Knorr Ζωμός Κότας 12 κύβοι 6lt', 'KNORR Ζωμός Κότας 12 κύβοι 120g', 'Maggi Zωμός Κότας 12τεμ 6lt', 'KNORR Κύβοι Ζωμού Λαχανικών 6 Lt 12 Τεμάχια']) {
       expect(unitPrice(n, 2.16), n).toEqual({ per: 'τεμ.', value: 0.18 });
     }
     for (const n of ['KNORR ΚΥΒΟΙ ΚΟΤΑΣ 12 Χ 6 ΛΤ', 'KNORR ΚΥΒΟΙ ΛΑΧΑΝΙΚΩΝ ΛΙΓΟΤ.ΑΛΑΤΙ 24x6ΛΤ', 'Knorr Κύβοι Κοτόπουλο 12/6lt']) {
-      expect(unitPrice(n, 2.16), n).toEqual({ per: 'λίτρο', value: 0.36 });
+      expect(unitPrice(n, 2.16), n).toBeNull();
       expect(netQuantity(n), n).toEqual({ qty: 6000, per: 'λίτρο' });
     }
     // The litres are the whole box, whatever the count beside them.
@@ -568,6 +568,9 @@ describe('sizes the stores write in their own way (test walk of 2026-12-24)', ()
       ['Soupline Μαλακτικό Mistral 17μεζ 12/1,4lt', 'Soupline Μαλακτικό Mistral 17μεζ', '1,4lt'],
       ['Borotalco Αποσμητικό Roll on 12/50 ml', 'Borotalco Αποσμητικό Roll on', '50ml'],
       ['ΧΕΝΙΑ ΚΑΛΑΜΠΟΚΙ ΓΛΥΚΟ 340ΓΡ.(Σ.Β.285ΓΡ.)', 'ΧΕΝΙΑ ΚΑΛΑΜΠΟΚΙ ΓΛΥΚΟ', '340g (στρ. 285g)'],
+      ['Γκρέκα Τομάτες Ψιλοκομμένες 400gr (Στραγγιστό Βάρος 280gr)', 'Γκρέκα Τομάτες Ψιλοκομμένες', '400g (στρ. 280g)'],
+      ['GEISHA Σαρδέλες σε Ηλιέλαιο 125gr Στρ.Βάρος 88gr', 'GEISHA Σαρδέλες σε Ηλιέλαιο', '125g (στρ. 88g)'],
+      ['PERSIL Υγρό Black 14μεζ 700lt', 'PERSIL Υγρό Black 14μεζ', '700ml'],
       ['ΧΕΝΙΑ ΕΛΙΕΣ ΚΑΛΑΜ.ΦΕΤΕΣ ΒΑΖΟ 350Γ(ΣΒ 200', 'ΧΕΝΙΑ ΕΛΙΕΣ ΚΑΛΑΜ.ΦΕΤΕΣ ΒΑΖΟ', '350g'],
       ['RIO MARE ΤΟΝΟΣ ΠΙΚ.ΕΛ.2Χ120ΓΡ. ΣΒ2Χ104ΓΡ', 'RIO MARE ΤΟΝΟΣ ΠΙΚ.ΕΛ', '2×120g (στρ. 2×104g)'],
     ]) {
@@ -745,5 +748,112 @@ describe('packs that were read as one piece, or as their last part (140 names by
     expect(at12('Οδοντογλυφίδες 1200τεμ')).toBeNull(); // was priced as 200
     expect(at12('Ποικιλία 4 Μεζέδων 500g')).toEqual({ per: 'κιλό', value: 24 }); // was €/μεζούρα
     expect(at12('Skip Σκόνη 45 μεζούρες')?.per).toBe('μεζούρα');
+  });
+});
+
+describe('shownSize', () => {
+  it.each([
+    ['Henninger Μπίρα Lager 500ml.', '1 l', '500ml'],
+    ['Χρυσά Αυγά Φρέσκα Μεσαία 15x63-73γρ.', '500 g', '15τεμ.'],
+    ['ΧΡΥΣΑ ΑΥΓΑ Φρέσκα Αυγά Αχυρώνα 6 Τεμάχια', '6 τμχ', '6τεμ.'],
+    ['BONDUELLE Μανιτάρια Κομμένα 3x115g', '115 g', '3×115g'],
+    ['Lipton Τσάι Ράσμπερυ % Μούρα 20 Φακελάκια 1.6gr', '20x1.6gr', '20×1,6g'],
+    ['PURIO Σακούλες απορριμμάτων αρωματικές 25L', '30 τεμ.', '25lt · 30τεμ.'],
+    // The name has no size: the one on file, unless it is a blank.
+    ['ΓΑΛΠΟ Γάλα πλήρες', '1 L', '1lt'],
+    ['Πορτοκάλια Ελληνικά Α΄ Ποιότητα', '1 g', null],
+    ['Tena Pants Plus Extra Large Πάνες Ακράτειας 12τεμ', '1 τμχ', null],
+    // What the price buys always stays.
+    ['Ταλαγάνι Τυρί Σχάρας (Περίπου 700g)', 'Το κιλό', 'Το κιλό'],
+    ['Marchoc Κακάο 12x100gr', 'Η συσκευασία', 'Η συσκευασία'],
+  ])('%s + %s → %s', (name, filed, shown) => {
+    expect(shownSize(name, filed)).toBe(shown);
+  });
+
+  it('reads a capital I as the 1 of a kilo (Γαλαξίας)', () => {
+    expect(unitPrice('ΜΑΝΔΡΕΚΑΣ ΣΤΡΑΓΓΙΣΤΟ ΓΙΑΟΥΡΤΙ ΑΓΕΛΑΔΟΣ 2% IKG', 3.16)).toEqual({ per: 'κιλό', value: 3.16 });
+  });
+});
+
+describe('packAtEnd: what the pack holds, for the size line of a card', () => {
+  it('the count a card used to cut off', () => {
+    expect(packAtEnd('SKIP Απορρυπαντικό Πλυντηρίου Ρούχων Υγρό Active Clean 100 πλύσεις')).toEqual({ title: 'SKIP Απορρυπαντικό Πλυντηρίου Ρούχων Υγρό Active Clean', size: '100 πλύσεις' });
+    expect(packAtEnd('LENOR Συμπυκνωμένο Μαλακτικό Sensitive 59 Μεζούρες').size).toBe('59 μεζούρες');
+    expect(packAtEnd('Soupline Μαλακτικό Συμπυκνωμένο Jasmine 58μεζ .').size).toBe('58 μεζούρες');
+    expect(packAtEnd('Septona Μωρομάντηλα Refresh Πράσινο Μήλο 60τμχ')).toEqual({ title: 'Septona Μωρομάντηλα Refresh Πράσινο Μήλο', size: '60τεμ.' });
+    expect(packAtEnd('BABY CARE Μωρομάντηλα Χαμομήλι 3x72 Τεμάχια').size).toBe('3×72τεμ.');
+    expect(packAtEnd('Neomat Σκόνη 60+20 μεζ').size).toBe('60+20 μεζούρες');
+    expect(packAtEnd('Pampers Πάνες Splashers Carry Pack 4-5 (11τεμ)')).toEqual({ title: 'Pampers Πάνες Splashers Carry Pack 4-5', size: '11τεμ.' });
+  });
+  it('a gift behind the size', () => {
+    expect(packAtEnd('ΝΗΣΟΣ Μπίρα Pilsner 5x330ml +1 Δώρο')).toEqual({ title: 'ΝΗΣΟΣ Μπίρα Pilsner', size: '5x330ml + 1 δώρο' });
+    expect(packAtEnd('Βεργίνα Μπύρα Lager 6x330ml (5+1 Δώρο)').size).toBe('6x330ml (5+1 δώρο)');
+    expect(packAtEnd('ΑΓΡΟΙΚΙΑ Παριζάκι XXL 1kg+200g δώρο').size).toBe('1kg + 200g δώρο');
+    // Two sizes and no «+»: which one is the gift is not ours to say.
+    expect(packAtEnd('COCA COLA Αναψυκτικό Cola Κουτί 8x330ml 500ml Δώρο').size).toBeNull();
+  });
+  it('a weight stays as it was, and a single piece says nothing', () => {
+    expect(packAtEnd('Barilla Μακαρόνια No5 500g')).toEqual(splitNameAndSize('Barilla Μακαρόνια No5 500g'));
+    expect(packAtEnd('GLADE Αρωματικό Κερί Moment Of Zen 1 Τεμάχιο').size).toBeNull();
+    expect(packAtEnd('AIM Οδοντόβουρτσα Kids Παιδική 6-13 Ετών').size).toBeNull();
+    // A nappy's number is not how many there are.
+    expect(packAtEnd('Babylino Πάνες Νο4+12τεμ').size).toBeNull();
+    expect(packAtEnd('Babylino Sensitive Πάνες Νο4+ 12τεμ').size).toBe('12τεμ.');
+  });
+  it('eggs', () => {
+    expect(packAtEnd('Χρυσά Αυγά Φρέσκα Μεσαία 6x53-63γρ.')).toEqual({ title: 'Χρυσά Αυγά Φρέσκα Μεσαία', size: '6×53-63g' });
+    expect(packAtEnd('My Kouzina Αυγά 15τεμ 53-63gr Medium')).toEqual({ title: 'My Kouzina Αυγά Medium', size: '15×53-63g' });
+  });
+  it('washes and rolls before the litres and the grams', () => {
+    expect(packAtEnd('Skip Υγρό Απορρυπαντικό Πλυντηρίου Ρούχων Active Clean 100μεζ 4,5lt')).toEqual({ title: 'Skip Υγρό Απορρυπαντικό Πλυντηρίου Ρούχων Active Clean', size: '100 μεζούρες · 4,5lt' });
+    expect(packAtEnd('Zewa Deluxe Χαρτί Υγείας Delicate Care 3Φύλλων 8τεμ 704γρ.')).toEqual({ title: 'Zewa Deluxe Χαρτί Υγείας Delicate Care 3Φύλλων', size: '8 ρολά · 704γρ' });
+    expect(packAtEnd('Kleenex Capitonne Χαρτί Υγείας 18άρι 1,268kg').size).toBe('18 ρολά · 1,268kg');
+    expect(prettySize(packAtEnd('Soupline Μαλακτικό Συμπυκνωμένο Βανίλια 58μεζ 1,16lt').size)).toBe('58 μεζούρες · 1,16lt');
+    expect(shownSize('Soupline Μαλακτικό Συμπυκνωμένο Βανίλια 58μεζ 1,16lt', null)).toBe('58 μεζούρες · 1,16lt');
+    // Pieces of what is not a roll may be in all or each: the weight stays alone.
+    expect(packAtEnd('Kinder Μπάρες Σοκολάτας 8τεμ 100gr')).toEqual({ title: 'Kinder Μπάρες Σοκολάτας 8τεμ', size: '100gr' });
+  });
+  it('nappies whose number stands behind the pieces', () => {
+    expect(packAtEnd('Pampers Πάνες Premium Care Pants Mega Pack (58τεμ) Νο4')).toEqual({ title: 'Pampers Πάνες Premium Care Pants Mega Pack Νο4', size: '58τεμ.' });
+    expect(packAtEnd('Pampers Πάνες Premium Care Jumbo Box 68τεμ Νο2').size).toBe('68τεμ.');
+    expect(packAtEnd('Babylino Sensitive Pants Πάνες Monthly Pack No4 168τεμ (7-13Kg)').size).toBe('168τεμ.');
+  });
+  it('one piece says nothing, and leaves the name', () => {
+    expect(packAtEnd('KOLESTON Βαφή Μαλλιών 7/1 Μεσαίο Ξανθό Σαντρέ 1 Τεμάχιο')).toEqual({ title: 'KOLESTON Βαφή Μαλλιών 7/1 Μεσαίο Ξανθό Σαντρέ', size: null });
+    expect(packAtEnd('SANITAS Μεμβράνη 100 Φύλλα 1 Τεμάχιο').size).toBe('100 φύλλα');
+  });
+  it('the catalogue says it too, when nothing is on file', () => {
+    expect(shownSize('OMO Απορρυπαντικό Πλυντηρίου Ρούχων Υγρό Τροπικά Λουλούδια 50 πλύσεις', null)).toBe('50 πλύσεις');
+    expect(shownSize('Barilla Μακαρόνια No5', null)).toBeNull();
+  });
+  it('finds the size when words stand behind it', () => {
+    expect(packAtEnd('Πίνδος Cordon Bleu Κοτόπουλο 370gr 20% Φθηνότερα')).toEqual({ title: 'Πίνδος Cordon Bleu Κοτόπουλο 20% Φθηνότερα', size: '370gr' });
+    expect(packAtEnd('Βεργίνα Weiss Μπίρα Φιάλη 500ml. (Επιστρεφόμενη Φιάλη)')).toEqual({ title: 'Βεργίνα Weiss Μπίρα Φιάλη (Επιστρεφόμενη Φιάλη)', size: '500ml' });
+    expect(packAtEnd('Rogers Chips με Πάπρικα 150gr /Χωρίς Γλουτένη')).toEqual({ title: 'Rogers Chips με Πάπρικα Χωρίς Γλουτένη', size: '150gr' });
+    expect(packAtEnd('Κοτόπουλο Στήθος MIMIKOS φιλέτο 650g +20% Δωρεάν Προϊόν')).toEqual({ title: 'Κοτόπουλο Στήθος MIMIKOS φιλέτο', size: '650g + 20% δώρο' });
+    expect(packAtEnd('Mimikos Φιλέτο Κοτόπουλο Νωπό 650+130γρ. Δώρο').title).toBe('Mimikos Φιλέτο Κοτόπουλο Νωπό');
+    expect(prettySize(packAtEnd('AGRINO Ρύζι Basmati Ινδίας 1kgr').size)).toBe('1kg');
+    expect(prettySize(packAtEnd('ΚΡΙΚΡΙ Γιαούρτι Στραγγιστό 5% 1κιλό').size)).toBe('1kg');
+    expect(packAtEnd('Coca-Cola 2x1lt')).toEqual({ title: 'Coca-Cola', size: '2x1lt' });
+  });
+  it('but leaves a set, a second size and a gift of another thing alone', () => {
+    for (const name of ['JAMESON Ουίσκι Black Barrel 700ml + Ποτήρια Δώρο', 'ULRIC DE VARENS Eau de Toilette 100ml & Αποσμητικό Σπρέι 200ml', 'SWISS HAUS Μπλέντερ με Κανάτα 1.5lt 500W',
+      'Pierre Cardin Πετσέτα Χεριών Βαμβάκι 600gr 30x50cm', 'Γάλα 1lt'])
+      expect(packAtEnd(name)).toEqual({ title: name, size: null });
+  });
+});
+
+describe('sizes that cannot be true (persona test r11, 2027-01-01)', () => {
+  it('a plug-in refill holds millilitres', () => {
+    const airwick = 'Airwick Ανταλλακτικό Ηλ. Συσκεύης Linen & White Orchid 19lt';
+    expect(packAtEnd(airwick).size).toBe('19ml');
+    expect(unitPrice(airwick, 3.96)).toEqual(unitPrice(airwick.replace('19lt', '19ml'), 3.96));
+    expect(packAtEnd('ECONOMY Φυτόχωμα για φυτά εξωτερικού χώρου 10lt').size).toBe('10lt');
+  });
+  it('the litres of stock cubes are soup, not the price of a litre', () => {
+    expect(unitPrice('Knorr Κύβοι Βοδινό Με Λιγότερο Αλάτι 6lt', 2.16)).toBeNull();
+    expect(unitPrice('Knorr Κύβοι Για Όσπρια 12τεμ 6lt', 2.16)).toEqual({ per: 'τεμ.', value: 0.18 });
+    expect(unitPrice('Knorr Κύβοι Κότας 109g', 2.18)).toEqual({ per: 'κιλό', value: 20 });
+    expect(unitPrice('Knorr Σπιτικός Ζωμός Κότας 1lt', 2.16)).toEqual({ per: 'λίτρο', value: 2.16 });
   });
 });

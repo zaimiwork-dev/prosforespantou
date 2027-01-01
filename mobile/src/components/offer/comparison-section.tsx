@@ -14,9 +14,9 @@ import type { ComparisonRow, DealCard } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { useSettings } from '@/lib/settings';
-import { claimsOf, sameMeasure, scopeComparison } from './comparison-scope';
+import { behind, byBest, cheapestWord, claimsOf, SAME_PRICE, sameMeasure, scopeComparison } from './comparison-scope';
 import { eachWithGift, offerUnitPrice } from '@shared/offer-unit';
-import { prettySize, splitNameAndSize } from '@shared/pack-info';
+import { packAtEnd, prettySize } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 
 type Row = {
@@ -37,9 +37,10 @@ type Row = {
   // for one, for everyone; these say how it gets lower.
   extras: string[];
   lowest?: number;
+  how?: 'gift' | 'member';
 };
 
-const extrasOf = (deal: DealCard | null, member?: { price: number; words: string }): Pick<Row, 'extras' | 'lowest'> => {
+const extrasOf = (deal: DealCard | null, member?: { price: number; words: string }): Pick<Row, 'extras' | 'lowest' | 'how'> => {
   const gift = deal ? eachWithGift(deal.name, deal.sticker, deal.price) : null;
   const lowest = Math.min(gift?.each ?? Infinity, member?.price ?? Infinity);
   return {
@@ -47,7 +48,7 @@ const extrasOf = (deal: DealCard | null, member?: { price: number; words: string
       ...(gift ? [`Με ${gift.pay}+${gift.take - gift.pay} δώρο: ${formatPrice(gift.each)} το ένα`] : []),
       ...(member ? [`${member.words}: ${formatPrice(member.price)}`] : []),
     ],
-    ...(Number.isFinite(lowest) ? { lowest } : {}),
+    ...(Number.isFinite(lowest) ? { lowest, how: gift && gift.each <= lowest ? ('gift' as const) : ('member' as const) } : {}),
   };
 };
 
@@ -71,15 +72,17 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
             unit: r.name ? offerUnitPrice({ name: r.name, price: r.price }) : null,
             kind: 'shelf',
             checkedAt: r.checkedAt || r.recordedAt,
-            size: prettySize(splitNameAndSize(r.name).size),
-            title: r.name ? splitNameAndSize(r.name).title : null,
+            size: prettySize(packAtEnd(r.name).size),
+            title: r.name ? packAtEnd(r.name).title : null,
             code: r.code ?? null,
             ...extrasOf(null, r.member),
           },
     ),
-  ] as Row[]).sort((a, b) => a.price - b.price));
+  ] as Row[]).sort(byBest));
   const { shown: rows, hidden } = scopeComparison(allRows, onlyMine ? myChains : null, showAll, ended);
-  const { cheapest, lead } = claimsOf(rows, ended);
+  // Claims are about every store, the hidden ones too: «Φθηνότερο εδώ κατά 0,11 €»
+  // became 0,01 € when a store the shopper had left out came in (persona test r10).
+  const { lead } = claimsOf(allRows, ended);
 
   if (comparison.length === 0) {
     return (
@@ -104,8 +107,8 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
         const name = chain?.name ?? row.chain ?? '';
         // Ties share the tag: 8,32 € at two chains are both the cheapest, and
         // naming only one would send the shopper to it for no reason.
-        const best = !(ended && row.kind === 'current') && row.price - cheapest < 0.005;
-        const diff = row.price - cheapest;
+        const best = cheapestWord(row, allRows, ended);
+        const diff = behind(row, rows, ended);
         // The store's product name runs the row's full width under the store
         // and price (beside the price it wrapped to 9 lines in large text).
         const body = (
@@ -115,7 +118,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
               <View style={styles.mid}>
                 <Text style={styles.chain}>{name}</Text>
                 {!row.title && row.size ? <Text style={styles.note}>{row.size}</Text> : null}
-                {best ? <Text style={styles.best}>Φθηνότερα</Text> : null}
+                {best ? <Text style={styles.best}>{best}</Text> : null}
                 {row.kind === 'current' ? <Text style={styles.current}>Αυτή η προσφορά</Text> : null}
                 {row.kind === 'shelf' ? (
                   <Text style={styles.note}>
@@ -138,7 +141,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
             ) : null}
           </>
         );
-        const rowStyle = [styles.row, best && styles.rowBest];
+        const rowStyle = [styles.row, best !== null && best !== SAME_PRICE && styles.rowBest];
         const open =
           row.kind === 'offer'
             ? () => router.push({ pathname: '/offer/[id]', params: { id: row.key } })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceByChain, displayedSaving, HOME_V2_TITLES, markSeen, orderDepartments, pickRail, popularIsMeaningful, POPULAR_MIN_SESSIONS, savingRank } from './feed-sections';
+import { balanceByChain, displayedSaving, HOME_V2_TITLES, markSeen, pickRail, popularIsMeaningful, POPULAR_MIN_SESSIONS, savingRank } from './feed-sections';
 
 const row = (id: string, supermarket: string, productName: string, price = 1, productId: string | null = null) => ({
   id, supermarket, productName, discountedPrice: price, productId,
@@ -71,16 +71,6 @@ describe('displayedSaving', () => {
   });
 });
 
-describe('orderDepartments', () => {
-  it('puts the shopper\'s departments first, then the weekly shop\'s order, never «Άλλο»', () => {
-    const order = orderDepartments(['Κάβα', 'not a department', 'Κάβα', 'Άλλο']);
-    expect(order[0]).toEqual({ id: 'Κάβα', personal: true });
-    expect(order[1]).toEqual({ id: 'Γαλακτοκομικά & Είδη Ψυγείου', personal: false });
-    expect(order.some((d) => d.id === 'Άλλο')).toBe(false);
-    expect(order.filter((d) => d.id === 'Κάβα')).toHaveLength(1);
-  });
-});
-
 describe('balanceByChain', () => {
   it('keeps the best rows of each chain, in order, and no more', () => {
     const chainOf = (id: string) => (id[0] === 'm' ? 'mymarket' : id[0] === 'a' ? 'ab' : 'lidl');
@@ -94,9 +84,9 @@ describe('balanceByChain', () => {
 });
 
 describe('savingRank', () => {
-  it('lets a staple outrank a slightly bigger discount on personal care', () => {
-    expect(savingRank(40, 'Γαλακτοκομικά & Είδη Ψυγείου')).toBeGreaterThan(savingRank(50, 'Προσωπική Φροντίδα'));
-    expect(savingRank(30, 'unknown')).toBe(30);
+  it('lets a weekly basic outrank a slightly bigger discount on what few homes buy', () => {
+    expect(savingRank(40, 9)).toBeGreaterThan(savingRank(50, 1));
+    expect(savingRank(30, 5)).toBe(30);
   });
 });
 

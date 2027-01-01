@@ -43,7 +43,7 @@ export async function getPriceTimeline(
   options: {
     supermarket: string | null | undefined;
     // The offer on screen. firstSeenAt is the best "since when" we have for it.
-    offer?: { price: number; firstSeenAt: string | Date; active: boolean } | null;
+    offer?: { price: number; firstSeenAt: string | Date; active: boolean; struck?: number | null } | null;
     // The on-screen offer's chain SKU: lets the history be that SKU's own (SRV-02).
     chainItemcode?: string | null;
   }
@@ -106,7 +106,7 @@ export async function getOfferPriceTimeline(discountId: string): Promise<PriceTi
         if (!parsed.success) return EMPTY;
         const d = await prisma.discount.findUnique({
           where: { id: parsed.data },
-          select: { productId: true, supermarket: true, chainItemcode: true, discountedPrice: true, validFrom: true, validUntil: true, isActive: true, offerType: true },
+          select: { productId: true, supermarket: true, chainItemcode: true, discountedPrice: true, originalPrice: true, validFrom: true, validUntil: true, isActive: true, offerType: true },
         });
         if (!d) return EMPTY;
         const active = d.isActive && d.validUntil.getTime() > Date.now();
@@ -115,7 +115,7 @@ export async function getOfferPriceTimeline(discountId: string): Promise<PriceTi
           chainItemcode: d.chainItemcode ?? null,
           // A points offer is at the regular price, a members' price is not everyone's:
           // no offer period (as the API route).
-          offer: !isPriceForAll(d.offerType) ? null : { price: Number(d.discountedPrice), firstSeenAt: d.validFrom, active },
+          offer: !isPriceForAll(d.offerType) ? null : { price: Number(d.discountedPrice), firstSeenAt: d.validFrom, active, struck: d.originalPrice == null ? null : Number(d.originalPrice) },
         });
       } catch (error) {
         Sentry.captureException(error);

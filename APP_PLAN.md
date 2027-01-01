@@ -100,6 +100,16 @@ Realistic launch window: **early December**; mid-December if Google asks for mor
 - Content rating (IARC questionnaire), target audience, ads declaration (no ads).
 - Production-access application after the closed test.
 
+## iPhone (prepared 2027-01-01, same code)
+
+**Ready in the code:** our own icon (light, dark, tinted), Greek system windows and camera text, iPhone tabs and back gesture, the keyboard does not cover the field, Apple's privacy list (`app.json` → `ios`), no iPad layout.
+**Seeing it without paying:** `gh workflow run build-ios.yml` builds it on GitHub's Mac, opens it in a simulated iPhone, walks through the screens (`mobile/scripts/iphone-tour.yaml`) and keeps the pictures. No account, no secrets. Not run yet.
+**On a real iPhone, TestFlight or the App Store:** only with the Apple Developer Program ($99 a year, the owner's account). Then, in this order:
+1. `eas build --platform ios --profile production` once with the owner at the keyboard (they sign in to Apple; Expo keeps the certificates and the notification key).
+2. TestFlight on the owner's own iPhone: camera, notifications, large letters, bad signal.
+3. The privacy page names only Android, Google and Firebase: add Apple's notification service before the first iPhone release. The App Store's privacy answers must say the same as the page.
+4. App Store page: pictures 6.9", support address, age rating.
+
 ## What stays the same
 
 Database, scrapers, matching, Review Queue, comparisons, price history, the website. The app is a second front end. Every rule in CLAUDE.md / PHASES.md still applies to the API (Zod at the boundary, rate limits, `Discount.source` isolation, public queries hide expired offers).

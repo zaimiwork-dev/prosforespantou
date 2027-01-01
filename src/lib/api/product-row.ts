@@ -8,11 +8,11 @@
 // The price is the one the website's catalogue tile shows (components/
 // ProductCard): the current offer, else the last regular price with the date
 // we saw it. API v1: fields are only ever added.
-import { storedSize } from '../pack-info.ts';
+import { shownSize, storedSize } from '../pack-info.ts';
 import { brandKey, tidyLabel, withoutMakerNote } from '../product-list.ts';
 import { resolveImage } from './deal-card.ts';
 import { isPaidAtTheTill, isPriceForAll } from '../offer-kinds.ts';
-
+import { properWords } from '../proper-words.ts';
 export type ProductRow = {
   productId: string;
   name: string;
@@ -34,6 +34,8 @@ export type ProductRow = {
   // Searches only: a full match for the words typed, not one that was also
   // found (added 2026-12-31; absent for a branch and on an older server).
   strong?: boolean;
+  // Not on offer at the store above, but the same product is at this one (added 2027-01-01).
+  elsewhere?: { value: number; chain: string; offerId: string };
 };
 
 type CatalogLike = {
@@ -54,6 +56,7 @@ type CatalogLike = {
   shelf: null | { price: number; recordedAt: string; supermarket: string };
   item: null | { chain: string; code: string };
   strong?: boolean;
+  elsewhere?: { price: number; supermarket: string; offerId: string };
 };
 
 const clean = (s: string | null) => {
@@ -72,7 +75,8 @@ function metaFor(name: string, brand: string | null, unitInfo: string | null) {
   const b = brandKey(clean(brand)) ? tidyLabel(brand!) : null;
   return {
     brand: b && !fold(name).includes(fold(b)) ? b : null,
-    unitInfo: storedSize(unitInfo),
+    // The name above it says its own size already; this line never contradicts it.
+    unitInfo: storedSize(unitInfo) && shownSize(name, unitInfo),
   };
 }
 
@@ -90,7 +94,7 @@ export function toProductRow(p: CatalogLike): ProductRow | null {
     // points offer: its price IS today's regular price
     : o && o.supermarket && (isPaidAtTheTill(o.offerType) || o.originalPrice) ? { value: isPaidAtTheTill(o.offerType) ? o.discountedPrice : o.originalPrice!, chain: o.supermarket, kind: 'shelf' as const, offerId: null, originalPrice: null, recordedAt: null }
     : null;
-  const name = withoutMakerNote(o?.productName || p.name);
+  const name = properWords(withoutMakerNote(o?.productName || p.name));
   return {
     productId: p.id,
     name,
@@ -98,6 +102,7 @@ export function toProductRow(p: CatalogLike): ProductRow | null {
     imageUrl: resolveImage({ imageUrl: o?.imageUrl ?? null, product: { imageUrl: p.imageUrl } }),
     item: p.item,
     price: offerPrice ?? shelfPrice,
+    ...(p.elsewhere && !offerPrice ? { elsewhere: { value: p.elsewhere.price, chain: p.elsewhere.supermarket, offerId: p.elsewhere.offerId } } : {}),
     ...(p.strong === undefined ? {} : { strong: p.strong }),
   };
 }

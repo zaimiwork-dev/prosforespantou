@@ -53,6 +53,13 @@ export function createPersistedStore<T>(storageKey: string, empty: T, sanitize: 
     subscribe,
     get: () => state,
     isLoaded: () => loaded,
+    /** Empties it and hands back the way to undo that («Αναίρεση»). */
+    async clear(): Promise<() => Promise<void>> {
+      await ready;
+      const was = state;
+      await this.update(() => empty);
+      return () => this.update(() => was);
+    },
     // Mutations wait for the first read so a quick tap cannot be overwritten by it.
     async update(fn: (s: T) => T): Promise<void> {
       await ready;

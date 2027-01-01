@@ -8,7 +8,7 @@ import { ESSENTIALS, essentialContenders, makerKey, makersInName, matchesEssenti
 import { CARD_COLUMNS, LIST_COLUMNS, cardUnitPrice } from '@/lib/api/deal-card';
 import { filed, offerCategory } from '@/lib/display-category';
 import { orderByUnit } from '@/lib/unit-sort';
-import { byEnd, endsSoon, loadLiveOffers, type LiveOffer } from '@/lib/live-offers';
+import { byEndAt, endsSoon, loadLiveOffers, type LiveOffer } from '@/lib/live-offers';
 import { balanceByChain } from '@/lib/feed-sections';
 import { inDepartments } from '@/lib/shelf-department';
 import { sharedList } from '@/lib/shared-list';
@@ -86,7 +86,7 @@ function dealsWhere(now: Date, stores: string[], category: string | string[], pl
 // ids are cached (~30 B each), well under the 2 MB cache entry limit.
 const MAX_UNIT_SORT_ROWS = 30000;
 const getUnitOrder = sharedList(
-  'deals-unit-order:v6',
+  'deals-unit-order:v7',
   async (stores: string[], category: string | string[], place: string): Promise<string[]> => {
     const [cat, sub, leaf] = place.split('/');
     const rows = await prisma.discount.findMany({
@@ -308,7 +308,7 @@ export async function getTopDeals(limit = 10) {
 }
 
 const getEndingSoonCached = sharedList(
-  'deals-ending-soon:v4',
+  'deals-ending-soon:v5',
   async (limit: number) => {
     const now = new Date();
 
@@ -325,7 +325,7 @@ const getEndingSoonCached = sharedList(
     });
 
     // The same choice as the app's row (get-feed): the stores' own dates, groceries first.
-    const soon = (await loadLiveOffers()).filter((r) => endsSoon(r, now.getTime()) && !featured.some((f) => f.id === r.id)).sort(byEnd);
+    const soon = (await loadLiveOffers()).filter((r) => endsSoon(r, now.getTime()) && !featured.some((f) => f.id === r.id)).sort(byEndAt(now.getTime()));
     const ids = balanceByChain(soon, PER_CHAIN_CAP, 2).slice(0, limit - featured.length).map((r) => r.id);
     const deals = await prisma.discount.findMany({
       where: activePublicDealWhere(now, { id: { in: ids } }),

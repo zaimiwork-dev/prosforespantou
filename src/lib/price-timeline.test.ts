@@ -408,3 +408,48 @@ describe('a price seen, offer or regular unknown (owner 2026-12-30: show what wa
     expect(build({ snapshots: [{ price: 4, kind: 'normal', recordedAt: daysAgo(90) }, seen(1, 40)] }).seen).toBeUndefined();
   });
 });
+
+describe('offers called offers, where the store mixes them up (persona test r11, 2027-01-01)', () => {
+  const at = new Date('2027-01-01T12:00:00Z');
+  const row = (date: string, kind: string, price: number, seen?: string) => ({ price, kind, recordedAt: `2026-${date}T20:00:00Z`, lastSeenAt: seen ? `2026-${seen}T20:00:00Z` : null });
+  const line = (snapshots: TimelineInput['snapshots'], price: number | null) =>
+    buildPriceTimeline({ snapshots, offer: price ? { price, firstSeenAt: '2026-12-15T20:00:00Z', active: true } : null, shelfFeedAliveAt: at, now: at });
+
+  it('chicken «+20% δωρεάν»: 12,30 € is its price, 9,85 € its offer', () => {
+    const t = line([
+      row('06-17', 'normal', 9.85), row('06-25', 'mono', 12.3), row('07-11', 'normal', 12.3), row('07-15', 'mono', 9.85), row('07-22', 'mono', 12.3),
+      row('08-05', 'mono', 9.85), row('08-20', 'mono', 12.3), row('10-01', 'mono', 9.85), row('10-04', 'normal', 9.85), row('10-18', 'normal', 12.3),
+      row('12-15', 'mono', 9.85, '12-31'),
+    ], 9.85);
+    expect(t.shelf.map((s) => s.price)).toEqual([12.3]);
+    expect(t.promos.map((p) => [p.at.slice(5, 10), p.price])).toEqual([['06-17', 9.85], ['07-15', 9.85], ['08-05', 9.85], ['10-01', 9.85], ['12-15', 9.85]]);
+    expect(t.promos[3].until?.slice(5, 10)).toBe('10-18'); // both lists read the one offer
+  });
+  it('a lower price the store never called an offer stays the regular price of those days', () => {
+    const t = line([row('07-01', 'normal', 5), row('08-01', 'normal', 4), row('08-20', 'normal', 5)], null);
+    expect(t.shelf.map((s) => s.price)).toEqual([5, 4, 5]);
+    expect(t.promos).toEqual([]);
+  });
+  it('a lower price that stayed is a new regular price, offer or not', () => {
+    const t = line([row('06-01', 'normal', 5), row('07-01', 'mono', 4), row('08-01', 'normal', 4), row('10-20', 'normal', 5)], null);
+    expect(t.shelf.map((s) => s.price)).toEqual([5, 4, 5]);
+    expect(t.promos).toHaveLength(1);
+  });
+  it('an offer at the later, lower regular price was an offer then', () => {
+    const t = line([row('07-01', 'normal', 5), row('08-01', 'mono', 4), row('08-20', 'normal', 4)], null);
+    expect(t.promos.map((p) => p.price)).toEqual([4]);
+  });
+});
+
+describe('the regular price beside the one the store crosses out (persona test r11)', () => {
+  const at = new Date('2027-01-01T12:00:00Z');
+  const usual = (before: number, now: number, struck: number | null) => buildPriceTimeline({
+    snapshots: [{ price: before, kind: 'normal', recordedAt: '2026-11-01T00:00:00Z' }, { price: now, kind: 'normal', recordedAt: '2026-12-22T00:00:00Z' }],
+    offer: { price: 4.27, firstSeenAt: '2026-12-22T00:00:00Z', active: true, struck }, shelfFeedAliveAt: at, now: at,
+  }).stats.shelfUsual;
+  it('is that one when the price was lowered, and the longer-held one when it was raised', () => {
+    expect(usual(12.49, 11.45, 11.45)).toBe(11.45);
+    expect(usual(12.49, 11.45, null)).toBe(12.49);
+    expect(usual(5.46, 9.98, 9.98)).toBe(5.46);
+  });
+});

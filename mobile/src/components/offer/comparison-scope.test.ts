@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimsOf, sameMeasure, scopeComparison, type ScopedRow } from './comparison-scope';
+import { byBest, cheapestWord, claimsOf, sameMeasure, scopeComparison, type ScopedRow } from './comparison-scope';
 
 const row = (chain: string, price: number, kind: ScopedRow['kind'] = 'shelf') => ({ chain, price, kind });
 const rows = [row('mymarket', 1.8), row('ab', 2.0, 'current'), row('bazaar', 2.1), row('sklavenitis', 2.2)];
@@ -42,6 +42,29 @@ describe('«Φθηνότερο εδώ κατά …»', () => {
     expect(claimsOf([row('mymarket', 5.38, 'current'), { ...row('lidl', 9.16), lowest: 5.43 }], false).lead).toBeCloseTo(0.05);
     // Whiskas 0,78 € here, 2+1 at Μασούτης at 0,80 €: no saving to speak of.
     expect(claimsOf([row('galaxias', 0.78, 'current'), { ...row('masoutis', 0.8, 'offer'), lowest: 0.53 }], false).lead).toBe(0);
+  });
+});
+
+describe('«Φθηνότερα»', () => {
+  const words = (rows: ScopedRow[], ended = false) => { const r = [...rows].sort(byBest); return r.map((x) => [x.chain, cheapestWord(x, r, ended)]); };
+  it('goes to the cheapest, ties included', () => {
+    expect(words([row('ab', 2, 'current'), row('lidl', 2), row('bazaar', 2.1)])).toEqual([['ab', 'Φθηνότερα'], ['lidl', 'Φθηνότερα'], ['bazaar', null]]);
+  });
+  it('the same price at every store is the same, not the cheapest four times (r11)', () => {
+    expect(words([row('ab', 2, 'current'), row('lidl', 2), row('bazaar', 2)])).toEqual([['ab', 'Ίδια τιμή'], ['lidl', 'Ίδια τιμή'], ['bazaar', 'Ίδια τιμή']]);
+    expect(words([row('ab', 2, 'current')])).toEqual([['ab', 'Φθηνότερα']]);
+  });
+  it('a bottle alone is not the cheapest beside 1+1 (Green Cola, r10)', () => {
+    const gift = (chain: string, price: number, kind: ScopedRow['kind'] = 'offer') => ({ ...row(chain, price, kind), lowest: price / 2, how: 'gift' as const });
+    expect(words([gift('bazaar', 1.56, 'current'), gift('mymarket', 1.56), gift('ab', 1.58), row('marketin', 1.54), row('galaxias', 1.6)])).toEqual([
+      ['bazaar', 'Φθηνότερα με το δώρο'], ['mymarket', 'Φθηνότερα με το δώρο'], ['ab', null], ['marketin', 'Φθηνότερα για ένα'], ['galaxias', null],
+    ]);
+  });
+  it('says when it takes a card', () => {
+    expect(words([row('mymarket', 5.48, 'current'), { ...row('lidl', 9.16), lowest: 5.43, how: 'member' as const }])).toEqual([['lidl', 'Φθηνότερα με την κάρτα'], ['mymarket', 'Φθηνότερα χωρίς κάρτα']]);
+  });
+  it('is never said of an offer that has ended', () => {
+    expect(words([row('ab', 1.5, 'current'), row('bazaar', 2.1)], true)).toEqual([['ab', null], ['bazaar', 'Φθηνότερα']]);
   });
 });
 

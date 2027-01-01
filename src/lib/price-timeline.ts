@@ -60,7 +60,8 @@ export function selectTimelineSnapshots<T extends { chainItemcode?: string | nul
 
 export type TimelineInput = {
   snapshots: TimelineSnapshot[]; // this product AT THIS CHAIN, any order, any age
-  offer: { price: number; firstSeenAt: string | Date; active: boolean } | null; // the offer on screen
+  // The offer on screen; `struck`: the store's own crossed-out price beside it.
+  offer: { price: number; firstSeenAt: string | Date; active: boolean; struck?: number | null } | null;
   shelfFeedAliveAt: string | Date | null; // last successful catalogue run for the chain; null = feed not alive
   // Several SKUs of THIS chain are mapped to this one product record (other pack
   // sizes, or plain mis-mappings). Snapshots hang off the product, not the SKU,
@@ -131,16 +132,88 @@ function promoKind(kind: string | null): Promo['kind'] {
   return kind === 'mono' || kind === 'strikethrough' ? kind : 'legacy';
 }
 
+type Snap = { price: number; kind: string | null; at: number; seen: number | null };
+const isOffer = (s: Snap) => s.kind !== 'normal' && s.kind !== PRICE_SEEN;
+
+// How long a dip of the catalogue's price may last and still be an offer.
+const DIP_DAYS = 45;
+
+/**
+ * Offers called offers and regular prices regular, where the store's two lists mix them up
+ * (persona test r11, 2027-01-01: «Σε προσφορά» drawn at 12,30 € and «Κανονική τιμή» at 9,85 €).
+ * Of 18,053 live offers 1,022 had the first and 2,448 the second.
+ *
+ *  - The offers list holds an item that is not cheaper («+20% δωρεάν» at its usual price): an
+ *    «offer» at the higher of the regular prices around it is the regular price.
+ *  - The catalogue gives the price of the day, so during an offer it says the offer's price. A dip
+ *    is an offer only when it is over within DIP_DAYS, the price went up again (or it is the offer
+ *    on screen), and the store itself listed that very price as an offer some time. Never the
+ *    price it had most of the time (usualShelfPrice), which the page calls «συνήθως».
+ *
+ * The prices and their days stay as they were read; only their name changes.
+ */
+function named(snaps: Snap[], onScreen: number | null, usual: number | null, nowMs: number): Snap[] {
+  const same = (p: number, q: number) => Math.abs(p - q) < EPS;
+  const normals = snaps.filter((s) => s.kind === 'normal');
+  if (normals.length === 0) return snaps;
+  const around = (at: number) => {
+    let before: Snap | undefined;
+    for (const s of normals) { if (s.at > at) return [before, s]; before = s; }
+    return [before, undefined];
+  };
+  const first = snaps.map((s) => {
+    if (!isOffer(s) || (onScreen != null && same(s.price, onScreen))) return s;
+    const [before, next] = around(s.at);
+    const regular = [before, next && next.at - s.at <= DIP_DAYS * DAY_MS ? next : undefined];
+    return regular.some((n) => n && same(n.price, s.price)) && s.price >= Math.max(before?.price ?? 0, next?.price ?? 0) - EPS
+      ? { ...s, kind: 'normal', seen: null } : s;
+  });
+  const offerPrices = first.filter(isOffer).map((s) => s.price);
+  if (onScreen != null) offerPrices.push(onScreen);
+
+  const steps: { price: number; from: number; to: number; rows: Snap[] }[] = [];
+  for (const s of first) {
+    if (s.kind !== 'normal') continue;
+    const last = steps[steps.length - 1];
+    if (last && same(last.price, s.price)) { last.rows.push(s); continue; }
+    if (last) last.to = s.at;
+    steps.push({ price: s.price, from: s.at, to: nowMs, rows: [s] });
+  }
+  const gone = new Set<Snap>();
+  const added: Snap[] = [];
+  steps.forEach((step, i) => {
+    const next = steps[i + 1];
+    const over = next ? next.price > step.price + EPS : i > 0 && steps[i - 1].price > step.price + EPS && onScreen != null && same(step.price, onScreen);
+    if (!over || (usual != null && same(step.price, usual)) || step.to - step.from > DIP_DAYS * DAY_MS || !offerPrices.some((p) => same(p, step.price))) return;
+    step.rows.forEach((s) => gone.add(s));
+    // One offer, read by both lists: the days of the two together.
+    const twins = first.filter((s) => isOffer(s) && !gone.has(s) && same(s.price, step.price)
+      && s.at <= step.to && (s.seen ?? s.at) >= step.from - SAME_OFFER_DAYS * DAY_MS);
+    twins.forEach((s) => gone.add(s));
+    added.push({
+      price: step.price, kind: twins[0]?.kind ?? 'mono',
+      at: Math.min(step.from, ...twins.map((s) => s.at)), seen: Math.max(step.to, ...twins.map((s) => s.seen ?? s.at)),
+    });
+  });
+  return gone.size ? [...first.filter((s) => !gone.has(s)), ...added].sort((a, b) => a.at - b.at) : first;
+}
+
 export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
   const nowMs = (input.now ?? new Date()).getTime();
 
   // Normalise: drop unusable rows, sort oldest first. A snapshot "from the
   // future" is clock skew, not evidence: clamp it to now.
-  const snaps = input.snapshots
+  const read: Snap[] = input.snapshots
     .map((s) => ({ price: s.price, kind: s.kind ?? null, at: ms(s.recordedAt), seen: ms(s.lastSeenAt) }))
-    .filter((s): s is { price: number; kind: string | null; at: number; seen: number | null } => s.at != null && validPrice(s.price))
+    .filter((s): s is Snap => s.at != null && validPrice(s.price))
     .map((s) => ({ ...s, at: Math.min(s.at, nowMs) }))
     .sort((a, b) => a.at - b.at);
+  // From the prices as they were read, like the card's «κανονικά ~X €».
+  const readNormals = read.filter((s) => s.kind === 'normal');
+  const mostly = readNormals.length
+    ? usualShelfPrice(readNormals.map((n) => ({ supermarket: null, price: n.price, recordedAt: new Date(n.at) })), new Date(nowMs))
+    : null;
+  const snaps = named(read, input.offer?.active && validPrice(input.offer.price) ? input.offer.price : null, mostly, nowMs);
 
   // ---- Shelf: only `normal` snapshots; each holds until the next one. ----
   const normals = snaps.filter((s) => s.kind === 'normal');
@@ -245,7 +318,7 @@ export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
   // ---- Provenance ----
   const times = [...snaps.map((s) => s.at), ...promos.map((p) => Date.parse(p.at))];
   const sinceMs = times.length ? Math.min(...times) : null;
-  const observations = snaps.length + (synthesised ? 1 : 0);
+  const observations = read.length + (synthesised ? 1 : 0);
   const quality: PriceTimeline['quality'] = observations === 0 ? 'none' : observations === 1 ? 'thin' : 'ok';
 
   // ---- Suspect jumps ----
@@ -260,9 +333,11 @@ export function buildPriceTimeline(input: TimelineInput): PriceTimeline {
 
   // ---- Stats ----
   const shelfNow = shelf.length ? shelf[shelf.length - 1].price : null;
-  const shelfUsual = normals.length
-    ? usualShelfPrice(normals.map((n) => ({ supermarket: null, price: n.price, recordedAt: new Date(n.at) })), new Date(nowMs))
-    : null;
+  // Lowered since: the price the store crosses out today is the regular one, or the page said
+  // «11,45 €» above and «Κανονική τιμή 12,49 €» below (243 offers, 2027-01-01). Not when it was
+  // raised: then the lower price it had most of the time is what the shopper should know.
+  const struck = input.offer?.struck;
+  const shelfUsual = struck != null && shelfNow != null && mostly != null && Math.abs(struck - shelfNow) < EPS && mostly > struck ? struck : mostly;
   const shelfFirst = shelf.length ? shelf[0].price : null;
   // «Η κανονική τιμή ανέβηκε 33 %» is said only of two regular prices: each held
   // a month (as in usualShelfPrice) and none came back. Some catalogues report

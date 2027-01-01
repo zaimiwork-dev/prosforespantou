@@ -23,6 +23,8 @@ import { dedupeCards } from '@/lib/lists';
 import { foundMore, resultsLine } from '@/lib/results-line';
 import { clearRecentSearches, rememberSearch, useRecentSearches } from '@/lib/recent-searches';
 import { DealCardView } from '@/components/deal-card';
+import { dealsApart } from '@/lib/tell-apart';
+import { RelatedDeals } from '@/components/search/related-deals';
 import { Chip } from '@/components/chip';
 import { isOutdated, keptAfterFailure, shouldRenew } from '@/components/offers-age';
 import { useComingBack } from '@/components/use-coming-back';
@@ -54,6 +56,8 @@ const SUGGEST_DEBOUNCE_MS = 150;
 const SUGGESTIONS = ['γάλα', 'καφές', 'ελαιόλαδο', 'φέτα', 'απορρυπαντικό', 'πάνες', 'χαρτί υγείας', 'μπύρα', 'κοτόπουλο', 'ζυμαρικά'];
 
 type Status = 'idle' | 'loading' | 'done' | 'error';
+// «Σε προσφορά», at its own store or at another: the heading never says the opposite of a row.
+const onOffer = (p: ProductRow) => p.price?.kind === 'offer' || !!p.elsewhere;
 
 // Out of the component: with a condition inside try/catch the React Compiler
 // skips the whole screen, and every letter typed redrew all its cards.
@@ -83,6 +87,8 @@ export default function SearchScreen() {
   const [age, setAge] = useState<{ loadedAt: number | null; stale: boolean }>({ loadedAt: null, stale: false });
   // The server found more offers than the 60 it sent.
   const [more, setMore] = useState(false);
+  // No product has all the words typed: the ones the server looked for instead.
+  const [instead, setInstead] = useState<string | null>(null);
   const [searched, setSearched] = useState('');
   // A 55-letter query ran off both sides of the screen in the messages (r3).
   const shown = searched.length > 32 ? `${searched.slice(0, 30).trimEnd()}…` : searched;
@@ -96,7 +102,7 @@ export default function SearchScreen() {
   // No offer for the search: the products themselves, on offer or not
   // (persona test 2026-12-02 — «Καμία προσφορά» and a small link left people
   // thinking the shop does not sell it). null = not asked / still loading.
-  const [catalog, setCatalog] = useState<{ q: string; rows: ProductRow[]; total: number } | null>(null);
+  const [catalog, setCatalog] = useState<{ q: string; rows: ProductRow[]; total: number; instead?: string } | null>(null);
   const recent = useRecentSearches();
   // Set by the favourites list (Λίστα tab) to open a search for a product name.
   const { q: incoming, t: incomingStamp, focus: focusParam } = useLocalSearchParams<{ q?: string; t?: string; focus?: string }>();
@@ -179,7 +185,8 @@ export default function SearchScreen() {
         setSearched(q);
         setSugg(null);
         setSel(NO_SELECTION);
-        setSort('relevance');
+        // The order stays the one the shopper chose: «Φθηνότερο ανά κιλό» for each thing
+        // on a list had to be picked again at every word (tester r10).
         setKinds([]);
       }
       const answer = await ask(q, type, c.signal);
@@ -206,6 +213,7 @@ export default function SearchScreen() {
       setStrong(typeof res.strong === 'number' ? new Set(res.deals.slice(0, res.strong).map((d) => d.id)) : null);
       setNoStrong(res.strong === 0 && found.length > 0);
       setMore(foundMore(res));
+      setInstead(res.searchedAs ?? null);
       setAge({ loadedAt: Date.now(), stale: false });
       // Read again, its prices too; the rows stay until the new ones come.
       if (!refine || renewal || isOutdated(catalogAt.current, Date.now())) catalogFor.current = '';
@@ -217,7 +225,7 @@ export default function SearchScreen() {
             if (c.signal.aborted || current.current !== q) return;
             catalogFor.current = q;
             catalogAt.current = Date.now();
-            setCatalog({ q, rows: p.products.slice(0, 12), total: p.total });
+            setCatalog({ q, rows: p.products.slice(0, 12), total: p.total, instead: p.searchedAs });
           })
           .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
       }
@@ -337,13 +345,8 @@ export default function SearchScreen() {
   // A sorted list in two parts, the second under «Σχετικά με …», where the
   // prices start again (owner 2026-12-16; search-model relatedFrom).
   const split = useMemo(() => relatedFrom(view, sort, strong), [view, sort, strong]);
-  const exact = split === null ? view : view.slice(0, split);
-  const related = useMemo(() => {
-    const rest = split === null ? [] : view.slice(split);
-    const rows: DealCard[][] = [];
-    for (let i = 0; i < rest.length; i += 2) rows.push(rest.slice(i, i + 2));
-    return rows;
-  }, [view, split]);
+  const exact = useMemo(() => (split === null ? view : view.slice(0, split)), [view, split]);
+  const apart = useMemo(() => dealsApart(exact), [exact]);
 
   const chainOf = (id: string) => chains.find((c) => c.id === id);
   const categoryLabel = (id: string) => meta?.categories.find((c) => c.id === id)?.label ?? id;
@@ -390,8 +393,8 @@ export default function SearchScreen() {
         <View style={styles.noOffer}>
           {/* Roula, persona test r2: «Να βρίσκω φέτα όταν γράφω φέτα». The thing
               itself at its shelf price first, the offers that only contain it below. */}
-          <Text style={styles.noOfferTitle}>Δεν βρήκαμε ακριβώς «{shown}» σε προσφορά</Text>
-          <Text style={styles.noOfferSub}>Οι κανονικές τιμές στα καταστήματα. Πιο κάτω, σχετικές προσφορές.</Text>
+          <Text style={styles.noOfferTitle}>{instead ? `Δεν βρήκαμε «${shown}». Δείχνουμε «${instead}»` : catalog.rows.slice(0, 4).some(onOffer) ? `Προϊόντα για «${shown}»` : `Δεν βρήκαμε ακριβώς «${shown}» σε προσφορά`}</Text>
+          <Text style={styles.noOfferSub}>{catalog.rows.slice(0, 4).some(onOffer) ? 'Οι' : 'Οι κανονικές'} τιμές στα καταστήματα. Πιο κάτω, σχετικές προσφορές.</Text>
           {catalog.rows.slice(0, 4).map((p) => <ProductRowView key={p.productId} p={p} />)}
           <AllProductsLink query={searched} />
         </View>
@@ -399,7 +402,7 @@ export default function SearchScreen() {
         // The shelf prices take a moment; say what is coming instead of
         // showing the pies first (persona test r3: Ρούλα looked too early).
         <View style={styles.noOffer}>
-          <Text style={styles.noOfferTitle}>Δεν βρήκαμε ακριβώς «{shown}» σε προσφορά</Text>
+          <Text style={styles.noOfferTitle}>{instead ? `Δεν βρήκαμε «${shown}». Δείχνουμε «${instead}»` : `Δεν βρήκαμε ακριβώς «${shown}» σε προσφορά`}</Text>
           <Text style={styles.noOfferSub}>Φέρνουμε τις κανονικές τιμές στα καταστήματα…</Text>
           <GridSkeleton rows={1} />
         </View>
@@ -455,30 +458,18 @@ export default function SearchScreen() {
         data={done ? exact : []}
         keyExtractor={(d) => d.id}
         numColumns={2}
-        renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
+        renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} apart={apart.get(item.id)} />}
         columnWrapperStyle={{ gap: Space[3] }}
         ItemSeparatorComponent={() => <View style={{ height: Space[3] }} />}
         viewabilityConfig={impressions.viewabilityConfig}
         onViewableItemsChanged={impressions.onViewableItemsChanged}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.content}
         ListHeaderComponent={header}
         ListFooterComponent={
-          done && related.length > 0 && split !== null ? (
-            <View style={styles.related}>
-              <Text style={styles.relatedHead} accessibilityRole="header">
-                Σχετικά με «{searched}»
-              </Text>
-              {related.map((row, i) => (
-                <View key={row[0].id} style={styles.relatedRow}>
-                  {row.map((d, j) => (
-                    <DealCardView key={d.id} deal={d} width={cardWidth} position={split + i * 2 + j} />
-                  ))}
-                </View>
-              ))}
-            </View>
-          ) : undefined
+          done && split !== null ? <RelatedDeals query={searched} deals={view.slice(split)} from={split} cardWidth={cardWidth} /> : undefined
         }
         ListEmptyComponent={
           typing ? (
@@ -545,7 +536,7 @@ export default function SearchScreen() {
                   {/* «not on offer» only when none is: the catalogue can hold an offer the
                       offers search left out, and the heading then contradicted the row (round 2). */}
                   <Text style={styles.noOfferTitle}>
-                    {catalog.rows.some((p) => p.price?.kind === 'offer') ? `Προϊόντα για «${shown}»` : 'Δεν είναι σε προσφορά αυτή τη στιγμή'}
+                    {catalog.instead ? `Δεν βρήκαμε «${shown}». Δείχνουμε «${catalog.instead}»` : catalog.rows.some(onOffer) ? `Προϊόντα για «${shown}»` : 'Δεν είναι σε προσφορά αυτή τη στιγμή'}
                   </Text>
                   <Text style={styles.noOfferSub}>Οι τιμές τους στα καταστήματα. Πάτησε ένα για σύγκριση ή για να το βάλεις στα αγαπημένα.</Text>
                   {catalog.rows.map((p) => <ProductRowView key={p.productId} p={p} />)}
@@ -653,9 +644,6 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     kindsTitle: { ...T.text.bodyStrong, color: C.ink, marginBottom: Space[2] },
     // Wraps (never scrolls sideways) so every kind is visible in large text.
     kindsRow: { flexDirection: 'row', gap: Space[2], paddingRight: Space[4] },
-    related: { marginTop: Space[6], gap: Space[3] },
-    relatedHead: { ...T.text.title, color: C.ink, fontFamily: T.text.bodyStrong.fontFamily },
-    relatedRow: { flexDirection: 'row', gap: Space[3] },
     skeleton: { marginHorizontal: -Space[4], marginTop: Space[3] },
     state: { alignItems: 'center', paddingVertical: Space[6] },
     stateText: { ...T.text.body, color: C.ink2, textAlign: 'center' },

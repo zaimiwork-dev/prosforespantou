@@ -85,7 +85,10 @@ export function topInterests(n: number, now = Date.now(), profile: Profile = sto
 const topInterestsNow = (n: number, profile: Profile) => topInterests(n, Date.now(), profile);
 
 // «Σβήσιμο ιστορικού» clears both profiles: the aisle order and the «Για σένα» taste.
-export const clearInterests = () => Promise.all([store.update(() => EMPTY), clearTaste()]).then(() => undefined);
+export const clearInterests = async () => {
+  const back = await Promise.all([store.clear(), clearTaste()]);
+  return async () => void (await Promise.all(back.map((undo) => undo())));
+};
 
 export function useInterests(n = 3) {
   const profile = useSyncExternalStore(store.subscribe, store.get, store.get);

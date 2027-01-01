@@ -4,6 +4,10 @@
 // product's price. Runs before the 08:30 recount (scrape-chains
 // comparison-counts job).
 //
+// And links the AI made between two makers («Κλιάφα» and «Βίκος» orangeade, 2027-01-01)
+// become «unsure». The judge's new answers pass the same rule before they are saved
+// (verify-comparisons.mjs); this looks at the ones already there.
+//
 // Usage:
 //   node src/scripts/link-drift-guard.mjs            (dry run: prints, writes nothing)
 //   APPLY=1 node src/scripts/link-drift-guard.mjs
@@ -21,7 +25,7 @@ const APPLY = process.env.APPLY === '1';
 const MAX_FLIPS = Number(process.env.MAX_FLIPS ?? 150);
 
 const { default: prisma } = await import('../lib/prisma.ts');
-const { linkDrifted, DRIFT_EXEMPT_MODELS } = await import('../lib/link-drift.ts');
+const { linkDrifted, joinsTwoMakers, DRIFT_EXEMPT_MODELS } = await import('../lib/link-drift.ts');
 
 try {
   const links = (await prisma.comparisonVerdict.findMany({
@@ -49,22 +53,26 @@ try {
      WHERE n.item_name IS NULL ORDER BY n.chain, n.code, d.updated_at DESC)`;
   const current = new Map(names.map((n) => [`${n.chain}#${n.code}`, n.name]));
 
-  const drifted = links.filter((l) => linkDrifted(l, current.get(`${l.chainA}#${l.codeA}`), current.get(`${l.chainB}#${l.codeB}`)));
+  const today = (l) => [current.get(`${l.chainA}#${l.codeA}`), current.get(`${l.chainB}#${l.codeB}`)];
+  const drifted = links.filter((l) => linkDrifted(l, ...today(l)));
+  const twoMakers = links.filter((l) => !drifted.includes(l) && joinsTwoMakers(l, ...today(l)));
   console.log(`🔗 link drift: ${drifted.length} of ${links.length} checked links now join two different products`);
   for (const l of drifted.slice(0, 40)) {
     console.log(`   ${l.model} | ${l.chainA}#${l.codeA} judged «${l.nameA}» now «${current.get(`${l.chainA}#${l.codeA}`) ?? '?'}»`
       + ` | ${l.chainB}#${l.codeB} judged «${l.nameB}» now «${current.get(`${l.chainB}#${l.codeB}`) ?? '?'}»`);
   }
 
-  if (drifted.length > MAX_FLIPS) {
-    console.error(`❌ ${drifted.length} > ${MAX_FLIPS}: too many at once — the store names probably went wrong, not the links. Nothing written.`);
+  console.log(`🔗 two makers: ${twoMakers.length} links of the AI`);
+  for (const l of twoMakers.slice(0, 40)) console.log(`   ${l.chainA}#${l.codeA} «${l.nameA}» | ${l.chainB}#${l.codeB} «${l.nameB}»`);
+
+  if (drifted.length + twoMakers.length > MAX_FLIPS) {
+    console.error(`❌ ${drifted.length + twoMakers.length} > ${MAX_FLIPS}: too many at once — the store names probably went wrong, not the links. Nothing written.`);
     process.exitCode = 1;
-  } else if (APPLY && drifted.length > 0) {
-    const res = await prisma.comparisonVerdict.updateMany({
-      where: { pairKey: { in: drifted.map((l) => l.pairKey) }, verdict: 'same' },
-      data: { verdict: 'different', model: 'link-drift', reason: 'the item code now names another variant or size than the one judged' },
-    });
-    console.log(`   switched off: ${res.count}`);
+  } else if (APPLY && drifted.length + twoMakers.length > 0) {
+    const off = (list, data) => prisma.comparisonVerdict.updateMany({ where: { pairKey: { in: list.map((l) => l.pairKey) }, verdict: 'same' }, data });
+    const res = await off(drifted, { verdict: 'different', model: 'link-drift', reason: 'the item code now names another variant or size than the one judged' });
+    const two = await off(twoMakers, { verdict: 'unsure', model: 'link-drift', reason: 'the two names begin with two makers and no barcode proves them one product' });
+    console.log(`   switched off: ${res.count} + ${two.count}`);
   } else if (!APPLY) {
     console.log('   (dry run — APPLY=1 to write)');
   }

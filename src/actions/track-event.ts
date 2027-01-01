@@ -6,7 +6,6 @@ import * as Sentry from '@sentry/nextjs';
 import { headers } from 'next/headers';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { EVENTS_UP_TO, eventRoom, IMPRESSIONS_UP_TO } from '@/lib/event-room';
-import { CLICK_WEIGHT } from '@/lib/hotness';
 
 // Behavioural events. All of them land in ClickEvent: `supermarket` defaults to
 // 'site' when not store-scoped. Since W3d (2026-09-15) the context has its own
@@ -116,14 +115,13 @@ export async function trackEvent(input: unknown) {
         },
       });
 
-      // Bump the deal's popularity signal so it climbs the hot sort immediately.
-      // CLICK_WEIGHT mirrors the per-click term in computeHotScore; the nightly
-      // recompute then re-derives hotScore authoritatively (windowed clicks).
+      // Counted only. What shoppers open moves the lists at night, by how many different
+      // ones did (recompute-hotness): one person tapping must not lift an offer.
       if (d.eventType === 'deal_click' && d.discountId) {
         // Raw SQL: Prisma's update() would also move updated_at, which means
         // «the store still had this offer» (scripts/lib/update-offers.mjs).
         await prisma.$executeRaw`
-          UPDATE discounts SET click_count = click_count + 1, hot_score = hot_score + ${CLICK_WEIGHT}
+          UPDATE discounts SET click_count = click_count + 1
           WHERE id = ${d.discountId}::uuid`.catch(() => {}); // a deleted/expired discount shouldn't fail tracking
       }
       return { success: true };

@@ -29,8 +29,19 @@
 // the profile is active, personal picks lead and every 6th card is discovery,
 // so the shopper can show a new interest. Old apps never send `fill` and get
 // exactly v1.
+//
+// v3 (2027-01-01, persona test r11 and ten made-up shoppers):
+//   • every kind they like gets its turn: each card of a kind (or of a maker) makes
+//     the next one of it weigh less, so the coffee no longer fills the row while the
+//     dog food waits; a kind that has run dry makes room for discovery
+//   • inside a kind, what fits what they take (lib/taste-fit)
+//   • «×» also keeps the near twin away: same maker, same kind (`hidden`)
+//   • a kind they ticked as bought rests for some days
+//   • a brand alone says nothing in another aisle (Nestlé's cereal is no coffee)
 import { z } from 'zod';
 import { browseLabels, browsePlace, browseType } from './browse-tree.ts';
+import { STAPLE_DEMAND } from './demand.ts';
+import { fitOf, fitter, type Fit } from './taste-fit.ts';
 
 export const FOR_YOU_MAX_ITEMS = 150;
 export const FOR_YOU_MAX_LIMIT = 40;
@@ -59,6 +70,19 @@ export const CAP_CHAIN = 4;
 // Buy-again: `since` ÷ `every` (days since the last tick ÷ the usual gap).
 export const DUE_AT = 0.8;
 export const JUST_BOUGHT = 0.5;
+// Turns: what each earlier card of the same kind / maker leaves of an offer's score.
+export const TYPE_FADE = 0.75;
+export const MAKER_FADE = 0.7;
+// Below this part of the best similar offer a pick is no longer a good guess.
+export const WORTH_IT = 0.25;
+// A kind just ticked as bought rests: fresh food is bought again within days, a
+// coffee or a detergent lasts weeks.
+export const REST_FRESH_DAYS = 4;
+export const REST_DAYS = 12;
+const FRESH = /^(dairy|fresh|meat|bakery\/bread)/;
+// «×»: what it leaves of the same maker's same kind, and of the kind itself.
+export const HIDDEN_TWIN = 0.1;
+export const HIDDEN_KIND = 0.8;
 // v2 discovery: one in every DISCOVER_EVERY cards once the profile is active.
 export const DISCOVER_EVERY = 6;
 // Discovery diversity, per block of DISCOVER_BLOCK cards.
@@ -69,17 +93,6 @@ export const DISCOVER_CAP_TYPE = 1;
 // Weekly-shop staples rank a little higher than occasional buys (owner 12-15:
 // insect spray stays, «just dont use them that much» at the top).
 export const STAPLE_BOOST = 1.1;
-// Discovery is for a shopper we do not know (yet): an aisle that only some
-// households buy from at all counts less there — diapers were the first card
-// for everyone (2026-12-16 check). Their own picks are not touched: a parent
-// who looks at diapers gets diapers.
-export const DISCOVERY_REACH: Record<string, number> = {
-  'Βρεφικά Είδη': 0.6,
-  'Είδη Κατοικιδίων': 0.6,
-  'Προσωπική Φροντίδα': 0.85,
-  'Κάβα': 0.85,
-  'Σνακ & Γλυκά': 0.85,
-};
 
 const id = z.string().min(1).max(80);
 export const ForYouRequest = z.object({
@@ -111,6 +124,8 @@ export const ForYouRequest = z.object({
   fill: z.boolean().optional(),
   // v2: offers and products already on the home rows — never used as discovery.
   shown: z.array(id).max(300).optional(),
+  // v3: what the shopper sent away with «×» (also in `exclude`, which older servers read).
+  hidden: z.array(id).max(200).optional(),
 });
 export type ForYouRequestT = z.infer<typeof ForYouRequest>;
 export type ForYouItem = ForYouRequestT['items'][number];
@@ -120,6 +135,9 @@ export type Candidate = {
   id: string;
   productId: string | null;
   brand: string | null;
+  /** Whose it is, for «not the same brand again»: the brand, or the name's first word
+   *  when the catalogue has none (one offer in five, 2027-01-01). Never a taste. */
+  maker?: string | null;
   /** browse-tree type key, null when the product is not placed. */
   type: string | null;
   category: string | null;
@@ -130,8 +148,10 @@ export type Candidate = {
   pct: number | null;
   /** cheapest of ≥2 chains; null = no comparison. */
   cheapest: boolean | null;
-  /** a weekly-shop staple (lib/hotness isStaple), not an occasional buy. */
-  staple?: boolean;
+  /** how much homes buy it, 0–10 (lib/demand); 7 and up is a basic of the weekly shop. */
+  demand?: number;
+  /** What its name says it is (lib/taste-fit). */
+  fit?: Fit;
 };
 
 /** An item once brand/type/aisle are known. */
@@ -145,7 +165,11 @@ export type ResolvedItem = {
   strong: number;
   every?: number;
   since?: number;
+  fit?: Fit;
 };
+
+/** An offer sent away with «×»: whose it is and of which kind. */
+export type Hidden = { maker: string | null; type: string | null };
 
 export const normBrand = (s: string | null | undefined): string =>
   (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9α-ω]+/g, ' ').trim();
@@ -220,14 +244,20 @@ export function ownBonus(cycle: { every?: number; since?: number } | undefined):
   return 0.25;
 }
 
-/** Quality of a deal for a shopper we know nothing about: mostly how hot the
- *  product is (KVI, brand, mechanic, real clicks), then the saving. */
+const want = (c: Candidate) => (c.demand ?? 4) / 10;
+const makerOf = (c: Candidate): string => c.maker ?? normBrand(c.brand);
+const isBasic = (c: Candidate) => (c.demand ?? 0) >= STAPLE_DEMAND;
+
+/** An offer for a shopper we know nothing about: first what most homes buy (nappies
+ *  and pet food are not for everyone; a parent who looks at nappies gets them from
+ *  their own picks), then its place among all offers, the saving, the other stores. */
 function discoveryScore(c: Candidate, hotTop: number): number {
   return (
-    0.6 * Math.min(1, c.hot / hotTop) +
-    0.25 * Math.min(1, Math.max(0, c.pct ?? 0) / 40) +
+    0.4 * want(c) +
+    0.25 * Math.min(1, c.hot / hotTop) +
+    0.2 * Math.min(1, Math.max(0, c.pct ?? 0) / 40) +
     0.15 * (c.cheapest == null ? 0.4 : c.cheapest ? 1 : 0)
-  ) * (c.staple ? STAPLE_BOOST : 1) * (DISCOVERY_REACH[c.category ?? ''] ?? 1);
+  ) * (isBasic(c) ? STAPLE_BOOST : 1);
 }
 
 /** Discovery: best deals first, one per product, and inside every block of 12
@@ -237,13 +267,15 @@ export function rankDiscovery(input: {
   candidates: Candidate[];
   hotTop: number;
   blocked: (c: Candidate) => boolean;
+  /** How well it fits what we know (1 = nothing known). */
+  fits?: (c: Candidate) => number;
   ownChains: Set<string>;
   scoped: boolean;
   limit: number;
 }): Candidate[] {
   const scored = input.candidates
     .filter((c) => !input.blocked(c) && (!input.scoped || (c.chain != null && input.ownChains.has(c.chain))))
-    .map((c) => ({ c, s: discoveryScore(c, input.hotTop) * (!input.scoped && c.chain && input.ownChains.has(c.chain) ? OWN_CHAIN_BOOST : 1) }));
+    .map((c) => ({ c, s: discoveryScore(c, input.hotTop) * (input.fits?.(c) ?? 1) * (!input.scoped && c.chain && input.ownChains.has(c.chain) ? OWN_CHAIN_BOOST : 1) }));
   const best = new Map<string, { c: Candidate; s: number }>();
   for (const x of scored) {
     const k = x.c.productId ?? `o:${x.c.id}`;
@@ -262,7 +294,7 @@ export function rankDiscovery(input: {
     const left: Candidate[] = [];
     for (const c of rest) {
       if (block.length >= room) { left.push(c); continue; }
-      const b = normBrand(c.brand);
+      const b = makerOf(c);
       const over =
         (c.category != null && (aisle.get(c.category) ?? 0) >= DISCOVER_CAP_AISLE) ||
         (b.length >= 2 && (brand.get(b) ?? 0) >= DISCOVER_CAP_BRAND) ||
@@ -307,6 +339,7 @@ export function rankForYou(input: {
   limit?: number;
   fill?: boolean;
   shown?: string[];
+  hidden?: Hidden[];
 }): ForYouResult {
   const exclude = new Set(input.exclude ?? []);
   const skip = new Set(input.skip ?? []);
@@ -318,7 +351,9 @@ export function rankForYou(input: {
   const hots = input.candidates.map((c) => c.hot).filter((h) => h > 0).sort((a, b) => a - b);
   const hotTop = percentile(hots, 0.95);
 
-  const mine = personalPicks(input, { exclude, skip, own, scoped, limit, hotTop });
+  const fits = fitter(input.items, input.candidates);
+  const sentAway = awayFactor(input.hidden ?? []);
+  const mine = personalPicks(input, { exclude, skip, own, scoped, limit, hotTop, fits: fits, sentAway });
   if (!input.fill) return mine.picks.length ? { ...mine, personal: mine.picks.length } : { picks: [], features: [], personal: 0, reason: 'not-enough-data' };
 
   // v2: discovery completes the list (and takes every 6th place).
@@ -327,7 +362,9 @@ export function rankForYou(input: {
   const blocked = (c: Candidate) =>
     exclude.has(c.id) || skip.has(c.id) || shown.has(c.id) || taken.has(c.id) ||
     (c.productId != null && (exclude.has(c.productId) || shown.has(c.productId) || taken.has(c.productId)));
-  const discovery = rankDiscovery({ candidates: input.candidates, hotTop, blocked, ownChains: own, scoped, limit });
+  // Discovery is for something else than what their own picks already show.
+  const covered = new Set<string | null>(mine.picks.map((c) => c.type).filter(Boolean));
+  const discovery = rankDiscovery({ candidates: input.candidates, hotTop, blocked, fits: (c) => fits(c) * sentAway(c) * (covered.has(c.type) ? 0.5 : 1), ownChains: own, scoped, limit });
   const mixed = mixDiscovery(mine.picks, discovery, limit);
   const personalIds = new Set(mine.picks.map((c) => c.id));
   return {
@@ -339,15 +376,36 @@ export function rankForYou(input: {
   };
 }
 
+/** What a «×» leaves of an offer's score: near nothing of its twin (same maker, same
+ *  kind), and a little less of the kind for every one sent away. */
+function awayFactor(hidden: readonly Hidden[]): (c: Candidate) => number {
+  const twins = new Set(hidden.filter((h) => h.maker && h.type).map((h) => `${h.maker} ${h.type}`));
+  const kinds = new Map<string, number>();
+  for (const h of hidden) if (h.type) kinds.set(h.type, (kinds.get(h.type) ?? 0) + 1);
+  return (c) => (!c.type ? 1 : twins.has(`${makerOf(c)} ${c.type}`) ? HIDDEN_TWIN : Math.max(0.3, HIDDEN_KIND ** (kinds.get(c.type) ?? 0)));
+}
+
+/** 0.5–1: a kind ticked as bought yesterday rests until its days have passed. */
+function restOf(items: readonly ResolvedItem[]): (type: string | null) => number {
+  const since = new Map<string, number>();
+  for (const it of items) if (it.type && it.since != null) since.set(it.type, Math.min(since.get(it.type) ?? Infinity, it.since));
+  return (type) => {
+    const days = type ? since.get(type) : undefined;
+    return days == null ? 1 : 0.5 + 0.5 * Math.min(1, days / (FRESH.test(type!) ? REST_FRESH_DAYS : REST_DAYS));
+  };
+}
+
 /** The personal part (v1 rules): [] unless the profile is active and ≥ 6 offers match. */
 function personalPicks(
   input: { items: ResolvedItem[]; candidates: Candidate[] },
-  o: { exclude: Set<string>; skip: Set<string>; own: Set<string>; scoped: boolean; limit: number; hotTop: number },
+  o: { exclude: Set<string>; skip: Set<string>; own: Set<string>; scoped: boolean; limit: number; hotTop: number; fits: (c: Candidate) => number; sentAway: (c: Candidate) => number },
 ): { picks: Candidate[]; features: ForYouResult['features'] } {
   const none = { picks: [], features: [] };
   const active = activeFeatures(input.items);
   if (active.size === 0) return none;
-  const { exclude, skip, own, scoped, limit, hotTop } = o;
+  const { exclude, skip, own, scoped, limit, hotTop, fits, sentAway } = o;
+  const rest = restOf(input.items);
+  const brandIn = new Set(input.items.map((it) => `${normBrand(it.brand)} ${it.category}`));
   const cycles = new Map<string, { every?: number; since?: number }>();
   for (const it of input.items) if (it.productId && it.every != null && it.since != null) cycles.set(it.productId, { every: it.every, since: it.since });
 
@@ -359,9 +417,13 @@ function personalPicks(
     let sum = 0;
     let product = false;
     let specific = false; // the aisle alone is too broad to recommend anything
+    const kind = c.type != null && active.has(`t:${c.type}`);
     for (const k of featureKeys(c)) {
       const a = active.get(k);
       if (!a) continue;
+      // A maker of everything («Nestlé», a store's own label) means nothing outside the
+      // aisle it was liked in.
+      if (k[0] === 'b' && !kind && !brandIn.has(`${k.slice(2)} ${c.category}`)) continue;
       sum += LEVEL_WEIGHT[levelOf(k)] * strength(a.score);
       if (k[0] === 'p') product = true;
       if (k[0] !== 'a') specific = true;
@@ -369,12 +431,15 @@ function personalPicks(
     if (sum <= 0 || !specific) continue;
     const affinity = sum / WEIGHT_SUM;
     const quality =
-      0.4 * Math.min(1, c.hot / hotTop) +
+      0.2 * want(c) +
+      0.2 * Math.min(1, c.hot / hotTop) +
       0.35 * Math.min(1, Math.max(0, c.pct ?? 0) / 40) +
       0.25 * (c.cheapest == null ? 0.4 : c.cheapest ? 1 : 0);
     let score = affinity * (0.5 + 0.5 * quality);
     if (!scoped && c.chain && own.has(c.chain)) score *= OWN_CHAIN_BOOST;
-    if (c.staple) score *= STAPLE_BOOST;
+    if (isBasic(c)) score *= STAPLE_BOOST;
+    score *= sentAway(c);
+    if (!product) score *= fits(c) * rest(c.type);
     // Their own product on offer outranks everything that is merely similar —
     // most of all when it is due again (buy-again cycle), least when just bought.
     if (product) score += ownBonus(c.productId ? cycles.get(c.productId) : undefined);
@@ -390,34 +455,45 @@ function personalPicks(
   }
   const ranked = [...best.values()].sort((a, b) => b.score - a.score || a.c.id.localeCompare(b.c.id));
   if (ranked.length < MIN_CANDIDATES) return none;
+  const worth = WORTH_IT * (ranked.find((s) => !s.product)?.score ?? 0);
 
-  // Diversity: hard caps inside the first window. What a cap turns away is kept
-  // aside and only comes back to keep the rail at MIN_CANDIDATES cards, so a
-  // small pool still shows a rail instead of an empty one.
+  // One card at a time: the best that is left, after what the cards before it took
+  // from its kind and its maker. Hard caps inside the first window; what only a cap
+  // turned away comes back to keep the rail at MIN_CANDIDATES cards, so a small pool
+  // still shows a rail instead of an empty one.
   const window = Math.min(FIRST_WINDOW, limit);
-  const brandN = new Map<string, number>();
+  const makerN = new Map<string, number>();
   const typeN = new Map<string, number>();
   const chainN = new Map<string, number>();
-  const picked: Candidate[] = [];
-  const turnedAway: Candidate[] = [];
-  const beyond: Candidate[] = [];
-  for (const { c } of ranked) {
-    if (picked.length >= window) { beyond.push(c); continue; }
-    const b = normBrand(c.brand) || null;
-    const over =
-      (b != null && (brandN.get(b) ?? 0) >= CAP_BRAND) ||
-      (c.type != null && (typeN.get(c.type) ?? 0) >= CAP_TYPE) ||
-      (c.chain != null && (chainN.get(c.chain) ?? 0) >= CAP_CHAIN);
-    if (over) { turnedAway.push(c); continue; }
-    picked.push(c);
-    if (b) brandN.set(b, (brandN.get(b) ?? 0) + 1);
-    if (c.type) typeN.set(c.type, (typeN.get(c.type) ?? 0) + 1);
-    if (c.chain) chainN.set(c.chain, (chainN.get(c.chain) ?? 0) + 1);
+  const count = (m: Map<string, number>, k: string | null) => (k ? m.get(k) ?? 0 : 0);
+  const picks: Candidate[] = [];
+  const left = [...ranked];
+  while (picks.length < limit && left.length > 0) {
+    let at = -1;
+    let top = -1;
+    let anyAt = -1;
+    let anyTop = -1;
+    for (let i = 0; i < left.length; i++) {
+      // Sorted by the full score: nothing further down can beat what we have.
+      if (left[i].score <= top) break;
+      const { c, score } = left[i];
+      const maker = makerOf(c) || null;
+      const now = score * TYPE_FADE ** count(typeN, c.type) * MAKER_FADE ** count(makerN, maker);
+      if (now > anyTop) { anyTop = now; anyAt = i; }
+      if (picks.length < window && (count(makerN, maker) >= CAP_BRAND || count(typeN, c.type) >= CAP_TYPE || count(chainN, c.chain) >= CAP_CHAIN)) continue;
+      if (now > top) { top = now; at = i; }
+    }
+    if (at < 0 || top < worth) {
+      if (picks.length >= Math.min(MIN_CANDIDATES, limit)) break;
+      if (at < 0) at = anyAt;
+    }
+    const { c } = left.splice(at, 1)[0];
+    picks.push(c);
+    const maker = makerOf(c);
+    if (maker) makerN.set(maker, count(makerN, maker) + 1);
+    if (c.type) typeN.set(c.type, count(typeN, c.type) + 1);
+    if (c.chain) chainN.set(c.chain, count(chainN, c.chain) + 1);
   }
-  const picks =
-    picked.length >= window
-      ? [...picked, ...beyond].slice(0, limit)
-      : [...picked, ...turnedAway.slice(0, Math.max(0, Math.min(MIN_CANDIDATES, limit) - picked.length))];
 
   const features = [...active.entries()]
     .map(([key, a]) => ({ key, level: levelOf(key), score: a.score }))
@@ -440,7 +516,7 @@ export function featureLabel(key: string, names: { products?: Map<string, string
 }
 
 /** What is known about a product or an offer outside the request (live pool or DB). */
-export type Known = { productId: string | null; brand: string | null; type: string | null; category: string | null };
+export type Known = { productId: string | null; brand: string | null; type: string | null; category: string | null; fit?: Fit };
 export type Lookup = {
   product: (productId: string) => Known | undefined;
   offer: (offerId: string) => Known | undefined;
@@ -466,7 +542,9 @@ export function resolveItems(items: ForYouItem[], lookup: Lookup): ResolvedItem[
       score: it.score,
       days: it.days,
       strong: it.strong,
-      ...(it.every != null && it.since != null ? { every: it.every, since: it.since } : {}),
+      // One tick tells when they bought it, two the usual gap (`every`).
+      ...(it.since != null ? { since: it.since, ...(it.every != null ? { every: it.every } : {}) } : {}),
+      fit: known?.fit ?? fitOf(it.title, type, known?.brand),
     };
   });
 }

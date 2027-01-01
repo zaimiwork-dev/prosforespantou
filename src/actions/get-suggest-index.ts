@@ -6,6 +6,7 @@ import { loadLiveOffers } from '@/lib/live-offers';
 import { buildSuggestIndex, type SuggestIndex } from '@/lib/suggest';
 import { CATEGORIES } from '@/lib/constants';
 import { sharedList } from '@/lib/shared-list';
+import { properWords } from '@/lib/proper-words';
 
 // Department id → the short label the app and the site print on chips.
 const LABELS: Record<string, string> = Object.fromEntries(
@@ -15,7 +16,7 @@ const LABELS: Record<string, string> = Object.fromEntries(
 // What is kept is the BUILT index (a few thousand phrases, ~165 KB), not the
 // offers. Refreshed after an import like every shared list.
 const loadIndex = sharedList(
-  'suggest-index:v3',
+  'suggest-index:v4',
   async (): Promise<SuggestIndex> => {
     const rows = await loadLiveOffers();
     // What other people searched and found something for (statistics the app
@@ -36,7 +37,8 @@ const loadIndex = sharedList(
       // Typeahead works without it; never let it take the suggestions down.
       Sentry.captureException(error);
     }
-    return buildSuggestIndex(rows, LABELS, searches);
+    // «Δωδωνη» and «ΔΩΔΩΝΗ» are one word here, written properly (lib/proper-words).
+    return buildSuggestIndex(rows.map((r) => ({ ...r, productName: properWords(r.productName) })), LABELS, searches);
   },
   { warmed: true, inMemory: true },
 );

@@ -48,6 +48,8 @@ export type ProductListResponse = {
   types: ListFacet[];
   /** biggest first */
   brands: ListFacet[];
+  /** no product has all the words typed; these were looked for instead (2027-01-01) */
+  searchedAs?: string;
 };
 
 // Greek capitals that look like Latin ones: «ΝΟΥΝΟΥ» and «NOYNOY» are one brand.
@@ -209,13 +211,15 @@ export function storePrices(offers: OfferIn[], shelf: ShelfIn[], codes: Map<stri
 }
 
 /**
- * The list's own order («Πιο σχετικά»): how well it matches, then sold in more
- * stores (the coffee everyone buys before a one-store capsule), then on offer,
- * then with a photo, then cheapest. `score` is 0 for a browse branch.
+ * The list's own order («Πιο σχετικά»): how well it matches plus how likely it is
+ * what people mean (`want`, lib/list-order), then sold in more stores (the coffee
+ * everyone buys before a one-store capsule), then on offer, then with a photo, then
+ * cheapest. `score` is 0 for a browse branch.
  */
-export function orderList<T extends { score: number; product: ListProduct }>(rows: T[]): T[] {
+export function orderList<T extends { score: number; want?: number; product: ListProduct }>(rows: T[]): T[] {
+  const points = (r: T) => r.score + (r.want ?? 0);
   return [...rows].sort((a, b) =>
-    b.score - a.score
+    points(b) - points(a)
     || b.product.prices.length - a.product.prices.length
     || Number(b.product.prices.some((p) => p.offer)) - Number(a.product.prices.some((p) => p.offer))
     || Number(!!b.product.image) - Number(!!a.product.image)

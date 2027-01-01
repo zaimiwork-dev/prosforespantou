@@ -13,7 +13,7 @@ import { tap } from '@/lib/haptics';
 import { besideName } from '@/lib/scan';
 import { useSettings } from '@/lib/settings';
 import { addNote, addShelfToList, addToList, removeFromList, useShoppingList } from '@/lib/shopping-list';
-import { scopeComparison } from '@/components/offer/comparison-scope';
+import { sameEverywhere, scopeComparison } from '@/components/offer/comparison-scope';
 import { ProductPhoto } from '@/components/product-photo';
 import { BarcodeIcon } from '@/components/scan/barcode-icon';
 import { showToast } from '@/components/ui/toast';
@@ -70,7 +70,7 @@ function One({ it, onNext }: { it: ScannedItem; onNext: () => void }) {
                 row={row}
                 store={nameOf(row.chain)}
                 color={chains.find((c) => c.id === row.chain)?.color}
-                best={it.prices.length > 1 && row.price - it.prices[0].price < 0.005}
+                best={it.prices.length > 1 && !sameEverywhere(it.prices) && row.price - it.prices[0].price < 0.005}
               />
             ))}
           </View>

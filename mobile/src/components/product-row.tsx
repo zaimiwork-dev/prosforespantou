@@ -10,6 +10,7 @@ import type { ProductRow } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
 import { dietLabels } from '@/lib/diet';
+import { atChain } from '@shared/list-basket';
 import { unitPrice } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
@@ -26,10 +27,15 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
   // €/κιλό · €/λίτρο like the offer cards (round 4: «no €/λίτρο on olive oil rows»).
   const unit = price ? unitPrice(p.unitInfo ? `${p.name} ${p.unitInfo}` : p.name, price.value) : null;
   const when = price?.kind === 'shelf' && price.recordedAt ? ` · τιμή της ${formatShortDate(price.recordedAt)}` : '';
+  // The same product on offer at another store: said, never «δεν είναι σε προσφορά» (persona test r11).
+  const elsewhere = p.elsewhere
+    ? `Σε προσφορά ${atChain(p.elsewhere.chain, chains.find((c) => c.id === p.elsewhere!.chain)?.name ?? p.elsewhere.chain)}: ${formatPrice(p.elsewhere.value)}`
+    : null;
   const label = [
     p.name,
     price ? `${formatPrice(price.value)} ${chain?.name ?? price.chain}` : 'χωρίς σημερινή τιμή',
     price?.kind === 'offer' ? 'σε προσφορά' : null,
+    elsewhere,
   ].filter(Boolean).join(', ');
 
   return (
@@ -44,7 +50,8 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
         ) : null}
       </View>
       <View style={styles.mid}>
-        <Text style={styles.name} numberOfLines={3}>{p.name}</Text>
+        {/* A row grows with its name: at three lines two coffees of 96 g read the same (persona test r11). */}
+        <Text style={styles.name} numberOfLines={5}>{p.name}</Text>
         {meta ? <Text style={styles.meta} numberOfLines={1}>{meta}</Text> : null}
         {dietLabels(p.name).length > 0 ? <Text style={styles.diet}>{dietLabels(p.name).join(' · ')}</Text> : null}
         {price ? (
@@ -61,6 +68,8 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
           <Text style={styles.offer}>
             Σε προσφορά{price.originalPrice ? ` · αντί ${formatPrice(price.originalPrice)}` : ''}
           </Text>
+        ) : elsewhere ? (
+          <Text style={styles.offer}>{elsewhere}</Text>
         ) : price ? (
           <Text style={styles.note}>Δεν είναι σε προσφορά{when}</Text>
         ) : (

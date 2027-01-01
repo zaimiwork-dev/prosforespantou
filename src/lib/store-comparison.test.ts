@@ -130,6 +130,25 @@ describe('the other stores’ prices of an offer', () => {
     })]);
   });
 
+  // Septona Νο4, 2027-01-01: «φθηνότερο» at 8,88 € while an offer filed as the same
+  // product, left out because its name differs, cost 8,85 €.
+  it('no «φθηνότερο» over a cheaper offer the names could not prove', async () => {
+    const c = linked([{ price: 1.7 }], [{ id: uuid(2), productId: 'p1', productName: 'Misko Λιγκουίνι Νο6 500g', supermarket: 'bazaar', chainItemcode: 'B', discountedPrice: 0.9 }]);
+    c.items.push({ productId: 'p1', supermarket: 'bazaar', chainItemcode: 'B', itemName: 'Misko Λιγκουίνι Νο6 500g' });
+    const marks = async () => (await countMarks(h.db, [{ ...c.offers[0], comparisonCount: 0, isCheapestInCluster: false, originalPrice: 9 }], {}))[0];
+    fill(c);
+    expect(await onCard(c, uuid(1))).toEqual(['masoutis:1.7:shelf']);
+    expect(await marks()).toMatchObject({ comparisonCount: 1, isCheapestInCluster: false });
+    // Dearer, or judged another product: the claim stands.
+    (c.offers[1] as Row).discountedPrice = 1.2;
+    fill(c);
+    expect(await marks()).toMatchObject({ isCheapestInCluster: true });
+    (c.offers[1] as Row).discountedPrice = 0.9;
+    c.verdicts.push(verdict({ chain: 'ab', code: 'A' }, { chain: 'bazaar', code: 'B' }, 'different'));
+    fill(c);
+    expect(await marks()).toMatchObject({ isCheapestInCluster: true });
+  });
+
   it('leave out an offer that is over and one only for members', async () => {
     for (const no of [{ validUntil: day(1) }, { isActive: false }, { offerType: 'member' }, { offerType: 'online' }]) {
       fill(linked([], [{ id: uuid(2), productId: 'p2', productName: NAME, supermarket: 'masoutis', chainItemcode: 'M', discountedPrice: 0.5, ...no }]));

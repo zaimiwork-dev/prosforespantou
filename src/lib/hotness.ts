@@ -1,244 +1,214 @@
-// Hotness scoring — mimics how a Greek supermarket φυλλάδιο is merchandised.
+// The order of every list nobody sorted: «Προσφορές», the home rows, «Για σένα»
+// for someone new. One number per offer, highest first.
 //
-// A leaflet's front page is NOT sorted by discount % or by best-sellers. Beyond
-// paid supplier placement (which we deliberately do NOT copy), it front-loads:
-//   1. KVIs / footfall drivers — γάλα, καφές, απορρυπαντικό, λάδι, αναψυκτικά …
-//      (curated from category knowledge, not telemetry).
-//   2. Recognizable FMCG brands (the names that headline every leaflet).
-//   3. Strong deal mechanics — "1+1", "ΔΩΡΟ", "SUPER ΤΙΜΗ", big %.
-//   4. As real traffic arrives: actually-clicked deals (the "δημοφιλή" signal).
+// Rewritten 2027-01-01 (owner: «so it knows what people want»). Three questions,
+// in the order a shopper asks them:
+//   1. Do people buy this at all, and how often?  lib/demand, by the product's shelf.
+//   2. Do they know it?  Sold by many stores, or a name everybody knows.
+//   3. Is it a good price?  What our own price history and the other stores' prices
+//      prove, not the word «προσφορά»: of 1,500 shoppers asked by ΙΕΛΚΑ (2/2025)
+//      only 19 % want offers more than plainly low prices. So also: is it cheap per
+//      kilo, beside everything else on its shelf?  lib/unit-rank.
+// Then `spreadScores` mixes the list: a tenth packet of pasta says less than the
+// first litre of oil, and no store fills the screen because it prints more labels.
 //
-// computeHotScore() folds those into one number. It is a PURE function so both
-// the .ts server actions and the .mjs ingestion scripts can import it (Node's
-// type-stripping loads this file directly from the scripts — keep it free of
-// enums/namespaces/decorators so it stays strip-safe).
+// Before, words in the name decided (on 2027-01-01, of the 70 top offers 25 were
+// nappies and the second was a body lotion, «Γαλάκτωμα», read as milk).
 //
-// The lists below are intentionally editable — they encode "what Greek shoppers
-// care about". Tune freely; the score recomputes on the next daily cron.
+// Pure and strip-safe (no enums): both the server actions and the .mjs scripts
+// load this file. The nightly recompute is the authority; a score written by an
+// importer is an estimate that lasts until then.
 
+import { demandOf, plain, shelfKey, STAPLE_DEMAND, type Shelf } from './demand.ts';
+import { familyKey } from './deal-family.ts';
 import { isSoldOutOnline } from './sticker.ts';
 
 export type HotInput = {
   productName?: string | null;
   description?: string | null;
-  // Department (lib/categories DEPARTMENTS). Drives the prior below.
+  /** The product's shelf (products.browse_*). Without one, `category` stands in. */
+  shelf?: Shelf | null;
+  /** Department (lib/categories DEPARTMENTS). */
   category?: string | null;
-  discountPercent?: number | null;
+  /** The saving the card prints (lib/displayed-saving). */
+  saving?: { percent: number; euros: number } | null;
   createdAt?: Date | string | null;
-  // Click signal. At write time this is 0; the daily recompute passes a
-  // recent-window count; track-event bumps the stored score directly.
+  /** How many of the stores we follow sell this product. */
+  stores?: number | null;
+  /** How many different shoppers opened it lately (the nightly recompute counts them). */
   clicks?: number | null;
-  // Recent list_add count — a stronger intent signal than a click (the user
-  // committed the offer to their shopping list). Recompute-only.
+  /** How many put it on their list: stronger than opening it. */
   listAdds?: number | null;
-  // Honest-pricing verdict (Discount.priceVerdict). Genuinely good prices rise,
-  // offers priced ABOVE their own history sink — "hot" must never contradict
-  // the honesty badge shown on the same card.
+  /** Discount.priceVerdict: today's price against the product's own history. */
   priceVerdict?: string | null;
-  // Stable tie-breaking jitter key (the discount id, recompute-only). Without
-  // it hundreds of no-click rows share one score and the list collapses into
-  // same-chain blocks ordered by expiry.
-  jitterKey?: string | null;
-  // Discount.isCheapestInCluster (recompute-comparison-counts, nightly): no
-  // other chain shows this product cheaper on the comparison sheet.
+  /** Discount.isCheapestInCluster / comparisonCount: against the other stores. */
   cheapestInCluster?: boolean | null;
+  comparisonCount?: number | null;
+  /** Its place among its own kind by price per kilo, litre, piece: 0 cheapest, 1 dearest (lib/unit-rank). */
+  unitRank?: number | null;
+  /** Keeps equal offers in one steady order (the discount id). */
+  jitterKey?: string | null;
+  /** For what sells by season; today when missing. */
+  now?: Date;
 };
 
-// Per-click immediate bump applied in track-event.ts (cheap, no recompute).
-// Deliberately smaller than what one click is "worth" in the recompute — at
-// today's traffic a couple of stray clicks (often our own testing) must not
-// pin an item to the top; the nightly log-dampened recompute is authoritative.
-export const CLICK_WEIGHT = 3;
+const DEMAND_WEIGHT = 1.6; // demand 0–10 → 0–16 points: the biggest single voice
 
-// Lowercase + strip Greek/Latin accents so "ΕΛΑΙΟΛΑΔΟ" and "ελαιόλαδο" match.
-function normalize(s: string | null | undefined): string {
-  return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-}
-
-// KVI staples — keyword (accent-stripped) → weight. Matched against the product
-// name. Keyword matching (not exact category) on purpose: the category field is
-// 348 fragmented values, ~34% "Άλλο", so it's unreliable; the name is not.
-const KVI_TIERS: { weight: number; terms: string[] }[] = [
-  // Tier 1 — classic front-page footfall drivers.
-  { weight: 10, terms: [
-    'γαλα', 'καφε', 'nescafe', 'espresso', 'ελαιολαδο', 'απορρυπαντικ',
-    'πλυντηριου', 'χαρτι υγειας', 'χαρτι κουζινας', 'βρεφικ', 'πανες',
-    'pampers', 'αναψυκτ', 'coca', 'πορτοκαλαδα', 'μπυρα', 'beer', 'νερο',
-  ] },
-  // Tier 2 — everyday staples.
-  { weight: 6, terms: [
-    'ζυμαρικ', 'μακαρον', 'ρυζι', 'ζαχαρη', 'αλευρι', 'τυρι', 'φετα',
-    'γραβιερα', 'γκουντα', 'γιαουρτ', 'βουτυρο', 'μαργαριν', 'αυγα', 'κιμα',
-    'κοτοπουλο', 'χοιριν', 'κρεας', 'ψαρι', 'φρουτ', 'λαχανικ', 'χυμο',
-    'δημητριακ',
-  ] },
-  // Tier 3 — high-frequency personal/household.
-  { weight: 3, terms: [
-    'σαμπουαν', 'αφρολουτρο', 'οδοντοκρεμα', 'σαπουν', 'χαρτομαντηλ',
-    'σερβιετ', 'αποσμητικ',
-  ] },
-];
-
-// Headline FMCG brands — the names that lead a leaflet. Binary boost (+4 if any
-// present), not per-term, so a multi-brand string isn't double-counted.
-const BRAND_WEIGHT = 4;
+// Names every home knows. +2, once, however many of them one name holds.
+const KNOWN_BRAND = 2;
 const BRAND_TERMS: string[] = [
-  'coca', 'cola', 'pepsi', 'amita', 'lacta', 'ιον ', 'παυλιδ', 'nestle',
-  'nescafe', 'jacobs', 'λουμιδ', 'bravo', 'φαγε', 'δελτα', 'μεβγαλ', 'ολυμπος',
-  'νουνου', 'βλαχα', 'παπαδοπουλ', 'misko', 'μελισσα', 'barilla', 'knorr',
-  'hellmann', 'pummaro', 'κυκνος', 'ariel', 'skip', 'dixan', 'tide', 'lenor',
-  'fairy', 'ajax', 'klinex', 'vanish', 'pampers', 'babylino', 'always',
-  'colgate', 'gillette', 'nivea', 'dove', 'palmolive', 'pantene', 'αλτις',
-  'μινερβα', 'amstel', 'μυθος', 'heineken',
+  'coca', 'pepsi', 'amita', 'lacta', 'ιον ', 'παυλιδ', 'nestle', 'nescafe', 'jacobs', 'λουμιδ', 'bravo', 'lavazza',
+  'φαγε', 'total', 'δελτα', 'μεβγαλ', 'ολυμπος', 'νουνου', 'nounou', 'noynoy', 'δωδων', 'κρι κρι', 'βλαχα', 'παπαδοπουλ', 'καραμολεγκ', 'misko', 'μελισσα', 'melissa',
+  'barilla', 'μακβελ', 'agrino', 'knorr', 'hellmann', 'heinz', 'pummaro', 'κυκνος', 'kyknos', 'ariel', 'skip', 'dixan', 'persil', 'lenor', 'soupline',
+  'fairy', 'ajax', 'klinex', 'softex', 'zewa', 'pampers', 'babylino', 'always', 'colgate', 'aim ', 'gillette', 'nivea', 'dove', 'palmolive',
+  'pantene', 'αλτις', 'μινερβα', 'amstel', 'αμστελ', 'μυθος', 'heineken', 'rio mare', 'μπαρμπα σταθης', 'υφαντης', 'ifantis', 'creta farms', 'νικας', 'μιμικος', 'πινδος',
 ];
+// Shelves where the store's own piece has no maker to recognise, and stores whose
+// products no one else can sell: «sold in one store» says nothing against them.
+const UNBRANDED = /^(fresh|meat|cheese|dairy\/eggs|bakery\/bread)/;
+const ONE_STORE = 1.5;
 
-// Department prior (2026-09-15). Before this, the top rail was floor wipes and
-// three chewing gums: % and "1+1" counted the same on anything, and 32% of all
-// offers are personal care, so the feed read like a pharmacy. A Greek
-// household's week is staples first — that is what the front page of a
-// φυλλάδιο sells — and impulse/cosmetics belong further down, not gone.
-// Keys are lib/categories DEPARTMENTS verbatim. Unknown/null → 0.
-export const DEPT_PRIOR: Record<string, number> = {
-  'Γαλακτοκομικά & Είδη Ψυγείου': 4,
-  'Είδη Παντοπωλείου': 3,
-  'Πρωινό & Ροφήματα': 3,
-  'Είδη Καθαρισμού & Σπιτιού': 3,
-  'Βρεφικά Είδη': 3,
-  'Κρέας & Ψάρι': 2,
-  'Τυριά & Αλλαντικά': 2,
-  'Φρούτα & Λαχανικά': 2,
-  'Αρτοποιία': 1,
-  'Κατεψυγμένα': 1,
-  'Κονσέρβες': 1,
-  'Σαλάτες & Αλοιφές': 0,
-  'Κάβα': -2,
-  'Άλλο': -2,
-  'Σνακ & Γλυκά': -3,
-  'Είδη Κατοικιδίων': -3,
-  'Προσωπική Φροντίδα': -5,
-};
-
-// A big % or a "1+1" on a non-staple is worth half of the same mechanic on a
-// staple: -50% on chewing gum is not front-page news, -50% on olive oil is.
-const NON_KVI_SCALE = 0.5;
-// Stacked mechanics ("1+1" + "δώρο" + "super") used to reach +19 on one row —
-// more than a tier-1 KVI and a headline brand together. Cap the stack.
-const MECHANIC_CAP = 8;
-
-// Deal-mechanic hooks — the leaflet magnet. Scored off name + description.
-function mechanicBoost(text: string): number {
-  let b = 0;
-  if (/1\s*\+\s*1|2\s*\+\s*1|3 για 2/.test(text)) b += 8; // multibuy
-  if (text.includes('δωρο')) b += 6;                       // ΔΩΡΟ / gift
-  if (text.includes('super')) b += 5;                      // SUPER ΤΙΜΗ
-  if (text.includes('προσφορα')) b += 2;
-  return b;
+function known(name: string, shelf: string | null, stores: number): number {
+  const many = Math.min(4, Math.max(0, stores - 1) * 0.7);
+  const fair = shelf && UNBRANDED.test(shelf) ? ONE_STORE : 0;
+  return Math.max(many, fair) + (BRAND_TERMS.some((t) => name.includes(t)) ? KNOWN_BRAND : 0);
 }
 
-// «Χωρίς Ζάχαρη» (sugar-free) is not sugar, «χωρίς λακτόζη» is not milk in
-// the KVI sense — drop negated phrases before keyword matching. Found by a
-// test on 2026-09-15: three sugar-free chewing gums scored as a tier-2 staple.
-// normalize() keeps the final sigma, so match both «χωρις» and «χωρισ».
-const NEGATED_RE = /χωρι[σς]\s+\S+/g;
+// How good the price is, proven: 0 up to about 20.
+export const CHEAPEST_BOOST = 5;
+const DEARER_ELSEWHERE = -2; // another store has the same product cheaper today
+// Against its own history (lib/price-verdict). «usual»: on the offer page at the
+// price it always has.
+const VERDICT: Record<string, number> = { lowest: 5, good: 3, fair: 0, meh: -2, high: -6, usual: -6 };
 
-function kviBoost(name: string): number {
-  const positive = name.replace(NEGATED_RE, ' ');
-  for (const tier of KVI_TIERS) {
-    if (tier.terms.some((t) => positive.includes(t))) return tier.weight;
-  }
+/** «1+1» is half price and «2+1» a third off, even when the card prints no percent. */
+function giftPercent(text: string): number {
+  if (/(^|\D)1\s*\+\s*1(\D|$)/.test(text)) return 45;
+  if (/(^|\D)2\s*\+\s*1(\D|$)|3 για 2|3 στην τιμη/.test(text)) return 30;
   return 0;
 }
 
-/** A product most households buy week after week (KVI tier 1 or 2): milk,
- *  coffee, oil, detergent, meat, cheese, yogurt … The home's first rails keep
- *  to these (owner 2026-12-10: «τα πιο χοτ προϊόντα που αγοράζονται παραπάνω»). */
-// Snacks made WITH a staple are not the staple: «Μπάρες Δημητριακών»,
-// «Ρολάκια Τυρί Μπέικον», «Μπουκιές Σοκολάτα» topped the first rail.
-const NOT_STAPLE = ['μπαρ', 'μπουκι', 'ρολακ', 'cookie', 'crisp', 'σοκολατ', 'γκοφρετ', 'μπισκοτ',
-  'κρουασαν', 'πιτσα', 'snack', 'σνακ', 'κρακερ', 'τσιπς', 'πατατακ', 'παγωτ'];
-export function isStaple(name: string | null | undefined): boolean {
-  const n = normalize(name);
-  if (NOT_STAPLE.some((t) => n.includes(t))) return false;
-  // «… με τυρί», «… με γάλα»: an ingredient, judged on the words before it.
-  const head = n.split(/\s+με\s+/)[0];
-  return kviBoost(head) >= 6;
+function dealQuality(o: HotInput, text: string): number {
+  const percent = Math.min(50, Math.max(o.saving?.percent ?? 0, giftPercent(text)));
+  const euros = Math.min(3, Math.log2(1 + Math.max(0, o.saving?.euros ?? 0)));
+  const others = o.cheapestInCluster ? CHEAPEST_BOOST : (o.comparisonCount ?? 0) > 0 ? DEARER_ELSEWHERE : 0;
+  return percent * 0.14 + euros + (VERDICT[o.priceVerdict ?? ''] ?? 0) + others;
 }
 
-function brandBoost(name: string): number {
-  return BRAND_TERMS.some((t) => name.includes(t)) ? BRAND_WEIGHT : 0;
-}
+// Cheap or dear per kilo for what it is: +3,5 to −3,5.
+const UNIT_WEIGHT = 7;
+const unitValue = (rank: number | null | undefined) => (rank == null ? 0 : (0.5 - rank) * UNIT_WEIGHT);
 
-// Small freshness nudge: full +2 on day 0, fading to 0 over ~10 days.
-function recencyBoost(createdAt: Date | string | null | undefined): number {
+/** Half off chewing gum is not the news that half off olive oil is. */
+const dealWeight = (demand: number) => 0.4 + 0.06 * demand;
+
+// Small freshness nudge: +1,5 on day 0, gone after about 10 days.
+function recency(createdAt: Date | string | null | undefined, now: Date): number {
   if (!createdAt) return 0;
-  const days = (Date.now() - new Date(createdAt).getTime()) / 86_400_000;
-  return Math.max(0, 2 - Math.max(0, days) * 0.2);
+  const days = (now.getTime() - new Date(createdAt).getTime()) / 86_400_000;
+  return Math.max(0, 1.5 - Math.max(0, days) * 0.15);
 }
 
-// Log-dampened popularity: the FIRST few interactions matter most, then each
-// extra one matters less. At low traffic this stops 3-4 stray clicks (often
-// our own browsing) from catapulting a random item over the curated signals;
-// at high traffic it stops one viral deal pinning the top forever.
-function popularityBoost(clicks: number, listAdds: number): number {
-  const c = Math.max(clicks, 0);
-  const a = Math.max(listAdds, 0);
-  return Math.log2(1 + c) * 7 + Math.log2(1 + a) * 10;
-}
+// One shopper says nothing (owner 2026-12-14: «NOT from one click that could be a
+// mistake»: on 2027-01-01 one tap and one list add had a bread on top of 18,259
+// offers). Two begin to, and each doubling counts the same, so nothing runs away.
+const popularity = (shoppers: number, listed: number) => Math.log2(Math.max(shoppers, 1)) * 7 + Math.log2(Math.max(listed, 1)) * 10;
 
-// «Cheapest of the stores that sell it» (W3a, 2026-09-16): no row on the
-// offer's comparison sheet is cheaper. Sized on the verdict scale (good +4,
-// lowest +8). Measured before choosing: the top of the ranking is a band a few
-// points wide, so +5 already put 27 flagged rows in the top 30 and +6/+8/+10
-// all put 30; +6 turned the approximated 20-slot homepage rail into verified
-// cheapest staples (olive oil, pasta, diapers, detergent, coffee) across five
-// chains, instead of uncompared rows. The plan's +10 bought nothing more.
-export const CHEAPEST_BOOST = 6;
-
-// Honest deal quality: surface what's genuinely cheap, demote offers priced
-// above their own 90-day history. Mirrors lib/price-verdict.ts levels.
-const VERDICT_BOOST: Record<string, number> = {
-  lowest: 8,
-  good: 4,
-  fair: 0,
-  meh: -2,
-  high: -6,
-  // On the store's offer page at the price it always has: never ahead of a real cut.
-  usual: -6,
-};
-
-// Sold out in the store's e-shop (lib/sticker): the shops may have run out too, so it does
-// not lead a list. As much as the «Φθηνότερο» and «Χαμηλότερη τιμή» of one offer together.
+// Sold out in the store's e-shop (lib/sticker): the shops may have run out too, so
+// it leads no list.
 const SOLD_OUT_PENALTY = 14;
 
-// Deterministic per-row jitter in [0, 1.2) — breaks the huge score plateaus
-// (hundreds of rows tie without it) into a stable shuffle that mixes chains.
-// Same key always yields the same value, so pagination/ordering is stable.
+// A steady shuffle of equals, [0, 1).
 function stableJitter(key: string): number {
   let h = 0;
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
-  return (Math.abs(h) % 120) / 100;
+  return (Math.abs(h) % 100) / 100;
 }
 
-export function computeHotScore(input: HotInput): number {
-  const name = normalize(input.productName);
-  const text = `${name} ${normalize(input.description)}`;
-  const pct = input.discountPercent ?? 0;
-  const kvi = kviBoost(name);
-  const scale = kvi > 0 ? 1 : NON_KVI_SCALE;
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
-  const score =
-    kvi +
-    brandBoost(name) +
-    (DEPT_PRIOR[input.category ?? ''] ?? 0) +
-    Math.min(mechanicBoost(text), MECHANIC_CAP) * scale +
-    pct * 0.2 * scale +
-    popularityBoost(input.clicks ?? 0, input.listAdds ?? 0) +
-    (VERDICT_BOOST[input.priceVerdict ?? ''] ?? 0) +
-    (input.cheapestInCluster ? CHEAPEST_BOOST : 0) +
-    recencyBoost(input.createdAt) -
-    (isSoldOutOnline(input.description) ? SOLD_OUT_PENALTY : 0) +
-    (input.jitterKey ? stableJitter(input.jitterKey) : 0);
+const demandIn = (o: HotInput) => demandOf({ name: o.productName, shelf: o.shelf, category: o.category, month: (o.now ?? new Date()).getMonth() + 1 });
 
-  // Round to 2dp so the persisted value is stable/comparable.
-  return Math.round(score * 100) / 100;
+/** One offer on its own, before the list is mixed (spreadScores). */
+export function computeHotScore(o: HotInput): number {
+  const now = o.now ?? new Date();
+  const name = plain(o.productName);
+  const demand = demandIn(o);
+  return round2(
+    demand * DEMAND_WEIGHT +
+    known(name, shelfKey(o.shelf), o.stores ?? 1) +
+    dealQuality(o, `${name} ${plain(o.description)}`) * dealWeight(demand) +
+    unitValue(o.unitRank) +
+    popularity(o.clicks ?? 0, o.listAdds ?? 0) +
+    recency(o.createdAt, now) -
+    (isSoldOutOnline(o.description) ? SOLD_OUT_PENALTY : 0) +
+    (o.jitterKey ? stableJitter(o.jitterKey) : 0),
+  );
 }
+
+// ── Mixing ──────────────────────────────────────────────────────────────────
+// Every offer loses points for what stands above it in the same shelf, brand,
+// product and store: nothing for the first, a little for the second, and ever
+// less for each one more (a logarithm). The stored score already carries the
+// variety, so plain `ORDER BY hot_score` gives a mixed first page, and inside one
+// shelf, one brand or one store the order stays what the offers themselves earned.
+export type Spreadable = { id: string; score: number; store: string | null; shelf: string | null; product: string | null; name: string | null; price?: number | null };
+
+// `twin`: one softener in four scents at one price is one offer to the shopper
+// («το ίδιο πράγμα ξανά και ξανά», all sixteen shoppers asked on 2027-01-01).
+const W = { product: 7, twin: 9, shelf: 4.5, storeShelf: 2.5, brand: 1.8, store: 4.5 };
+const STORE_ROOM = 5; // the first few of a store cost little
+// Some stores give us less to prove a price with (Lidl's own products are sold
+// nowhere else; Market In and Γαλαξίας print no old price), and their best offers
+// would start lower for that alone: half of the gap between the stores' best 20 is
+// given back.
+const BEST = 20;
+const LEVEL = 0.5;
+
+function storeLevel(order: Spreadable[]): Map<string, number> {
+  const best = new Map<string, number[]>();
+  for (const r of order) {
+    const own = best.get(r.store ?? '') ?? [];
+    if (own.length < BEST) best.set(r.store ?? '', [...own, r.score]);
+  }
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const means = new Map([...best].map(([s, a]) => [s, mean(a)]));
+  const all = means.size ? mean([...means.values()]) : 0;
+  return new Map([...means].map(([s, m]) => [s, (all - m) * LEVEL]));
+}
+
+// The stored number stays above zero and about as large as it always was (search
+// adds a tenth of it to a match): the order is untouched, the long tail is pressed.
+const SCALE = 20;
+const press = (x: number) => Math.round(SCALE * Math.log2(1 + 2 ** (x / SCALE)) * 1000) / 1000;
+
+export function spreadScores(rows: Spreadable[]): Map<string, number> {
+  const order = [...rows].sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
+  const level = storeLevel(order);
+  const seen = new Map<string, number>();
+  const rank = (key: string) => { const n = seen.get(key) ?? 0; seen.set(key, n + 1); return n; };
+  const out = new Map<string, number>();
+  for (const r of order) {
+    const brand = familyKey(r.name);
+    const cost =
+      W.product * Math.log2(1 + Math.max(r.product ? rank(`p|${r.product}`) : 0, r.name ? rank(`n|${plain(r.name)}`) : 0)) +
+      (r.shelf ? W.shelf * Math.log2(1 + rank(`s|${r.shelf}`)) + W.storeShelf * Math.log2(1 + rank(`c|${r.store}|${r.shelf}`)) : 0) +
+      (brand ? W.brand * Math.log2(1 + rank(`b|${brand}`)) : 0) +
+      (brand && r.price ? W.twin * Math.log2(1 + rank(`t|${r.store}|${r.shelf}|${brand}|${r.price}`)) : 0) +
+      W.store * Math.log2(1 + rank(`o|${r.store}`) / STORE_ROOM);
+    out.set(r.id, press(r.score + (level.get(r.store ?? '') ?? 0) - cost));
+  }
+  return out;
+}
+
+// What mixing takes off most offers (measured on 18,259: a quarter lose less than 74).
+const TYPICAL_COST = 65;
+
+/** What an importer writes for an offer that was not on sale a moment ago: a place in
+ *  the better half of the list, never on top of it, until the recompute. */
+export const estimateHotScore = (o: HotInput): number => press(computeHotScore(o) - TYPICAL_COST);
+
+/** A basic of the weekly shop: milk, meat, oil, coffee, bread, detergent, toilet
+ *  paper. The home's first rows keep to these (owner 2026-12-10: «τα πιο χοτ
+ *  προϊόντα που αγοράζονται παραπάνω»). */
+export const isStaple = (o: Pick<HotInput, 'productName' | 'shelf' | 'category' | 'now'>): boolean => demandIn(o) >= STAPLE_DEMAND;

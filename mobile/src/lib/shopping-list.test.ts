@@ -15,7 +15,7 @@ vi.mock('@react-native-async-storage/async-storage', () => {
 vi.mock('./analytics', () => ({ track: () => {} }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addNote, addToList, amountOf, buildShareText, groupByChain, isByKilo, isExpired, listedQuantity, listName, putBack, removeFromList, replaceNoteWithOffer, replaceNoteWithShelf, shelfRef, withPriceNow, type ListItem } from './shopping-list';
+import { addNote, addToList, amountOf, buildShareText, groupByChain, isByKilo, isExpired, listedQuantity, listName, putBack, putBackAll, removeChecked, removeFromList, replaceNoteWithOffer, replaceNoteWithShelf, shelfRef, toggleChecked, withPriceNow, type ListItem } from './shopping-list';
 
 const item = (o: Partial<ListItem>): ListItem => ({
   id: 'x', productId: null, name: 'Γάλα', chain: 'ab', price: 2, imageUrl: null,
@@ -205,5 +205,26 @@ describe('two written lines at the same moment', () => {
     await removeFromList(bread.id);
     expect((await saved()).map((i) => i.name)).toContain('αυγά βιολογικά');
     expect(listedQuantity(bread.id)).toBe(0);
+  });
+});
+
+describe('deleting the ticked lines', () => {
+  const stored = async () => (JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1')) ?? '[]') as ListItem[]).map((i) => i.name);
+  it('says which went, and puts each back in its own place', async () => {
+    for (const w of ['ένα', 'δύο', 'τρία', 'τέσσερα']) await addNote(`διαγραφή ${w}`);
+    const ours = async () => (await stored()).filter((n) => n.startsWith('διαγραφή'));
+    const all = JSON.parse((await AsyncStorage.getItem('prosfores-pantou:list:v1'))!) as ListItem[];
+    for (const w of ['ένα', 'τρία']) await toggleChecked(all.find((i) => i.name === `διαγραφή ${w}`)!.id);
+    const before = await stored();
+    const gone = await removeChecked();
+    expect(gone.map((g) => g.item.name)).toEqual(['διαγραφή ένα', 'διαγραφή τρία']);
+    expect(await ours()).toEqual(['διαγραφή δύο', 'διαγραφή τέσσερα']);
+    await putBackAll(gone);
+    expect(await stored()).toEqual(before);
+  });
+  it('says when the same words were already there', async () => {
+    expect(await addNote('ξύδι μία φορά')).toBe(true);
+    expect(await addNote('Ξύδι  μία φορά')).toBe(false);
+    expect(await addNote('   ')).toBe(false);
   });
 });

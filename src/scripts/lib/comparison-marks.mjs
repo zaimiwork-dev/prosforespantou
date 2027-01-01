@@ -9,7 +9,7 @@
 // stays as it was, for what changes without an import (new links, an offer's last day).
 //
 // The rows come from src/lib/store-comparison.ts, as on the offer's page.
-import { isCheapestInCluster } from '../../lib/comparison-count.ts';
+import { CHEAPEST_EPSILON, isCheapestInCluster } from '../../lib/comparison-count.ts';
 import { loadFreshShelfChains } from '../../lib/feed-freshness.ts';
 import { linkedItems, loadLinksFor } from '../../lib/item-links.ts';
 import { eachWithGift } from '../../lib/offer-unit.ts';
@@ -31,13 +31,15 @@ export const publiclyVisible = (d) =>
 
 /** offers (MARK_FIELDS) → [{ id, comparisonCount, isCheapestInCluster, wrong }], `wrong`: something else is saved. */
 export async function countMarks(prisma, offers, options) {
-  const { rivals } = await loadRivals(prisma, offers.map((d) => ({ ...d, key: d.id, offerId: d.id, barcode: d.product?.barcode ?? null })), options);
+  const { rivals, unproven } = await loadRivals(prisma, offers.map((d) => ({ ...d, key: d.id, offerId: d.id, barcode: d.product?.barcode ?? null })), options);
   return offers.map((d) => {
     // Both come from the SAME rows, so they cannot disagree.
     const rows = rivals.get(d.id) ?? [];
     const comparisonCount = new Set(rows.map((r) => r.supermarket)).size;
     // A hidden row is never shown, so it cannot be «cheapest» on screen either.
-    const cheapest = publiclyVisible(d) && isCheapestInCluster(d.discountedPrice, rows, eachWithGift(d.productName, d.description, d.discountedPrice)?.each ?? null);
+    // A cheaper offer we could not prove to be the same product: no row, and no claim.
+    const doubt = unproven.has(d.id) && unproven.get(d.id) < d.discountedPrice - CHEAPEST_EPSILON;
+    const cheapest = publiclyVisible(d) && !doubt && isCheapestInCluster(d.discountedPrice, rows, eachWithGift(d.productName, d.description, d.discountedPrice)?.each ?? null);
     return { id: d.id, comparisonCount, isCheapestInCluster: cheapest, wrong: comparisonCount !== d.comparisonCount || cheapest !== d.isCheapestInCluster };
   });
 }

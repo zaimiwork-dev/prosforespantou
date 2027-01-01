@@ -3,7 +3,8 @@
 // lib/product-list on the server); the chips narrow, count and sort here, so a
 // tap never waits for the network. Pure: tested in product-list-view.test.ts.
 import type { ListFacet, ListPrice, ListProduct } from '@shared/product-list';
-import { unitPrice, type UnitPrice } from '@shared/pack-info';
+import { packAtEnd, unitPrice, type UnitPrice } from '@shared/pack-info';
+import { foldWord, telling } from '@/lib/tell-apart';
 
 export type ListSort = 'relevance' | 'unit' | 'cheapest' | 'discount';
 
@@ -133,29 +134,9 @@ export function openTarget(p: ListProduct): { chain: string; code: string } | { 
   return offer?.offerId ? { offerId: offer.offerId } : null;
 }
 
-const foldWord = (w: string) => w.toLocaleLowerCase('el').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ς/g, 'σ').replace(/[^\p{L}\p{N}]/gu, '');
 // A pack size at the end of a name («… 500g», «2x250gr», «126,4gr»): the card shows the size on its own line.
-const SIZE_END = /\s*[,(]?\s*\d+(?:[.,]\d+)?\s*(?:[xχ×]\s*\d+(?:[.,]\d+)?\s*)?(?:g|gr|grs|γρ|kg|κιλ[όο]?|ml|lt|l|λιτ|λίτρα?)\.?\)?\s*$/iu;
-
-// Words that say what is NOT in it or which make it is: never dropped, however
-// many cards share them. Searching «μακαρόνια χωρίς γλουτένη» showed «Barilla
-// No.5», the name of the wheat pasta, and «Χωρίς προσθήκη ζάχαρης» became
-// «προσθήκη ζάχαρης» (persona test r9, Ελένη, whose son is lactose intolerant).
-const TELLS = /^(γλουτεν|gluten|λακτοζ|lacto|freelact|ζαχαρ|sugar|αλκοολ|αλατ|αναλατ|ολικησ|αλεσησ|integrale|βιολογικ|bio|organic|βρεφικ|παιδικ|νηστισιμ|vegan|φυτικ|light|zero|free|ντεκαφ|decaf|κατσικ|προβει|αμυγδαλ|βρωμησ|σογιασ)/;
-const WITHOUT = /^([χx]ωρισ|ανευ|without|no|non|0)$/;
-
-/** Which words of a name may never be left out: TELLS, and what follows a «χωρίς» (with it). */
-function telling(words: string[]): Set<number> {
-  const keep = new Set<number>();
-  words.forEach((w, i) => {
-    const f = foldWord(w);
-    if (TELLS.test(f)) keep.add(i);
-    if (!WITHOUT.test(f)) return;
-    // «Χωρίς προσθήκη ζάχαρης», «Χωρίς Ζάχαρη & Γλουτένη»
-    for (let j = i; j < Math.min(words.length, i + 5); j++) keep.add(j);
-  });
-  return keep;
-}
+// Eggs: «10x53-63γρ.» goes whole, not «… 10x53-».
+const SIZE_END = /\s*[,(]?\s*\d+(?:[.,]\d+)?\s*(?:[xχ×]\s*\d+(?:[.,]\d+)?\s*)?(?:-\s*\d+\s*)?(?:g|gr|grs|γρ|kg|κιλ[όο]?|ml|lt|l|λιτ|λίτρα?)\.?\)?\s*$/iu;
 
 /**
  * The name on a small card. Three across a line holds about one word, so
@@ -171,7 +152,11 @@ export function shortName(name: string, size: string | null, searched: string | 
   let out = name.replace(/\s+/g, ' ').trim();
   if (size) {
     const cut = out.replace(SIZE_END, '').trim();
-    if (cut.split(' ').length >= 2) out = cut;
+    // «… 58 πλύσεις», «… 80mez 1,6lt»: out of the name only when the size line says the same number.
+    const count = packAtEnd(out);
+    const said = count.size !== null && size.includes(String(parseInt(count.size, 10)));
+    if (said && (cut === out || count.size!.includes(' · '))) out = count.title;
+    else if (cut !== out && cut.split(' ').length >= 2) out = cut;
   }
   const stems = (searched ?? '').split(/\s+/).map(foldWord).filter((w) => w.length >= 4)
     .map((w) => w.slice(0, Math.max(4, w.length - 2)));

@@ -65,13 +65,15 @@ const store = createPersistedStore<ListItem[]>(KEY, EMPTY, sanitize);
 const trackRemoved = (gone: ListItem[]) =>
   gone.filter((i) => !isNote(i)).forEach((i) => track('list_remove', { discountId: i.id, supermarket: i.chain ?? undefined }));
 
-// «ψωμί»: a written line. The same words twice stay one line.
-export function addNote(text: string) {
+// «ψωμί»: a written line. The same words twice stay one line (then it resolves to false).
+export function addNote(text: string): Promise<boolean> {
   const name = text.replace(/\s+/g, ' ').trim().slice(0, 80);
-  if (!name) return Promise.resolve();
+  if (!name) return Promise.resolve(false);
   const key = name.toLocaleLowerCase('el');
+  let added = false;
   return store.update((items) => {
-    if (items.some((i) => isNote(i) && i.name.toLocaleLowerCase('el') === key)) return items;
+    added = !items.some((i) => isNote(i) && i.name.toLocaleLowerCase('el') === key);
+    if (!added) return items;
     return [
       ...items,
       {
@@ -90,7 +92,7 @@ export function addNote(text: string) {
         note: true,
       },
     ];
-  });
+  }).then(() => added);
 }
 
 export type ShelfPick = { chain: string; code: string; name: string; price: number; imageUrl: string | null; productId: string | null };
@@ -196,6 +198,14 @@ export function putBack({ ended: _, ...item }: ListItem, index: number) {
   return store.update((items) => (items.some((i) => i.id === item.id) ? items : [...items.slice(0, index), item, ...items.slice(index)]));
 }
 
+/** The same for many lines: each goes back to its own place. */
+export function putBackAll(gone: { item: ListItem; index: number }[]) {
+  return store.update((items) => gone.reduce(
+    (list, { item, index }) => (list.some((i) => i.id === item.id) ? list : [...list.slice(0, index), item, ...list.slice(index)]),
+    items,
+  ));
+}
+
 /** Resolves to where the line was, for putBack. */
 export function removeFromList(id: string) {
   let gone: ListItem[] = [];
@@ -240,14 +250,18 @@ export function toggleChecked(id: string) {
     });
 }
 
+/** Resolves to the lines it took and where they were, for putBackAll. */
 export function removeChecked() {
-  let gone: ListItem[] = [];
+  let gone: { item: ListItem; index: number }[] = [];
   return store
     .update((items) => {
-      gone = items.filter((i) => i.checked);
+      gone = items.flatMap((item, index) => (item.checked ? [{ item, index }] : []));
       return items.filter((i) => !i.checked);
     })
-    .then(() => trackRemoved(gone));
+    .then(() => {
+      trackRemoved(gone.map((g) => g.item));
+      return gone;
+    });
 }
 
 /**

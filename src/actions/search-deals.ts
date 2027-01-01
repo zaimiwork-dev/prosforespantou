@@ -6,7 +6,10 @@ import * as Sentry from "@sentry/nextjs";
 import { headers } from 'next/headers';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { departmentsNamed, expandSearch, isStrongMatch, rankSearchScored, thingWords } from '@/lib/search-rank';
-import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
+import { parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
+import { FEW, widening } from '@/lib/search-steps';
+import { hotPoints } from '@/lib/list-order';
+import { insteadOf, knownWords, searchedAsShown } from '@/lib/catalog-search';
 import { withPublicDealVisibility } from '@/lib/public-deal-filters';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 import { planTypeFacets, typeOf, type TypeFacet } from '@/lib/search-facets';
@@ -57,7 +60,7 @@ function wordClause(variants: string[]) {
 
 function matchClause(query: string, parsed: ParsedQuery, mode: 'all' | 'any') {
   if (parsed.words.length === 0) {
-    return Prisma.sql`${ROW_TEXT} LIKE ANY (${expandSearch(query).map((t) => `%${t}%`)}::text[])`;
+    return Prisma.sql`${ROW_TEXT} LIKE ANY (${expandSearch(parsed.raw).map((t) => `%${t}%`)}::text[])`;
   }
   const parts = parsed.words.map((w) => wordClause(w.variants));
   return Prisma.join(parts, mode === 'all' ? ' AND ' : ' OR ');
@@ -89,8 +92,6 @@ async function recall(query: string, parsed: ParsedQuery, supermarket: Stores, m
     return { ...r, category: departmentOf(cat, sub, r.category) };
   });
 }
-
-const FEW = 8;
 
 // All words; then, when that finds little, any word (ranked below, a missing
 // word costs in lib/search-rank).
@@ -128,10 +129,12 @@ const MAX_QUERY = 120;
 // type: one «what kind?» key from `facets` (lib/search-facets) — only results of
 // that kind. facets always describe the whole candidate set, not the filtered
 // page, so the chips stay put while one is chosen.
+// searchedAs: no product anywhere has all the words, so these were looked for
+// instead («σαρδέλα κονσέρβα» → «σαρδέλα»); then no result is a full match.
 export async function searchDealsFaceted(typed: string, supermarket?: string | string[], prefer: string[] = [], type?: string) {
   return await Sentry.withServerActionInstrumentation('searchDeals', { recordResponse: true }, async () => {
     type Strong = Prisma.DiscountGetPayload<{ include: { store: true; leaflet: true; product: true } }> & { strongMatch: boolean };
-    const none = { rows: [] as Strong[], facets: [] as TypeFacet[], total: 0 };
+    const none = { rows: [] as Strong[], facets: [] as TypeFacet[], total: 0, searchedAs: null as string | null };
     const query = typeof typed === 'string' ? typed.trim().slice(0, MAX_QUERY) : '';
     if (query.length < 2) return none;
     // As many as /api/v1/search allows (lib/api/respond).
@@ -139,20 +142,22 @@ export async function searchDealsFaceted(typed: string, supermarket?: string | s
     if (!checkRateLimit(`search-deals:${ip}`, 120, 60_000)) return none;
 
     try {
-      const parsed = parseQuery(query);
-      const queries = [query];
-      let light = await recallBoth(query, parsed, supermarket);
-
-      // Little or nothing: a typo? («nescfe», «απορυπαντικο» — some stores
-      // write it that way too) — corrected against the words of today's offers
-      // (in memory, lib/suggest's index); both spellings' results are ranked.
-      if (light.length < FEW && parsed.words.length > 0) {
-        const fixed = correctQuery(parsed, vocabularyOf((await getSuggestIndex()).terms));
-        if (fixed) {
-          queries.push(fixed);
-          const seen = new Set(light.map((r) => r.id));
-          light = [...light, ...(await recallBoth(fixed, parseQuery(fixed), supermarket)).filter((r) => !seen.has(r.id))];
-        }
+      // As typed, in the packs' words, then with the spelling corrected
+      // against the words of today's offers (lib/search-steps).
+      let { rows: light, queries } = await widening<LightRow>(query, {
+        run: (q, parsed) => recallBoth(q, parsed, supermarket),
+        idOf: (r) => r.id,
+        asDeal: (r) => r,
+        vocabulary: async () => vocabularyOf((await getSuggestIndex()).terms),
+        known: knownWords,
+      });
+      // No offer, and no product in any store has all the words either: the
+      // most telling of them. With such a product the answer stays empty and the
+      // app shows it at its normal price.
+      const searchedAs = light.length === 0 ? await insteadOf(query, supermarket == null ? undefined : [supermarket].flat()) : null;
+      if (searchedAs) {
+        queries = [searchedAs];
+        light = await recallBoth(searchedAs, parseQuery(searchedAs), supermarket);
       }
       if (light.length === 0) return none;
 
@@ -164,19 +169,28 @@ export async function searchDealsFaceted(typed: string, supermarket?: string | s
       const preferred = new Set(prefer);
       // One card per store item: its website and leaflet rows fold into one
       // (lib/search-same-item), before the chips count and the 60 are cut.
-      const { rows: all, ids: foldedIds } = collapseSameItem(rankSearchScored(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined));
+      const found = rankSearchScored(queries, light, preferred.size > 0 ? (d) => (d.supermarket && preferred.has(d.supermarket) ? PREFER_BONUS : 0) : undefined);
+      if (found.length === 0) return none;
+      // Of the real matches, what people buy first (lib/list-order). Only the
+      // order: how well each one matches («strong») is judged without it, and the
+      // rest (another thing «με φέτα») must not climb.
+      const asked = parseQuery(queries[0]);
+      const want = hotPoints(found.filter((r) => isStrongMatch(r.score, found[0].score, r.plain)).map((r) => r.deal), asked.words.length + asked.numbers.length);
+      const place = (r: (typeof found)[number]) => r.score + (want.get(r.deal.id) ?? 0);
+      const { rows: all, ids: foldedIds } = collapseSameItem([...found].sort((a, b) => place(b) - place(a)));
       // The kind of every ranked candidate (not only the 60 shown), then the filter.
       const kinds = all.map((r) => typeOf(r.deal));
-      const { facets, pool } = planTypeFacets(kinds, all.map((r) => isStrongMatch(r.score, all[0].score, r.plain)));
+      const { facets, pool } = planTypeFacets(kinds, all.map((r) => isStrongMatch(r.score, found[0].score, r.plain)));
       // A type filter keeps what the chip counted: the same pool, that kind.
       const matched = type ? all.filter((_, i) => pool[i] && kinds[i]?.key === type) : all;
       const total = matched.length;
       const ranked = matched.slice(0, type ? KIND_PAGE : PAGE);
       const topIds = ranked.map((r) => r.deal.id);
-      if (topIds.length === 0) return { rows: [] as Strong[], facets, total };
+      if (topIds.length === 0) return { ...none, facets, total };
       // About as good as the best match (lib/search-rank isStrongMatch); the
       // app's price sorts keep these first. The website ignores it.
-      const strong = new Set(ranked.filter((r) => isStrongMatch(r.score, ranked[0].score, r.plain)).map((r) => r.deal.id));
+      const best = Math.max(...ranked.map((r) => r.score));
+      const strong = new Set(ranked.filter((r) => !searchedAs && isStrongMatch(r.score, best, r.plain)).map((r) => r.deal.id));
 
       const full = await prisma.discount.findMany({
         where: withPublicDealVisibility({ id: { in: topIds } }),
@@ -202,7 +216,7 @@ export async function searchDealsFaceted(typed: string, supermarket?: string | s
         const sources = foldedSources.get(id);
         return [{ ...row, strongMatch: strong.has(id), ...(sources ? { sources } : {}) }];
       });
-      return { rows, facets, total };
+      return { rows, facets, total, searchedAs: searchedAsShown(query, searchedAs) };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error searching deals:', error);

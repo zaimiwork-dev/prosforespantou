@@ -16,6 +16,8 @@ export const SORT_LABELS: Record<SortKey, string> = {
   // As in the Προσφορές tab (round 2: a tester missed it in search).
   discount: 'Μεγαλύτερη έκπτωση',
 };
+// The orders only the Προσφορές tab has; a word typed there keeps the one chosen.
+export type AnySort = SortKey | 'price_desc' | 'expiring';
 export const SORT_ORDER: SortKey[] = ['relevance', 'price', 'unit', 'discount'];
 export const nextSort = (s: SortKey): SortKey => SORT_ORDER[(SORT_ORDER.indexOf(s) + 1) % SORT_ORDER.length];
 
@@ -81,13 +83,14 @@ export function applyFacets(deals: DealCard[], s: Selection): DealCard[] {
 // The unit most of the results share: €/κιλό or €/λίτρο for food, €/ρολό for
 // toilet paper, €/μεζούρα for detergent, €/τεμ. for nappies (round 5: toilet
 // paper and detergent were sorted per kilo, or last). κιλό and λίτρο count as
-// one family; rows in another unit go last like rows with no unit price.
+// one family; the other units follow, each cheapest first, and rows with no unit
+// price go last (the same rule as lib/unit-sort on the server).
 const family = (per: string) => (per === 'κιλό' || per === 'λίτρο' ? 'kl' : per);
 function unitKey(deals: DealCard[]): (d: DealCard) => number | null {
   const counts = new Map<string, number>();
   for (const d of deals) if (d.unit) counts.set(family(d.unit.per), (counts.get(family(d.unit.per)) ?? 0) + 1);
-  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'kl';
-  return (d) => (d.unit && family(d.unit.per) === top && Number.isFinite(d.unit.value) ? d.unit.value : null);
+  const place = new Map([...counts.entries()].sort((a, b) => b[1] - a[1]).map(([per], i) => [per, i]));
+  return (d) => (d.unit && Number.isFinite(d.unit.value) ? place.get(family(d.unit.per))! * 1e6 + d.unit.value : null);
 }
 
 // Stable: equal keys keep the server's order. Returns a new array.
@@ -107,14 +110,14 @@ function relatedTest(deals: DealCard[], strong?: Set<string> | null): (d: DealCa
 }
 
 /** Where «Σχετικά» starts in a sorted list, or null when it is one part. */
-export function relatedFrom(sorted: DealCard[], sort: SortKey, strong?: Set<string> | null): number | null {
+export function relatedFrom(sorted: DealCard[], sort: AnySort, strong?: Set<string> | null): number | null {
   if (sort === 'relevance') return null;
   const related = relatedTest(sorted, strong);
   const at = sorted.findIndex(related);
   return at > 0 ? at : null;
 }
 
-export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string> | null): DealCard[] {
+export function sortDeals(deals: DealCard[], sort: AnySort, strong?: Set<string> | null): DealCard[] {
   if (sort === 'relevance') return deals;
   const related = relatedTest(deals, strong);
   const tier = (d: DealCard) => (related(d) ? 1 : 0);
@@ -126,7 +129,13 @@ export function sortDeals(deals: DealCard[], sort: SortKey, strong?: Set<string>
     return p && p > 0 ? -p : null;
   };
   const perUnit = unitKey(deals);
-  const keyed = deals.map((d, i) => ({ d, i, k: sort === 'price' ? d.price : sort === 'discount' ? saving(d) : perUnit(d) }));
+  const key = (d: DealCard): number | null =>
+    sort === 'price' ? d.price
+      : sort === 'price_desc' ? -d.price
+        : sort === 'discount' ? saving(d)
+          : sort === 'expiring' ? (d.datesFromSource ? Date.parse(d.validUntil) : null)
+            : perUnit(d);
+  const keyed = deals.map((d, i) => ({ d, i, k: key(d) }));
   keyed.sort((a, b) => {
     const t = tier(a.d) - tier(b.d);
     if (t !== 0) return t;

@@ -10,15 +10,22 @@
 //     offers (correctQuery).
 // Pure and strip-safe: the scripts and the app may import it.
 import { expandSearch, normalizeSearchText } from './search-rank.ts';
+import { brandByEar } from './brands-by-ear.ts';
 import { amountsAsNumbers } from './written-amount.ts';
+import { formsOf, isFiller, isMaybe, isSomeone } from './everyday-words.ts';
 
-export type QueryWord = { text: string; variants: string[] };
+// soft: what it is FOR («κιμάς για μπιφτέκια») or a word packs rarely say («νερό μεγάλο»): asked
+// with the rest first, let go when nothing says it (softened in lib/search-rank).
+export type QueryWord = { text: string; variants: string[]; soft?: 'for' | 'who' | 'maybe' };
 // size: written as a size number («νούμερο 5», «Νο5», «μέγεθος 5»).
 export type QueryNumber = { value: string; unit: string | null; size?: true };
 export type ParsedQuery = { raw: string; words: QueryWord[]; numbers: QueryNumber[] };
 
 // Words that carry no product meaning in a shopper's query.
-const STOP = new Set(['με', 'και', 'για', 'σε', 'στο', 'στη', 'στην', 'στον', 'στα', 'το', 'τα', 'τη', 'την', 'τον', 'η', 'ο', 'οι', 'του', 'τησ', 'των', 'απο', 'ενα', 'μια', 'που', 'the', 'and', 'with', 'of']);
+const STOP = new Set(['με', 'και', 'για', 'σε', 'στο', 'στη', 'στην', 'στον', 'στα', 'το', 'τα', 'τη', 'την', 'τον', 'η', 'ο', 'οι', 'του', 'τησ', 'των', 'απο', 'ενα', 'μια', 'που', 'the', 'and', 'with', 'of', 'εντ']);
+
+// «μπισκότα για παιδιά χωρίς ζάχαρη»: what it is for ends here.
+const ENDS_PURPOSE = new Set(['και', 'με', 'χωρισ']);
 
 // Unit spellings (normalized: no accents, σ for ς) → one unit.
 const UNITS: Record<string, string> = {
@@ -50,7 +57,10 @@ const SIZE_GLUED = /^(?:νουμερο|νο|no|nο|νo)[.°ºο]?(\d{1,2})$/;
 // «ντομάτες», «μπανάνες»): the stem finds both. Only for longer words, and the
 // stem keeps at least 5 letters — «πανεσ» stays whole.
 const ENDINGS = ['εσ', 'ασ', 'οσ', 'ησ', 'ων', 'ου', 'ια', 'α', 'ο', 'η', 'ι', 'ε', 'σ'];
+// «κουνούπια» is not «κουνουπίδι»: these keep their ending (persona test r10: cauliflower first).
+const NO_STEM = new Set(['κουνουπια', 'κουνουπιων']);
 function stemOf(word: string): string | null {
+  if (NO_STEM.has(word)) return null;
   if (!/^[α-ω]+$/.test(word)) return null;
   for (const e of ENDINGS) {
     if (word.endsWith(e) && word.length - e.length >= 5) return word.slice(0, -e.length);
@@ -92,8 +102,17 @@ export function apostropheForms(word: string): string[] {
   return [...out];
 }
 
+/** «1+1», «προϊόντα 2+1», «1 + 1 δώρο»: a search for the gift itself → «1+1». Null for anything else. */
+export function giftAsked(raw: string): string | null {
+  const m = raw.match(/^((?:[α-ω]+ )*)(\d) ?\+ ?(\d)((?: [α-ω]+)*)$/);
+  return m && `${m[1]}${m[4]}`.split(' ').every((w) => !w || isFiller(w) || /^(δωρ|δωρεαν)/.test(w) || SMALL_WORDS.has(w)) ? `${m[2]}+${m[3]}` : null;
+}
+const SMALL_WORDS = new Set(['ολα', 'τα', 'με', 'σε', 'σουπερ', 'μαρκετ']);
+
 export function parseQuery(query: string): ParsedQuery {
   const raw = normalizeSearchText(query.trim()).replace(/\s+/g, ' ');
+  const gift = giftAsked(raw);
+  if (gift) return { raw: gift, words: [], numbers: [] };
   const foreign = /[äöüßéèàçñ]/i.test(query);
   // A comma between digits is a decimal («1,5 lt»), anywhere else a separator;
   // «μισό κιλό» is a size, not words (lib/written-amount).
@@ -101,9 +120,16 @@ export function parseQuery(query: string): ParsedQuery {
   const words: QueryWord[] = [];
   const numbers: QueryNumber[] = [];
   const trimmed = tokens.map((tok) => tok.replace(/^[.\-'"«»#]+|[.\-'"«»]+$/g, ''));
+  // «φθηνό μαλακτικό ρούχων»: «φθηνό» is not on the pack (lib/everyday-words); alone it is all there is.
+  const says = (t: string) => t.length > 1 && !STOP.has(t) && !UNITS[t] && !isFiller(t) && !NUMBER_TOKEN.test(t);
+  const hasThing = trimmed.some(says);
+  let purpose = false;
   for (let i = 0; i < trimmed.length; i++) {
     const t = trimmed[i];
     if (!t) continue;
+    if (hasThing && isFiller(t)) continue;
+    if (t === 'για') { purpose = words.length > 0; continue; }
+    if (ENDS_PURPOSE.has(t)) purpose = false;
     const glued = t.match(SIZE_GLUED);
     if (glued) { numbers.push({ value: glued[1], unit: null, size: true }); continue; }
     if (SIZE_WORD.test(t) && /^\d{1,2}$/.test(trimmed[i + 1] ?? '')) {
@@ -130,7 +156,10 @@ export function parseQuery(query: string): ParsedQuery {
     const stem = stemOf(foreign ? t : spelled.find((v) => /^[α-ω]+$/.test(v)) ?? t);
     if (stem) variants.add(stem);
     for (const v of [...variants]) for (const one of singularOf(v)) variants.add(one);
-    words.push({ text: t, variants: [...variants] });
+    // «υγρό για τα πιάτα» is written «Υγρό Πιάτων».
+    if (purpose) for (const f of formsOf(t)) variants.add(f);
+    const soft = purpose ? (isSomeone(t) ? 'who' : 'for') : isMaybe(t) ? 'maybe' : null;
+    words.push({ text: t, variants: [...variants], ...(soft ? { soft } : {}) });
   }
   return { raw, words, numbers };
 }
@@ -312,24 +341,45 @@ export function latinFromGreek(word: string, vocab: Map<string, number>): string
 // A word a few offers use (a store's own typo: «Απορυπαντικό» on 2 offers)
 // is corrected too when a near word is far more common («απορρυπαντικο», 900).
 const RARE = 5;
-export function correctWord(word: string, vocab: Map<string, number>): string | null {
+// nothing: no result at all — then a little one may become the big one («γιαουρτάκια»).
+// known: words some products have, so they are spelled right even when few are on offer: «γαύρος» (2)
+// became «γύρος» and «γαύρο» «μαύρο» wine (persona test r10, Φανή). They still become another form of
+// themselves («κεριά» → «κερί») and a word that sounds the same («απορυπαντικο», a store's own slip).
+export function correctWord(word: string, vocab: Map<string, number>, nothing = true, known?: Set<string>): string | null {
   // A key held down («ααααααα») is no word: it sounded like «AAA» batteries.
   if (/^(.)\1{3,}$/.test(word)) return null;
+  // «λεισ» is Lay's, and the search asks for it already: not «λαισ» tights.
+  const brand = brandByEar(word);
+  if (brand) return (vocab.get(brand) ?? 0) >= RARE ? brand : null;
   const own = vocab.get(word) ?? 0;
   if (own >= RARE) return null;
+  // Written as it sounds: «ελεολαδο», «μακαρωνια», «τιρι» (persona test r10: «ελεολαδο» found nothing).
+  if (/^[α-ω]{4,}$/.test(word)) {
+    const heard = soundIndex(vocab).get(greekSoundKey(word));
+    if (heard && heard.w !== word && heard.n >= Math.max(RARE, own * 10)) return heard.w;
+  }
   // Greeklish first: a Latin word no offer uses is most likely Greek in Latin letters.
   const greek = greekFromLatin(word, vocab);
   if (greek) return greek;
   const latin = latinFromGreek(word, vocab);
   if (latin) return latin;
   if (word.length < 4) return null;
+  // «γιαουρτάκια»: the little one, when no name says it (never «πατατάκια», which are crisps: names say that).
+  const little = nothing && word.match(/^([α-ω]{5,}?)(?:ουδ)?ακι(?:α)?$/);
+  if (little) {
+    let big: { w: string; n: number } | null = null;
+    for (const [w, n] of vocab) if (n >= RARE && w.startsWith(little[1]) && w.length <= little[1].length + 2 && (!big || n > big.n)) big = { w, n };
+    if (big) return big.w;
+  }
   // Two edits only for long words: «almiron» (7, a baby milk not on offer)
   // became «almito» peppers with two (persona test round 2).
   const max = word.length >= 9 ? 2 : 1;
   const cw = collapse(word);
+  const right = known?.has(word) ?? false;
   let best: { w: string; d: number; n: number } | null = null;
   for (const [w, n] of vocab) {
     if (w === word || n < Math.max(RARE, own * 10) || Math.abs(w.length - word.length) > max + 1) continue;
+    if (right && !w.startsWith(word.slice(0, Math.max(3, word.length - 3)))) continue;
     const d = collapse(w) === cw ? 0 : editDistance(word, w, max);
     if (d > max) continue;
     if (!best || d < best.d || (d === best.d && n > best.n)) best = { w, d, n };
@@ -339,14 +389,17 @@ export function correctWord(word: string, vocab: Map<string, number>): string | 
 
 // The query with every unknown word replaced by its closest known word, or
 // null when nothing changed.
-export function correctQuery(p: ParsedQuery, vocab: Map<string, number>): string | null {
+export function correctQuery(p: ParsedQuery, vocab: Map<string, number>, nothing = true, known?: Set<string>): string | null {
   let changed = false;
   const parts = p.words.map((w) => {
-    const fixed = correctWord(w.text, vocab);
+    const fixed = correctWord(w.text, vocab, nothing, known);
     if (fixed) changed = true;
     return fixed ?? w.text;
   });
-  if (!changed) return null;
-  const nums = p.numbers.map((n) => (n.size ? `νο ${n.value}` : n.unit ? `${n.value} ${n.unit}` : n.value));
-  return [...parts, ...nums].join(' ');
+  return changed ? queryText(parts, p.numbers) : null;
+}
+
+/** Words and sizes as one query again. */
+export function queryText(words: string[], numbers: QueryNumber[]): string {
+  return [...words, ...numbers.map((n) => (n.size ? `νο ${n.value}` : n.unit ? `${n.value} ${n.unit}` : n.value))].join(' ');
 }

@@ -53,9 +53,10 @@ import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 dotenv.config();
 import { readFileSync, writeFileSync } from 'node:fs';
-import { samePack } from '../lib/packaging.ts';
+import { giftInGrams, samePack } from '../lib/packaging.ts';
 import { areComparableNames } from '../lib/offer-similarity.ts';
 import { mergeVerdict, pairKeyOf } from '../lib/comparison-verdict.ts';
+import { makersMeet } from '../lib/makers-meet.ts';
 import { brandKeySet, wordIdenticalLink } from '../lib/name-exact.ts';
 import { RETIRED_SUPERMARKET_IDS } from '../lib/constants.js';
 
@@ -105,7 +106,7 @@ const publiclyVisible = (d) =>
 // the prompt are deliberately NOT taken from the eval fixture.
 async function judgeBatch(apiKey, rows, effort = REASONING_EFFORT) {
   const list = rows
-    .map((r, i) => `${i + 1}. A: "${r.nameA}"\n   B: "${r.nameB}"`)
+    .map((r, i) => `${i + 1}. A: "${giftInGrams(r.nameA)}"\n   B: "${giftInGrams(r.nameB)}"`)
     .join('\n');
   const prompt = `Two Greek supermarket chains each list a product. For each numbered pair, decide whether listing A and listing B are the SAME sellable item, so a shopper can fairly compare their prices.
 
@@ -214,6 +215,11 @@ async function judgeAll(apiKey, rows, onBatch, effort = REASONING_EFFORT) {
 }
 
 // ── EVAL: the hand-labelled fixture ─────────────────────────────────────────
+
+// «same · identical» for Κλιάφα and Βίκος (2027-01-01): a «same» of two makers is not taken
+// from the judge (lib/makers-meet). It becomes «unsure», which shows no comparison.
+const settled = (p, v) => (v.verdict === 'same' && !makersMeet(p.nameA, p.nameB)
+  ? { verdict: 'unsure', reason: `two makers · the judge said same · ${v.reason}`.slice(0, 300) } : v);
 
 async function runEval(apiKey) {
   for (const effort of EVAL_EFFORTS) {
@@ -418,10 +424,10 @@ async function runLive(apiKey) {
     console.log(`   asking ${MODEL} (reasoning ${REASONING_EFFORT}) about ${ask.length} pairs`);
     result = await judgeAll(apiKey, ask, async (batch, verdicts) => {
       await prisma.comparisonVerdict.createMany({
-        data: batch.map((p, j) => row(p, verdicts[j], `${MODEL} ${REASONING_EFFORT}`)),
+        data: batch.map((p, j) => row(p, settled(p, verdicts[j]), `${MODEL} ${REASONING_EFFORT}`)),
         skipDuplicates: true,
       });
-      batch.forEach((p, j) => existing.set(p.pairKey, verdicts[j].verdict));
+      batch.forEach((p, j) => existing.set(p.pairKey, settled(p, verdicts[j]).verdict));
     });
     console.log(`   judged ${result.done} pairs, ${result.tokens} Groq tokens (${Math.round(result.tokens / Math.max(1, result.done))} per pair)`);
   }
@@ -488,7 +494,7 @@ async function runLinks(apiKey) {
     console.log(`   asking ${MODEL} (reasoning ${REASONING_EFFORT}) about ${ask.length} links`);
     result = await judgeAll(apiKey, ask, async (batch, verdicts) => {
       await prisma.comparisonVerdict.createMany({
-        data: batch.map((p, j) => row(p, verdicts[j].verdict, verdicts[j].reason, `${MODEL} ${REASONING_EFFORT}`)),
+        data: batch.map((p, j) => ({ p, v: settled(p, verdicts[j]) })).map(({ p, v }) => row(p, v.verdict, v.reason, `${MODEL} ${REASONING_EFFORT}`)),
         skipDuplicates: true,
       });
     });

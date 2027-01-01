@@ -13,6 +13,7 @@ import { STATS_BENEFIT, STATS_TITLE } from '@/lib/ask-card';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { AllChainsTile, ChainTile, TileGrid } from '@/components/chain-tile';
 import { useChainList } from '@/components/filters/use-chain-list';
+import { storesWithOffers } from '@/components/home/count';
 import { BellIcon, CompareIcon, TagIcon } from '@/components/home/icons';
 import { Radius, Space, useTypeLarge, type TypeScale, type Palette } from '@/constants/theme';
 
@@ -69,7 +70,7 @@ export default function Onboarding() {
             <Text style={styles.h1}>Όλες οι προσφορές,</Text>
             <Text style={[styles.h1, styles.h1Italic]}>σε ένα μέρος</Text>
             <Text style={styles.lead}>
-              {chains.length > 0 ? `Από ${chains.length} σούπερ μάρκετ, ενημερωμένες κάθε μέρα.` : 'Από τα μεγάλα σούπερ μάρκετ, ενημερωμένες κάθε μέρα.'}
+              {chains.length > 0 ? `Από ${storesWithOffers(chains, null)} σούπερ μάρκετ, ενημερωμένες κάθε μέρα.` : 'Από τα μεγάλα σούπερ μάρκετ, ενημερωμένες κάθε μέρα.'}
             </Text>
             <View style={styles.perks}>
               {perks.map(({ icon: Icon, text }) => (
@@ -116,12 +117,12 @@ export default function Onboarding() {
                     style={[styles.option, onlyMine === o.id && styles.optionOn]}
                     onPress={() => updateSettings({ onlyMine: o.id })}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected: onlyMine === o.id }}>
+                    accessibilityState={{ checked: onlyMine === o.id }}>
                     <Text style={[styles.optionText, onlyMine === o.id && styles.optionTextOn]}>{o.label}</Text>
                   </Pressable>
                 ))}
                 {onlyMine ? (
-                  <Text style={styles.muted}>Στην αρχική θα βλέπεις και μία σειρά «Αξίζει και αλλού», με τις πολύ μεγάλες προσφορές των άλλων.</Text>
+                  <Text style={styles.muted}>Στη σελίδα ενός προϊόντος μπορείς να δεις τις τιμές και στα άλλα καταστήματα.</Text>
                 ) : null}
               </View>
               ) : null

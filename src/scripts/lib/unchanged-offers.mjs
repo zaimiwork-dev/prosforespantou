@@ -56,12 +56,17 @@ const COLUMNS = {
   datesFromSource: ['dates_from_source', 'bool'],
   imageUrl: ['image_url', 'text'],
   description: ['description', 'text'],
-  hotScore: ['hot_score', 'float8'],
 };
 const FIELDS = Object.keys(COLUMNS);
 const toText = (v) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
+// A field nobody filled in would be written as «nothing» over what is there.
+const valueOf = (r, f) => {
+  if (r.data[f] === undefined) throw new Error(`unchanged offer ${r.id} has no ${f}`);
+  return toText(r.data[f]);
+};
 
-/** rows: [{ id, productId, data }]. Returns the ids written; a row that changed meanwhile is not. */
+/** rows: [{ id, productId, data }]. Returns the ids written; a row that changed meanwhile is not.
+ *  Their place in the lists (hot_score) is not touched: recompute-hotness works it out. */
 export async function saveUnchanged(prisma, rows, retry) {
   const set = FIELDS.map((f) => `${COLUMNS[f][0]} = v.${COLUMNS[f][0]}::${COLUMNS[f][1]}`).join(', ');
   const names = FIELDS.map((f) => COLUMNS[f][0]).join(', ');
@@ -79,7 +84,7 @@ export async function saveUnchanged(prisma, rows, retry) {
       batch.map((r) => r.id),
       batch.map((r) => r.productId),
       new Date().toISOString(),
-      ...FIELDS.map((f) => batch.map((r) => toText(r.data[f]))),
+      ...FIELDS.map((f) => batch.map((r) => valueOf(r, f))),
     ));
     for (const r of done) written.add(r.id);
   }

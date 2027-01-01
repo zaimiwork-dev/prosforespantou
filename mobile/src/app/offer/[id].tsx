@@ -4,7 +4,6 @@
 // with active:false, so an old price is never shown as if it were current.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import Svg, { Path } from 'react-native-svg';
@@ -29,6 +28,8 @@ import { showToast } from '@/components/ui/toast';
 import { OfferSkeleton } from '@/components/offer/offer-skeleton';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { DealCardView } from '@/components/deal-card';
+import { dealsApart } from '@/lib/tell-apart';
+import { ProductPhoto } from '@/components/product-photo';
 import { ComparisonSection } from '@/components/offer/comparison-section';
 import { usualPriceOf } from '@/components/deal-card-model';
 import { useSettings } from '@/lib/settings';
@@ -122,6 +123,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
   const { onlyMine, myChains } = useSettings();
   // «Μόνο τα καταστήματά μου»: similar offers from their stores only (r3).
   const similar = onlyMine && myChains.length > 0 ? allSimilar.filter((d) => d.chain != null && myChains.includes(d.chain)) : allSimilar;
+  const apart = useMemo(() => dealsApart(allSimilar), [allSimilar]);
   const T = useType();
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
@@ -172,11 +174,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       ) : null}
 
       <View style={styles.imagePanel}>
-        {offer.imageUrl ? (
-          <Image source={{ uri: offer.imageUrl }} style={styles.image} contentFit="contain" transition={150} />
-        ) : (
-          <View style={[styles.image, styles.noImage]} />
-        )}
+        <ProductPhoto uri={offer.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
         {badge ? (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{badge}</Text>
@@ -186,7 +184,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
 
       {/* The product's own shelf when known («ΕΝΕΡΓΕΙΑΚΑ & ΙΣΟΤΟΝΙΚΑ», not «ΚΑΒΑ» — round 8); «ΑΛΛΟ» says nothing. */}
       {shelf ? <Text style={styles.eyebrow}>{shelf.toLocaleUpperCase('el')}</Text> : null}
-      <Text style={styles.name}>{offer.title || offer.name}</Text>
+      <Text style={styles.name} accessibilityRole="header">{offer.title || offer.name}</Text>
       {offer.size ? <Text style={styles.size}>{offer.size}</Text> : null}
 
       {/* A points offer is at the regular price: never call it an offer price. */}
@@ -210,7 +208,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
         <Text style={styles.baseline}>Το κατάστημα το έχει στις προσφορές, αλλά η τιμή είναι η συνηθισμένη.</Text>
       ) : null}
       {usual !== null ? (
-        <Text style={styles.baseline}>συνήθως {formatPrice(usual)}</Text>
+        <Text style={styles.baseline}>κανονικά {formatPrice(usual)}</Text>
       ) : null}
       {offer.unit ? (
         <View style={styles.unitBox}>
@@ -251,25 +249,25 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       {offer.description ? <Text style={styles.description}>{offer.description}</Text> : null}
 
       <View style={styles.section}>
-        <Text style={styles.h2}>Σε άλλα καταστήματα</Text>
+        <Text style={styles.h2} accessibilityRole="header">Σε άλλα καταστήματα</Text>
         <ComparisonSection current={offer} comparison={comparison} ended={muted} />
       </View>
 
       {timeline && timeline.quality !== 'none' ? (
         <View style={styles.section}>
-          <Text style={styles.h2}>Ιστορικό τιμής</Text>
+          <Text style={styles.h2} accessibilityRole="header">Ιστορικό τιμής</Text>
           <PriceHistory timeline={timeline} price={offer.price} />
         </View>
       ) : null}
 
       {similar.length > 0 ? (
         <View style={styles.section}>
-          <Text style={styles.h2}>Παρόμοιες προσφορές</Text>
+          <Text style={styles.h2} accessibilityRole="header">Παρόμοιες προσφορές</Text>
           <FlatList
             horizontal
             data={similar}
             keyExtractor={(d) => d.id}
-            renderItem={({ item, index }) => <DealCardView deal={item} width={170} position={index} />}
+            renderItem={({ item, index }) => <DealCardView deal={item} width={170} position={index} apart={apart.get(item.id)} />}
             ItemSeparatorComponent={() => <View style={{ width: Space[3] }} />}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ paddingHorizontal: Space[4] }}

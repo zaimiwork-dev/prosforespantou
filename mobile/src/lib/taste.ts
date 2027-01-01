@@ -152,6 +152,17 @@ export function cycleOf(ticks: number[] | undefined, now: number): { every: numb
   return { every, since };
 }
 
+// A thing still waiting in the shopping list on another day was no mistaken tap: it
+// counts as wanted a second time. Without this, dog food put in the list once stayed
+// unknown until it was ticked as bought (persona test r11).
+export const KEPT_POINTS = 2;
+/** Pure: the items as they count today, with what the list still holds. Nothing is stored. */
+export function withKept(items: TasteItem[], list: readonly { id: string; productId?: string | null; checked?: boolean }[], now: number): TasteItem[] {
+  const today = dayOf(now);
+  const waiting = new Set(list.filter((i) => !i.checked).flatMap((i) => [i.productId, `o:${i.id}`, `r:${i.id}`]));
+  return items.map((i) => (waiting.has(i.key) && i.days.length === 1 && i.days[0] !== today ? { ...i, days: [...i.days, today], score: i.score + KEPT_POINTS } : i));
+}
+
 /** The summary the server sees: strongest 150 by decayed score, nothing else. */
 export function summarize(items: TasteItem[], now: number, max = SEND_MAX): ForYouItem[] {
   return items
@@ -171,7 +182,8 @@ export function summarize(items: TasteItem[], now: number, max = SEND_MAX): ForY
         score: Math.round(s * 100) / 100,
         days: i.days.length,
         strong: i.strong,
-        ...(cycle ?? {}),
+        // One tick says when it was bought: its kind rests for some days.
+        ...(cycle ?? (i.ticks?.length ? { since: round1(Math.min(365, Math.max(0, (now - i.ticks[0]) / DAY_MS))) } : {})),
       };
     });
 }
@@ -203,7 +215,7 @@ export function noteDwell(target: TasteTarget, dwellMs: number) {
 }
 
 export const getTaste = () => store.get();
-export const clearTaste = () => store.update(() => EMPTY);
+export const clearTaste = () => store.clear();
 
 /** The summary for the request, as of now. */
 export const tasteSummary = (now = Date.now()) => summarize(store.get(), now);

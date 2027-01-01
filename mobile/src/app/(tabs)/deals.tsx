@@ -23,12 +23,16 @@ import { useMeta } from '@/lib/chains';
 import { nodesFor, placeForDept, placeFromParams, placeKey } from '@/lib/offer-tree';
 import { OfferCategories } from '@/components/filters/offer-categories';
 import { DealCardView } from '@/components/deal-card';
+import { dealsApart } from '@/lib/tell-apart';
 import { chainsOf, linkKey } from '@/components/deals/deals-link';
 import { NO_LIST, PAGE, readAgain, requestKey, requestOf, statusOf, withFailure, withFirstPage, withNextPage, withRenewal, withoutFailure } from '@/components/deals/deals-list-model';
 import { isOutdated, keptAfterFailure, shouldRenew } from '@/components/offers-age';
 import { useComingBack } from '@/components/use-coming-back';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { foundMore, resultsLine } from '@/lib/results-line';
+import { countOf } from '@/components/home/count';
+import { RelatedDeals } from '@/components/search/related-deals';
+import { relatedFrom, sortDeals, type AnySort } from '@/components/search/search-model';
 import { track } from '@/lib/analytics';
 import { getSettings, useSettings } from '@/lib/settings';
 import { useChainList } from '@/components/filters/use-chain-list';
@@ -65,6 +69,13 @@ const linkPlace = (cat?: string, sub?: string, leaf?: string, category?: string)
   placeFromParams(cat, sub, leaf) ?? (cat ? null : placeForDept(category));
 
 const NO_STORES: string[] = [];
+
+// A word typed here keeps the order chosen for the list: «ρύζι» under «Φθηνότερο ανά
+// κιλό» began at 8,14 €/κιλό with the 3,30 € one second (persona test r10). Popularity
+// and novelty say nothing about a word: there the best match is first.
+const FOUND_ORDER: Record<DealSort, AnySort> = {
+  hot: 'relevance', newest: 'relevance', expiring: 'expiring', discount: 'discount', price_asc: 'price', price_desc: 'price_desc', unit_asc: 'unit',
+};
 
 // A stable empty list, so a missing /meta does not hand the filter sheet a new array every render.
 const NO_CATEGORIES: { id: string; label: string; full: string; offers: number }[] = [];
@@ -230,6 +241,13 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   }, [findKey, findAgain]);
   const finding = findKey !== '';
   const results = finding && found?.key === findKey ? found : null;
+  const foundOrder = FOUND_ORDER[sort];
+  const strong = useMemo(() => (typeof results?.strong === 'number' ? new Set(results.deals.slice(0, results.strong).map((d) => d.id)) : null), [results]);
+  const foundDeals = useMemo(() => sortDeals(results?.deals ?? [], foundOrder, strong), [results, foundOrder, strong]);
+  const split = useMemo(() => relatedFrom(foundDeals, foundOrder, strong), [foundDeals, foundOrder, strong]);
+  const ready = status === 'ready' ? list.deals : null;
+  const shown = useMemo(() => (finding ? (split === null ? foundDeals : foundDeals.slice(0, split)) : ready ?? []), [finding, split, foundDeals, ready]);
+  const apart = useMemo(() => dealsApart(shown), [shown]);
 
   // First page for the current filters. State changes only when the request settles.
   useEffect(() => {
@@ -380,11 +398,17 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
   const picked = filters.chains.length > 0 || filters.categories.length > 0;
   const sortPick = SORTS.find((x) => x.id === sort);
   const sortLabel = sortPick?.label ?? 'Δημοφιλή';
-  const sortShort = sortPick?.short ?? sortLabel;
+  const byMatch = finding && foundOrder === 'relevance';
+  const sortShort = byMatch ? 'Πιο σχετικά' : sortPick?.short ?? sortLabel;
 
   // The title names what the list shows: «Γάλα» (136), not its group (619).
   const at = nodesFor(tree, place);
-  const placeName = (at.leaf ?? at.sub ?? at.group)?.label;
+  // A store without that category today has no such branch: the title keeps the name
+  // it had, over «0 προσφορές», instead of turning into «Προσφορές» (testers r10).
+  const label = (place?.leaf ? at.leaf : place?.sub ? at.sub : at.group)?.label;
+  const [named, setNamed] = useState<{ place: string; label: string } | null>(null);
+  if (label && (named?.place !== placeK || named.label !== label)) setNamed({ place: placeK, label });
+  const placeName = label ?? (named?.place === placeK ? named.label : (at.sub ?? at.group)?.label);
   const header = (
     <View>
       <View style={styles.titleBlock}>
@@ -396,15 +420,16 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
             <Text style={styles.backText}>Όλες οι κατηγορίες</Text>
           </Pressable>
         ) : null}
-        {asPage ? null : <Text style={styles.h2}>{place && placeName && !finding ? placeName : 'Προσφορές'}</Text>}
+        {asPage ? null : <Text style={styles.h2} accessibilityRole="header">{place && placeName && !finding ? placeName : 'Προσφορές'}</Text>}
         {finding ? (
           results ? (
             <Text style={styles.sub} accessibilityLiveRegion="polite">
               {resultsLine({ query: typed, shown: results.deals.length, all: results.deals.length, more: foundMore(results), related: results.strong === 0 && results.deals.length > 0 })}
             </Text>
           ) : null
-        ) : total !== null ? (
-          <Text style={styles.sub}>{total.toLocaleString('el-GR')} προσφορές</Text>
+        ) : total !== null && status !== 'error' ? (
+          // While another list is on its way the line stays empty: it kept the old list's number.
+          <Text style={styles.sub}>{status === 'ready' ? countOf(total, 'προσφορά', 'προσφορές') : ' '}</Text>
         ) : null}
         {applied ? (
           <View style={styles.appliedRow}>
@@ -443,11 +468,11 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
           )}
         </>
       )}
-      <View style={[styles.pillRow, finding && { display: 'none' }]}>
-        <Pressable
+      <View style={[styles.pillRow, finding && !results?.deals.length && { display: 'none' }]}>
+        {finding ? null : <Pressable
           onPress={() => setSheet('filters')}
           accessibilityRole="button"
-          accessibilityLabel={nActive ? `Καταστήματα και είδη, ${nActive} επιλεγμένα` : 'Διάλεξε καταστήματα και είδη'}
+          accessibilityLabel={nActive ? `Καταστήματα και είδη, ${countOf(nActive, 'επιλεγμένο', 'επιλεγμένα')}` : 'Διάλεξε καταστήματα και είδη'}
           style={({ pressed }) => [styles.pill, nActive > 0 && styles.pillOn, pressed && { opacity: 0.85 }]}>
           <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={nActive ? '#fff' : C.ink} strokeWidth={2.2} strokeLinecap="round">
             <Path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
@@ -460,11 +485,11 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
               <Text style={[T.text.caption, { color: C.brand, fontFamily: Fonts.sans900 }]}>{nActive}</Text>
             </View>
           ) : null}
-        </Pressable>
+        </Pressable>}
         <Pressable
           onPress={() => setSheet('sort')}
           accessibilityRole="button"
-          accessibilityLabel={`Σειρά: ${sortLabel}`}
+          accessibilityLabel={`Σειρά: ${byMatch ? sortShort : sortLabel}`}
           style={({ pressed }) => [styles.pill, pressed && { opacity: 0.85 }]}>
           <Text style={[T.text.chip, { color: C.ink }]} numberOfLines={1}>
             {sortShort}
@@ -497,8 +522,8 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
     );
   } else if (status === 'error') {
     empty = (
-      <View style={styles.state}>
-        <Text style={styles.stateTitle}>Δεν φορτώθηκαν οι προσφορές</Text>
+      <View style={styles.state} accessibilityLiveRegion="polite">
+        <Text style={styles.stateTitle} accessibilityRole="alert">Δεν φορτώθηκαν οι προσφορές</Text>
         <Text style={styles.stateText}>Έλεγξε τη σύνδεσή σου στο ίντερνετ.</Text>
         <Pressable style={styles.button} onPress={retry} accessibilityRole="button">
           <Text style={styles.buttonText}>Δοκίμασε ξανά</Text>
@@ -526,15 +551,20 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
       ) : null}
       <FlatList
         ref={listRef}
-        data={finding ? (results?.deals ?? []) : status === 'ready' ? list.deals : []}
+        data={shown}
         keyExtractor={(d) => d.id}
         numColumns={2}
-        renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
+        renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} apart={apart.get(item.id)} />}
         columnWrapperStyle={styles.row}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         ListFooterComponent={
           <View style={styles.footer}>
+            {finding && split !== null ? (
+              <View style={styles.found}>
+                <RelatedDeals query={typed} deals={foundDeals.slice(split)} from={split} cardWidth={cardWidth} />
+              </View>
+            ) : null}
             {more === 'loading' ? <ActivityIndicator color={C.brandText} /> : null}
             {more === 'failed' && !finding && status === 'ready' ? (
               <View style={styles.moreFailed}>
@@ -557,6 +587,7 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         value={filters}
         chains={chains}
         place={place}
+        typed={finding ? typed : undefined}
         myChains={myChains}
         onClose={() => setSheet(null)}
         onApply={applyFilters}
@@ -579,7 +610,8 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     appliedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: Space[3], rowGap: 2, marginTop: 2 },
     applied: { ...T.text.body, color: C.ink, flexShrink: 1 },
     appliedClear: { ...T.text.body, color: C.brandText, fontFamily: Fonts.sans700, textDecorationLine: 'underline' },
-    pillRow: { flexDirection: 'row', gap: Space[2], paddingHorizontal: Space[4], paddingBottom: Space[3], alignItems: 'center' },
+    // wraps: with large letters the two pills do not fit side by side and the page slid sideways (Πέτρος, r10)
+    pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Space[2], paddingHorizontal: Space[4], paddingBottom: Space[3], alignItems: 'center' },
     pill: {
       minHeight: 48,
       flexDirection: 'row',
@@ -600,5 +632,6 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     button: { marginTop: Space[5], backgroundColor: C.brand, borderRadius: Radius.pill, paddingHorizontal: Space[6], minHeight: 52, justifyContent: 'center' },
     buttonText: { ...T.text.button, color: '#fff' },
     footer: { paddingVertical: Space[5] },
+    found: { paddingHorizontal: Space[4] },
     moreFailed: { alignItems: 'center', paddingHorizontal: Space[5] },
   });

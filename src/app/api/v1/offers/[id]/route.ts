@@ -21,7 +21,7 @@ import { isPriceForAll } from '@/lib/offer-kinds';
 import { toDealCard } from '@/lib/api/deal-card';
 import { ok, fail } from '@/lib/api/respond';
 import { browseLabels } from '@/lib/browse-tree';
-
+import { properWords } from '@/lib/proper-words';
 const Id = z.string().uuid();
 
 // Read straight from the database (one primary-key lookup). It was in
@@ -60,7 +60,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         // A loyalty-points offer is at the regular price: it is no offer period
         // on the chart and no «Σε προσφορά N φορές» (persona round 6, Νίκος).
         // Nor is a price only members pay (Lidl Plus).
-        offer: !isPriceForAll(offer.offerType) ? null : { price: Number(offer.discountedPrice), firstSeenAt: offer.validFrom, active },
+        offer: !isPriceForAll(offer.offerType) ? null : { price: Number(offer.discountedPrice), firstSeenAt: offer.validFrom, active, struck: offer.originalPrice == null ? null : Number(offer.originalPrice) },
       }),
       getSimilarOffers(id),
     ]);
@@ -96,7 +96,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         .filter((r) => r.rowType === 'shelf' || r.supermarket !== offer.supermarket)
         .map((r) =>
         r.rowType === 'shelf'
-          ? { type: 'shelf', chain: r.supermarket, price: r.price, recordedAt: r.recordedAt, checkedAt: r.checkedAt, name: r.name ?? null, code: r.code ?? null, ...(r.member ? { member: r.member } : {}) }
+          ? { type: 'shelf', chain: r.supermarket, price: r.price, recordedAt: r.recordedAt, checkedAt: r.checkedAt, name: r.name ? properWords(r.name) : null, code: r.code ?? null, ...(r.member ? { member: r.member } : {}) }
           : { type: 'offer', ...(r.member ? { member: r.member } : {}), deal: { ...toDealCard(r as never), ...(r.otherWeight ? { unit: null } : {}), ...(r.sizeNote ? { size: r.sizeNote } : {}) } },
       ),
       history,

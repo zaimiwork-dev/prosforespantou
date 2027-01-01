@@ -202,3 +202,13 @@ function samePieces(a: string | null | undefined, b: string | null | undefined):
   if ((single(b, sb) && packWord(foldSizes(a ?? ''))) || (single(a, sa) && packWord(foldSizes(b ?? '')))) return false;
   return pa === pb || (pa > 1 && pa === countAfterSize(b)) || (pb > 1 && pb === countAfterSize(a));
 }
+
+/**
+ * «650g +20% Δωρεάν Προϊόν» → «650g +130g Δωρεάν Προϊόν», for the AI that compares names: it
+ * called that and «650gr +130gr Δωρεάν» two products, and the same chicken breast was 9,85 € and
+ * «φθηνότερο» at one store while the app had it at 8,60 € (persona test r11, 2027-01-01).
+ */
+export const giftInGrams = (name: string): string => name.replace(
+  /(\d{2,4}) ?(g|gr|γρ|ml)(\.?)( ?\(?\+) ?(\d{1,2}) ?%(?= ?(?:δωρ|free|επιπλ))/iu,
+  (_, size, unit, dot, plus, part) => `${size}${unit}${dot}${plus}${Math.round(Number(size) * Number(part) / 100)}${unit}`,
+);

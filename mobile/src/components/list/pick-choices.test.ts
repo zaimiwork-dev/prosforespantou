@@ -82,6 +82,14 @@ describe('noteQuery («γάλα x3», Γιώργος round 7)', () => {
     expect(noteQuery('10 αυγά x2')).toEqual({ query: '10 αυγά', quantity: 2 });
     expect(noteQuery('6 μπύρες')).toEqual({ query: 'μπύρες', quantity: 6 });
   });
+  it('«γάλα 2» is two milks, «πάνες 5» is a size (Νίκος, r10)', () => {
+    expect(noteQuery('γάλα 2')).toEqual({ query: 'γάλα', quantity: 2 });
+    expect(noteQuery('ψωμί τοστ 2')).toEqual({ query: 'ψωμί τοστ', quantity: 2 });
+    expect(noteQuery('πάνες 5')).toEqual({ query: 'πάνες 5', quantity: null });
+    expect(noteQuery('μακαρόνια 6')).toEqual({ query: 'μακαρόνια 6', quantity: null });
+    expect(noteQuery('αυγά 6')).toEqual({ query: 'αυγά 6', quantity: null });
+    expect(noteQuery('βρεφικό γάλα 2')).toEqual({ query: 'βρεφικό γάλα 2', quantity: null });
+  });
   it('leaves sizes and plain words alone', () => {
     expect(noteQuery('2 λίτρα γάλα')).toEqual({ query: '2 λίτρα γάλα', quantity: null });
     expect(noteQuery('2 κιλά πατάτες')).toEqual({ query: '2 κιλά πατάτες', quantity: null });

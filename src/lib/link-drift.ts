@@ -9,6 +9,7 @@
 // The rule is deliberately narrow: only a variant/size change on a side
 // counts as drift (a store rewording its name does not), and the link is
 // switched off only when the CURRENT names are no longer comparable either.
+import { makersMeet } from './makers-meet.ts';
 import { areComparableNames, quantityConflict, variantConflict } from './offer-similarity.ts';
 
 // Links a person checked, or a GTIN proved: never switched off here. The
@@ -28,4 +29,14 @@ export function linkDrifted(link: DriftLink, currentA: string | null | undefined
   if (DRIFT_EXEMPT_MODELS.has(link.model)) return false;
   if (!nameDrifted(link.nameA, currentA) && !nameDrifted(link.nameB, currentB)) return false;
   return !areComparableNames(currentA || link.nameA, currentB || link.nameB);
+}
+
+/**
+ * A link only the free AI judge made, of two makers (lib/makers-meet). Not a proof that they
+ * differ (a maker may stand beside its own brand), so the guard writes «unsure»: no comparison
+ * either way. Two makers then and now: «Nestle» was «Nestle» when judged, the store writes
+ * «Gerber» today, and the link is right.
+ */
+export function joinsTwoMakers(link: DriftLink, currentA: string | null | undefined, currentB: string | null | undefined): boolean {
+  return link.model.startsWith('openai/') && !makersMeet(link.nameA, link.nameB) && !makersMeet(currentA || link.nameA, currentB || link.nameB);
 }

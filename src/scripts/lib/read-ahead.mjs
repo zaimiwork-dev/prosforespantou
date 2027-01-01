@@ -36,7 +36,7 @@ export async function readAhead(prisma, items, { chain, source, barcodeOf }, ret
   const [offerRows, snapshotRows] = await Promise.all([
     retry('part: offers', () => prisma.discount.findMany({
       where: { supermarket: chain, source, OR: [{ chainItemcode: { in: codes } }, { productId: { in: productIds } }] },
-      select: { id: true, chainItemcode: true, productId: true, discountedPrice: true, isActive: true, updatedAt: true, createdAt: true, clickCount: true } })),
+      select: { id: true, chainItemcode: true, productId: true, discountedPrice: true, isActive: true, updatedAt: true } })),
     fetchLatestRows(prisma, chain, productIds, retry, 'part: snapshots'),
   ]);
   const offers = new Map(offerRows.map((r) => [r.id, r]));

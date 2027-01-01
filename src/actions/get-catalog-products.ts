@@ -4,7 +4,7 @@ import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { unstable_cache } from 'next/cache';
 import { z } from 'zod';
-import { recallCatalogSearch, rankCatalogRows } from '@/lib/catalog-search';
+import { recallCatalogSearch, rankCatalogRows, searchedAsShown } from '@/lib/catalog-search';
 import { onceAtATime } from '@/lib/in-flight';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
@@ -13,7 +13,7 @@ import { getDealCounts } from '@/actions/get-deal-counts';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
 import { loadItemPrices } from '@/lib/list-prices';
-import { storedSize } from '@/lib/pack-info';
+import { shownSize, storedSize } from '@/lib/pack-info';
 
 // Browse the FULL catalog (every Product we hold), not just offers. Current
 // offers rank first; non-offer products remain available for deeper browsing /
@@ -40,6 +40,8 @@ const InputSchema = z.object({
     sub: z.string().regex(/^[a-z]{2,20}$/).optional(),
     leaf: z.string().regex(/^[a-z]{2,20}$/).optional(),
   }).optional(),
+  // Also say which products without an offer of their own are on offer at another store.
+  elsewhere: z.boolean().optional().default(false),
 });
 
 // Products a search ranks: the same for every page. It used to grow with the
@@ -85,6 +87,8 @@ export type CatalogProduct = {
   // opens a page with its prices at each store and «Ειδοποίησέ με», on offer or
   // not) → /item/<chain>/<code>. null only for a product with no store item.
   item: null | { chain: string; code: string };
+  // No offer on this record, but the same product is on offer at another store (`elsewhere`).
+  elsewhere?: { price: number; supermarket: string; offerId: string };
 };
 
 // How many products with a photo we hold, in all and per store. Counting them
@@ -123,7 +127,7 @@ function mapRows(rows: any[]): CatalogProduct[] {
     id: p.id,
     name: p.name,
     brand: p.brand,
-    unitInfo: storedSize(p.unitInfo),
+    unitInfo: storedSize(p.unitInfo) && shownSize(p.name, p.unitInfo),
     imageUrl: p.imageUrl,
     supermarket: p.supermarket,
     offer: p.discounts[0] ? { ...p.discounts[0], category: departmentOf(p.browseCat, p.browseSub, p.discounts[0].category) } : null,
@@ -164,18 +168,24 @@ async function attachItems(products: CatalogProduct[], chains?: string[]): Promi
 // Still no price: the item's confirmed links at other stores (lib/list-prices
 // loadItemPrices — the same rows its product page shows). Search said «Δεν
 // έχουμε σημερινή τιμή» for a milk whose page showed 1,82 € at ΑΒ (round 4).
-async function attachLinkedPrices(products: CatalogProduct[], chains?: string[]): Promise<CatalogProduct[]> {
-  const need = products.filter((p) => !p.offer && !p.shelf && p.item);
+// `elsewhere`: also the lowest offer another store has on the same product. A row said «Δεν είναι
+// σε προσφορά» for a Sensodyne whose own page showed it on offer at Σκλαβενίτης (persona test r11,
+// Δέσποινα; 12 of 61 such rows, 2027-01-01).
+async function attachLinkedPrices(products: CatalogProduct[], chains?: string[], elsewhere = false): Promise<CatalogProduct[]> {
+  const need = products.filter((p) => !p.offer && (elsewhere || !p.shelf) && p.item);
   if (need.length === 0) return products;
   const prices = await loadItemPrices(prisma as never, need.map((p) => p.item!));
   // The date the tile prints: when that store's prices were last read (as on
   // the comparison sheet), not the moment of this visit.
   const readOn = await loadFreshShelfChains(prisma);
   for (const p of need) {
-    const pts = (prices[`${p.item!.chain}#${p.item!.code}`]?.points ?? [])
-      .filter((x) => x.kind === 'shelf' && readOn.has(x.chain) && (!chains?.length || chains.includes(x.chain)))
+    const all = (prices[`${p.item!.chain}#${p.item!.code}`]?.points ?? [])
+      .filter((x) => !chains?.length || chains.includes(x.chain))
       .sort((a, b) => a.price - b.price);
-    if (pts[0]) p.shelf = { price: pts[0].price, recordedAt: readOn.get(pts[0].chain)!, supermarket: pts[0].chain };
+    const offer = elsewhere ? all.find((x) => x.kind === 'offer' && x.offerId) : undefined;
+    if (offer) p.elsewhere = { price: offer.price, supermarket: offer.chain, offerId: offer.offerId! };
+    const pts = all.filter((x) => x.kind === 'shelf' && readOn.has(x.chain));
+    if (pts[0] && !p.shelf) p.shelf = { price: pts[0].price, recordedAt: readOn.get(pts[0].chain)!, supermarket: pts[0].chain };
   }
   return products;
 }
@@ -243,11 +253,11 @@ async function attachShelfPrices(products: CatalogProduct[], chains?: string[]):
   return products;
 }
 
-export async function getCatalogProducts(rawInput: unknown): Promise<{ products: CatalogProduct[]; total: number }> {
+export async function getCatalogProducts(rawInput: unknown): Promise<{ products: CatalogProduct[]; total: number; searchedAs?: string | null }> {
   return await Sentry.withServerActionInstrumentation('getCatalogProducts', { recordResponse: true }, async () => {
     const parsed = InputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) return { products: [], total: 0 };
-    const { search, limit, offset, mode, scope, category, supermarket, chains, browse } = parsed.data;
+    const { search, limit, offset, mode, scope, category, supermarket, chains, browse, elsewhere } = parsed.data;
     const now = new Date();
 
     const q = search.trim();
@@ -278,6 +288,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
         updatedAt: true,
         browseCat: true,
         browseSub: true,
+        browseLeaf: true,
         // Hottest CURRENT offer for this product, if any — the only price we
         // promote in the catalog.
         discounts: {
@@ -314,7 +325,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
       if (q) {
         // One letter matches nothing in the ranking: do not read products to find that out.
         if (q.length < 2) return { products: [], total: 0 };
-        const { ids, queries } = await recallCatalogSearch(q, { scope, mode, supermarket, chains, candidateLimit: SEARCH_CANDIDATES });
+        const { ids, queries, searchedAs } = await recallCatalogSearch(q, { scope, mode, supermarket, chains, candidateLimit: SEARCH_CANDIDATES });
         if (ids.length === 0) return { products: [], total: 0 };
 
         const rows = await prisma.product.findMany({
@@ -328,9 +339,9 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
 
         const onPage = scored.slice(offset, offset + limit);
         const page = onPage.map((x) => x.p);
-        const strong = new Set(onPage.filter((x) => x.strong).map((x) => x.p.id));
-        const products = await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(page), chains), chains), chains);
-        return { products: products.map((p) => ({ ...p, strong: strong.has(p.id) })), total: scored.length };
+        const strong = new Set(onPage.filter((x) => x.strong && !searchedAs).map((x) => x.p.id));
+        const products = await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(page), chains), chains), chains, elsewhere);
+        return { products: products.map((p) => ({ ...p, strong: strong.has(p.id) })), total: scored.length, searchedAs: searchedAsShown(q, searchedAs) };
       }
 
       if (browse) {
@@ -374,7 +385,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
           take -= got.length;
           skip = 0;
         }
-        return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), chains), total };
+        return { products: await attachLinkedPrices(await attachItems(await attachShelfPrices(mapRows(rows), chains), chains), chains, elsewhere), total };
       }
 
       const baseWhere = compactWhere(baseParts);

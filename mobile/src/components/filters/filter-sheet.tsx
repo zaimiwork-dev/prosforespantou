@@ -19,7 +19,7 @@ export const SORTS: { id: DealSort; label: string; short?: string }[] = [
   { id: 'discount', label: 'Μεγαλύτερη έκπτωση' },
   { id: 'price_asc', label: 'Τιμή: χαμηλή → υψηλή' },
   // Per kilo, not per pack (persona round 6, Κώστας); same words as search.
-  { id: 'unit_asc', label: 'Φθηνότερο ανά κιλό, λίτρο ή τεμάχιο', short: 'Φθηνότερο ανά κιλό' },
+  { id: 'unit_asc', label: 'Φθηνότερο ανά κιλό, λίτρο ή τεμάχιο', short: 'Τιμή ανά κιλό' },
   { id: 'price_desc', label: 'Τιμή: υψηλή → χαμηλή' },
   { id: 'newest', label: 'Νεότερες' },
 ];
@@ -54,6 +54,7 @@ export function FilterSheet({
   value,
   chains,
   place,
+  typed,
   myChains,
   onClose,
   onApply,
@@ -63,13 +64,15 @@ export function FilterSheet({
   value: Filters;
   chains: Chain[];
   place: BrowseBranch | null;
+  // Words typed over the list: the button counts no offers then, they are not all shown.
+  typed?: string;
   myChains: string[];
   onClose: () => void;
   onApply: (f: Filters) => void;
 }) {
   // The body mounts on open, so its draft always starts from the applied filters.
   return visible ? (
-    <SheetBody focus={focus} initial={value} chains={chains} place={place} myChains={myChains} onClose={onClose} onApply={onApply} />
+    <SheetBody focus={focus} initial={value} chains={chains} place={place} typed={typed} myChains={myChains} onClose={onClose} onApply={onApply} />
   ) : null;
 }
 
@@ -78,6 +81,7 @@ function SheetBody({
   initial,
   chains,
   place,
+  typed,
   myChains,
   onClose,
   onApply,
@@ -86,6 +90,8 @@ function SheetBody({
   initial: Filters;
   chains: Chain[];
   place: BrowseBranch | null;
+  // Words typed over the list: the button counts no offers then, they are not all shown.
+  typed?: string;
   myChains: string[];
   onClose: () => void;
   onApply: (f: Filters) => void;
@@ -137,7 +143,7 @@ function SheetBody({
   const total = settled ? count.n : null;
 
   const hasAny = activeCount(draft, myChains) > 0 || draft.sort !== 'hot';
-  const label = !settled ? 'Φόρτωση…' : total === null ? 'Δες τις προσφορές' : total === 0 ? 'Καμία προσφορά' : `Δες ${total.toLocaleString('el-GR')} προσφορές`;
+  const label = typed ? `Δες προσφορές για «${typed}»` : !settled ? 'Φόρτωση…' : total === null ? 'Δες τις προσφορές' : total === 0 ? 'Καμία προσφορά' : `Δες ${total.toLocaleString('el-GR')} προσφορές`;
 
   const tiles = [
     myChains.length ? (
@@ -203,7 +209,7 @@ function SheetBody({
                 onPress={() => close(() => onApply(draft))}
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.apply, pressed && { opacity: 0.85 }]}>
-                <Text style={[T.text.button, { color: '#fff' }]}>{label}</Text>
+                <Text style={[T.text.button, { color: '#fff', textAlign: 'center' }]}>{label}</Text>
               </Pressable>
             </View>
           </SafeAreaView>

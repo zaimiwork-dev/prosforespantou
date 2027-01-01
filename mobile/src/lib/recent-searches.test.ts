@@ -37,6 +37,15 @@ describe('recent searches', () => {
     expect(useRecentSearches()).toEqual(['γάλα', 'ψωμί']);
   });
 
+  it('clearing hands back the way to undo it', async () => {
+    await rememberSearch('γάλα');
+    await rememberSearch('ψωμί');
+    const undo = await clearRecentSearches();
+    expect(useRecentSearches()).toEqual([]);
+    await undo();
+    expect(useRecentSearches()).toEqual(['ψωμί', 'γάλα']);
+  });
+
   it('keeps at most 10', async () => {
     for (let i = 0; i < 14; i++) await rememberSearch(`q${i}`);
     const list = useRecentSearches();

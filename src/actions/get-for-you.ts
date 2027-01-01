@@ -9,6 +9,7 @@ import * as Sentry from '@sentry/nextjs';
 import { CARD_COLUMNS } from '@/lib/api/deal-card';
 import { offerCategory } from '@/lib/display-category';
 import { browseType } from '@/lib/browse-tree';
+import { familyKey } from '@/lib/deal-family';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { forYouPool } from '@/lib/for-you-index';
 import {
@@ -17,6 +18,7 @@ import {
   resolveItems,
   type Candidate,
   type ForYouRequestT,
+  type Hidden,
   type Known,
 } from '@/lib/for-you';
 
@@ -32,25 +34,31 @@ export async function getForYou(input: ForYouRequestT) {
       byOffer.set(c.id, c);
       if (c.productId && !byProduct.has(c.productId)) byProduct.set(c.productId, c);
     }
-    const known = (c: Candidate): Known => ({ productId: c.productId, brand: c.brand, type: c.type, category: c.category });
-    const extraProduct = new Map<string, Known>();
+    const known = (c: Candidate): Known => ({ productId: c.productId, brand: c.brand, type: c.type, category: c.category, fit: c.fit });
+    const extraProduct = new Map<string, Known & { maker: string | null }>();
     const extraOffer = new Map<string, Known>();
-    const needProducts = [...new Set(input.items.map((i) => i.productId).filter((p): p is string => !!p && !byProduct.has(p)))];
+    // «×» sends away a product (or an offer without one): no longer on offer, it is read too.
+    const away = input.hidden ?? [];
+    const needProducts = [...new Set([...input.items.map((i) => i.productId), ...away.filter((h) => !byOffer.has(h))].filter((p): p is string => !!p && !byProduct.has(p)))];
     const needOffers = [...new Set(input.items.map((i) => i.offerId).filter((o): o is string => !!o && !byOffer.has(o)))];
     const uuid = /^[0-9a-f-]{36}$/i;
     const [prods, offers] = await Promise.all([
-      needProducts.length ? prisma.product.findMany({ where: { id: { in: needProducts.filter((p) => uuid.test(p)) } }, select: { id: true, brand: true, browseCat: true, browseSub: true, browseLeaf: true } }) : [],
+      needProducts.length ? prisma.product.findMany({ where: { id: { in: needProducts.filter((p) => uuid.test(p)) } }, select: { id: true, name: true, brand: true, browseCat: true, browseSub: true, browseLeaf: true } }) : [],
       needOffers.length ? prisma.discount.findMany({ where: { id: { in: needOffers.filter((o) => uuid.test(o)) } }, select: { id: true, productId: true, productName: true, category: true, product: { select: { brand: true, browseCat: true, browseSub: true } } } }) : [],
     ]);
     for (const p of prods) {
       const t = p.browseCat && p.browseSub ? browseType({ cat: p.browseCat, sub: p.browseSub, leaf: p.browseLeaf }) : null;
-      extraProduct.set(p.id, { productId: p.id, brand: p.brand, type: t?.key ?? null, category: null });
+      extraProduct.set(p.id, { productId: p.id, brand: p.brand, type: t?.key ?? null, category: null, maker: familyKey(p.brand) ?? familyKey(p.name) });
     }
     for (const o of offers) extraOffer.set(o.id, { productId: o.productId, brand: o.product?.brand ?? null, type: null, category: offerCategory(o) });
 
     const items = resolveItems(input.items, {
       product: (p) => (byProduct.has(p) ? known(byProduct.get(p)!) : extraProduct.get(p)),
       offer: (o) => (byOffer.has(o) ? known(byOffer.get(o)!) : extraOffer.get(o)),
+    });
+    const hidden = away.flatMap((id): Hidden[] => {
+      const h = byProduct.get(id) ?? byOffer.get(id) ?? extraProduct.get(id);
+      return h ? [{ maker: h.maker ?? null, type: h.type }] : [];
     });
     const result = rankForYou({
       items,
@@ -62,6 +70,7 @@ export async function getForYou(input: ForYouRequestT) {
       limit: input.limit,
       fill: input.fill,
       shown: input.shown,
+      hidden,
     });
     if (result.picks.length === 0) return { rows: [], features: [], personal: 0, reason: result.reason ?? ('not-enough-data' as const) };
 

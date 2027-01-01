@@ -208,7 +208,7 @@ export default function BrowseScreen() {
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ title, headerTitleStyle: { fontFamily: Fonts.sans700, fontSize: T.title, color: C.ink } }} />
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
         <SearchField
           value={text}
           onChangeText={setText}

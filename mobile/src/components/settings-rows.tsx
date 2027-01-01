@@ -119,7 +119,7 @@ export function RadioRow({ icon, title, selected, onPress }: { icon?: IconComp; 
     <Pressable
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityState={{ selected }}
+      accessibilityState={{ checked: selected }}
       style={({ pressed }) => [s.row, pressed && s.pressed]}>
       <IconBox icon={icon} />
       <Text style={[T.text.body, s.rowTitle, { color: T.c.ink }, selected && { fontFamily: Fonts.sans700 }]}>{title}</Text>

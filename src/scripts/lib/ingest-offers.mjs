@@ -9,7 +9,8 @@
 
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
-import { computeHotScore } from '../../lib/hotness.ts';
+import { estimateHotScore } from '../../lib/hotness.ts';
+import { displayedSaving } from '../../lib/displayed-saving.ts';
 import { alertMatchesDiscount } from '../../lib/alert-match.ts';
 import { categorizeForChain, hasChainMap } from '../../lib/categories.ts';
 import { isPriceForAll } from '../../lib/offer-kinds.ts';
@@ -337,22 +338,24 @@ function offerData(item, productId, storeId, chain, source, now, unmappedLabels)
   };
 }
 
-// hotScore at write time uses clicks=0 for new rows or the existing lifetime
-// clickCount on update; the daily recompute cron is the authoritative pass.
-const hotScoreOf = (data, existing, now) => computeHotScore({
+// An offer's place in the lists is worked out for all of them together
+// (recompute-hotness, every night and after the morning imports). Here only one that
+// was not on sale a moment ago gets a number, a middling one; the rest keep theirs.
+const hotScoreOf = (data, existing, now) => (existing?.isActive ? undefined : estimateHotScore({
   productName: data.productName,
   description: data.description,
-  discountPercent: data.discountPercent,
-  createdAt: existing ? existing.createdAt : now,
-  clicks: existing ? existing.clickCount : 0,
-});
+  category: data.category,
+  saving: displayedSaving(data),
+  createdAt: now,
+  now,
+}));
 
 // Everything this run saw unchanged, saved in bulk (lib/unchanged-offers).
 // Returns the items it saved; the rest go one by one.
 async function writeUnchanged(prisma, items, mappings, storeId, chain, source, unmappedLabels) {
   const live = await withDbRetry('live offers', () => prisma.discount.findMany({
     where: { supermarket: chain, source, isActive: true, productId: { not: null }, chainItemcode: { not: null } },
-    select: { id: true, chainItemcode: true, productId: true, discountedPrice: true, isActive: true, storeId: true, createdAt: true, clickCount: true } }));
+    select: { id: true, chainItemcode: true, productId: true, discountedPrice: true, isActive: true, storeId: true } }));
   const unproven = [...new Set(items
     .filter((it) => it.chainItemcode != null && mappings.has(String(it.chainItemcode)) && mappings.get(String(it.chainItemcode)).matchedVia !== 'barcode')
     .map((it) => matchableBarcode(it.barcode)).filter(Boolean))];
@@ -371,10 +374,9 @@ async function writeUnchanged(prisma, items, mappings, storeId, chain, source, u
     },
   });
   const now = new Date();
-  const rows = picked.map(({ item, row }) => {
-    const data = offerData(item, row.productId, storeId, chain, source, now, unmappedLabels);
-    return { id: row.id, productId: row.productId, data: { ...data, hotScore: hotScoreOf(data, row, now) } };
-  });
+  const rows = picked.map(({ item, row }) => ({
+    id: row.id, productId: row.productId, data: offerData(item, row.productId, storeId, chain, source, now, unmappedLabels),
+  }));
   const written = await saveUnchanged(prisma, rows, withDbRetry);
   return picked.filter(({ row }) => written.has(row.id)).map(({ item, row }) => ({ item, productId: row.productId }));
 }

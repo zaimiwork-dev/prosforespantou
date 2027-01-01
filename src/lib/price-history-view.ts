@@ -35,6 +35,8 @@ export const MIN_CHART_DAYS = 7;
 // «Η χαμηλότερη τιμή από …» is a claim about a stretch of time; on a few
 // days of data it is true and misleading («lowest since November» on 22 Nov).
 export const MIN_LOWEST_CLAIM_DAYS = 28;
+// «Συνήθως» is a claim about most days: with fewer read than this it is not made.
+export const MIN_USUAL_DAYS = 14;
 
 export type ViewKind = 'none' | 'thin' | 'unreliable' | 'chart';
 export function viewKind(t: PriceTimeline | undefined | null, now: number = Date.now()): ViewKind {
@@ -264,6 +266,22 @@ export function offerHabit(t: PriceTimeline, now: number): { times: number; most
   return { times, mostly: mostlyIn('3M') && mostlyIn('ALL') };
 }
 
+/**
+ * «Συνήθως X» only when the line shows X on most of the days we have a reading
+ * of, for the last three months and for the whole of it. A regular price that
+ * rose six weeks ago, or one the item is rarely sold at, is its «κανονική τιμή»:
+ * «Συνήθως 1,65 €» stood over a bread that was 1,59 € from June to November
+ * (persona test r10, Αλέξανδρος).
+ */
+export function isMostlyAt(t: PriceTimeline, price: number, now: number): boolean {
+  return (['3M', 'ALL'] as const).every((range) => {
+    const read = payLine(t, domainFor(t, range, now)).filter((s) => !s.estimate);
+    const days = (list: PaySegment[]) => list.reduce((sum, s) => sum + (s.to - s.from), 0) / DAY;
+    const at = days(read.filter((s) => Math.abs(s.price - price) < EPS));
+    return at >= MIN_USUAL_DAYS && at > days(read) / 2;
+  });
+}
+
 /** The segment's x span, at least `minPx` wide so a one-day offer stays visible. */
 export function segmentX(s: PaySegment, x: (t: number) => number, minPx = 3): { x0: number; x1: number } {
   const x0 = x(s.from);
@@ -325,33 +343,43 @@ export type Headline = {
  * The lead of the price history, in the words a shopper would use (owner
  * 2026-11-22). Read top to bottom it answers: is today's price good, what does
  * it normally cost, does it often go on offer.
+ * `shown` is the price on the page. A price for card members is not in the
+ * history: «χαμηλότερη 0,79 €» stood on a page selling at 0,69 € (Lidl Plus), so
+ * nothing is called the lowest when the page itself is lower.
  */
-export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.now()): Headline {
+export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.now(), shown?: number | null): Headline {
   const s = t.stats;
+  const beaten = shown != null && s.lowest != null && shown < s.lowest.price - EPS;
+  const lowest = beaten ? null : s.lowest;
   const longEnough = t.since != null && now - ms(t.since) >= MIN_LOWEST_CLAIM_DAYS * DAY;
-  const pill = s.currentIsLowest && t.since && longEnough ? `Η χαμηλότερη τιμή από τον ${formatMonthFrom(t.since, now)}` : null;
+  const pill = !beaten && s.currentIsLowest && t.since && longEnough ? `Η χαμηλότερη τιμή από τον ${formatMonthFrom(t.since, now)}` : null;
 
   const parts: string[] = [];
   const usual = s.shelfUsual ?? s.shelfNow;
   const { times, mostly } = offerHabit(t, now);
-  if (usual != null) parts.push(`${mostly ? 'Κανονική τιμή' : 'Συνήθως'} ${fmt(usual)}.`);
+  if (usual != null) parts.push(`${!mostly && isMostlyAt(t, usual, now) ? 'Συνήθως' : 'Κανονική τιμή'} ${fmt(usual)}.`);
 
   // Each claim dates from ITS OWN first observation (lead review 2026-11-13:
   // an offer seen in April must not date a shelf move first read in November).
   const promoSince = t.promos[0]?.at;
   const shelfSince = t.shelf[0]?.from;
-  const low = s.lowest && !pill && (usual == null || s.lowest.price < usual - EPS) ? `, με χαμηλότερη τιμή ${fmt(s.lowest.price)}` : '';
+  const low = lowest && !pill && (usual == null || lowest.price < usual - EPS) ? lowest : null;
+  const withLow = low ? `, με χαμηλότερη τιμή ${fmt(low.price)}` : '';
+  const seenLow = low ? `Χαμηλότερη που έχουμε δει: ${fmt(low.price)} (${formatDay(low.at, now)}).` : null;
   if (mostly) {
-    parts.push(`Τις περισσότερες μέρες είναι σε προσφορά${low}.`);
+    parts.push(`Τις περισσότερες μέρες είναι σε προσφορά${withLow}.`);
   } else if (times >= 2 && promoSince) {
-    parts.push(`Σε προσφορά ${times} φορές από τον ${formatMonthFrom(promoSince, now)}${low}.`);
+    // «από τον Νοέμβριο, με χαμηλότερη 4,79 €» dated a price of August.
+    const before = low != null && ms(low.at) < ms(promoSince) - DAY;
+    parts.push(`Σε προσφορά ${times} φορές από τον ${formatMonthFrom(promoSince, now)}${before ? '' : withLow}.`);
+    if (before && seenLow) parts.push(seenLow);
   } else if (s.shelfChangePct != null && Math.abs(s.shelfChangePct) >= 1 && shelfSince) {
     const up = s.shelfChangePct > 0;
     parts.push(`Η κανονική τιμή ${up ? 'ανέβηκε' : 'έπεσε'} ${Math.round(Math.abs(s.shelfChangePct))}% από τον ${formatMonthFrom(shelfSince, now)}.`);
   } else if (t.shelf.length > 0 && s.shelfChanges === 0 && shelfSince && now - ms(shelfSince) >= 14 * DAY) {
     parts.push(`Η κανονική τιμή δεν έχει αλλάξει από τον ${formatMonthFrom(shelfSince, now)}.`);
-  } else if (s.lowest && !s.currentIsLowest && (usual == null || s.lowest.price < usual - EPS) && (s.currentPrice == null || s.lowest.price < s.currentPrice - EPS)) {
-    parts.push(`Χαμηλότερη που έχουμε δει: ${fmt(s.lowest.price)} (${formatDay(s.lowest.at, now)}).`);
+  } else if (seenLow && !s.currentIsLowest && (s.currentPrice == null || low!.price < s.currentPrice - EPS)) {
+    parts.push(seenLow);
   }
 
   return { pill, sentence: parts.length ? parts.join(' ') : null };
@@ -399,8 +427,8 @@ export const footnote = (t: PriceTimeline, now: number = Date.now()) =>
   t.since ? `Παρακολουθούμε την τιμή από τις ${formatDay(t.since, now)}.` : null;
 
 /** One sentence for the screen reader: the words, not the picture. */
-export function chartLabel(t: PriceTimeline, fmt: PriceFmt, now: number = Date.now()): string {
-  const h = headlineFor(t, fmt, now);
+export function chartLabel(t: PriceTimeline, fmt: PriceFmt, now: number = Date.now(), shown?: number | null): string {
+  const h = headlineFor(t, fmt, now, shown);
   return ['Ιστορικό τιμής.', h.pill ? `${h.pill}.` : '', h.sentence ?? '', footnote(t, now) ?? ''].filter(Boolean).join(' ');
 }
 

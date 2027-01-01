@@ -9,7 +9,7 @@ import { hideFromForYou, unhideFromForYou } from '@/lib/for-you';
 import { DealCardCompact } from '@/components/deal-card-compact';
 import { Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
-export function ForYouCard({ deal, width, position, hidden }: { deal: DealCard; width: number; position: number; hidden: boolean }) {
+export function ForYouCard({ deal, width, position, hidden, apart }: { deal: DealCard; width: number; position: number; hidden: boolean; apart?: readonly number[] }) {
   const T = useType();
   const s = useMemo(() => makeStyles(T), [T]);
   if (hidden) {
@@ -26,7 +26,7 @@ export function ForYouCard({ deal, width, position, hidden }: { deal: DealCard; 
       </View>
     );
   }
-  return <DealCardCompact deal={deal} width={width} position={position} source="for_you" feed={{ onHide: () => hideFromForYou(deal) }} />;
+  return <DealCardCompact deal={deal} width={width} position={position} source="for_you" feed={{ onHide: () => hideFromForYou(deal) }} apart={apart} />;
 }
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>

@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => { process.env.PACE_MS = '0'; process.env.JITTER_MS = '0'; });
-const { buyMoreSticker, collectMasoutisOffers, soldByWeight, toOfferItem } = await import('./masoutis.mjs');
+const ended = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('../../lib/prisma.ts', () => ({ default: { $executeRaw: async (sql: TemplateStringsArray) => { ended.calls.push(sql.join('?')); return 3083; } } }));
+vi.mock('../lib/revalidate-site.mjs', () => ({ revalidateSite: async () => {} }));
+vi.mock('../lib/polite-http.mjs', async (real) => ({ ...(await real<object>()), pace: async () => {} }));
+const { buyMoreSticker, collectMasoutisOffers, leafletIsOver, runMasoutisAdapter, soldByWeight, toOfferItem } = await import('./masoutis.mjs');
 
 // Fields of real rows (2026-12-22).
 const row = (r: Record<string, unknown>) => ({ Itemcode: 1, Discount: 'μόνo', IfWeight: false, ...r });
@@ -43,8 +47,9 @@ describe('Μασούτης: the lists of the shop', () => {
   const NACHOS = { Itemcode: 900, ItemDescr: 'Nachos 225gr', PosPrice: 2.2, StartPrice: 2.2, Discount: '2+1 ΔΩΡΟ (ΟΜΟΙΑ) (επιλέξτε 3)' };
   const rows = (n: number, total: unknown, from = 1) => Array.from({ length: n }, (_, i) => row({ Itemcode: from + i, ItemDescr: `Είδος ${from + i}`, PosPrice: 1, StartPrice: 1, PassKey: total }));
   // What the shop answers: { '<list>': [page 1, page 2, …] }.
-  const shop = (lists: Record<string, unknown[]>) => vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+  const shop = (lists: Record<string, unknown[]>, leaflets: unknown = []) => vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
     if (String(url).endsWith('/GetCred')) return Response.json({ Uid: 'u', Usl: 's', Key: 'k' });
+    if (String(url).endsWith('/GetAllPromoWithImages')) return Response.json(leaflets);
     const { Itemcode, IfWeight } = JSON.parse(init?.body ?? '{}');
     return Response.json(lists[Itemcode]?.[Number(IfWeight) - 1] ?? null);
   });
@@ -77,6 +82,26 @@ describe('Μασούτης: the lists of the shop', () => {
     await expect(read('leaflet')).rejects.toThrow('list 0,2 is empty');
     shop({ '0,1': [{ Message: 'error' }] });
     await expect(read('web')).rejects.toThrow('no list but');
+  });
+  // 1 January 2027: the leaflet ended at midnight, and 3,083 of its prices stayed in the app.
+  it('a leaflet that is over takes its offers with it; a shop that does not answer takes none', async () => {
+    const run = (over = {}) => runMasoutisAdapter({ source: 'leaflet', log: () => {}, ...over });
+    const WINE = [{ PromoID: '412', Descr: 'Χριστουγεννιάτικη Κάβα 2026', ToDate: '06/01/2027', PromoType: 'Φυλλάδιο' }];
+    shop({ '0,1': [rows(50, 460)] }, WINE);
+    expect(await leafletIsOver({}, { log: () => {} })).toBe(true);
+    await expect(run({ dryRun: true })).rejects.toThrow('list 0,2 is empty');
+    await expect(run({ limit: 5 })).rejects.toThrow('list 0,2 is empty');
+    expect(ended.calls).toEqual([]);
+    await expect(run()).rejects.toThrow('the leaflet is over (3083 offers ended)');
+    expect(ended.calls).toEqual([expect.stringContaining("source = 'leaflet' AND is_active")]);
+    // Nothing of the week, no leaflets named, or the list is back a minute later: not over.
+    shop({}, WINE);
+    await expect(run()).rejects.toThrow('list 0,2 is empty');
+    shop({ '0,1': [rows(50, 460)] }, []);
+    await expect(run()).rejects.toThrow('list 0,2 is empty');
+    shop({ '0,1': [rows(50, 460)], '0,2': [rows(50, 3000)] }, WINE);
+    expect(await leafletIsOver({}, { log: () => {} })).toBe(false);
+    expect(ended.calls).toHaveLength(1);
   });
   it('a run with a limit never ends offers', async () => {
     shop({ '0,1': [rows(50, 60), rows(10, 60, 51)] });

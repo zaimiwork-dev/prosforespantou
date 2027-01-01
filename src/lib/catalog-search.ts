@@ -9,8 +9,10 @@ import { Prisma } from '@prisma/client';
 import { after } from 'next/server';
 import { expandSearch, isStrongMatch, makeScorer, normalizeSearchText, lacksAskedFreeFrom } from '@/lib/search-rank';
 import { INDEX_FILE, openIndex, readIndexRows, type IndexRow } from '@/lib/search-index-file';
-import { correctQuery, parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
+import { parseQuery, vocabularyOf, type ParsedQuery } from '@/lib/search-query';
+import { FEW, asWritten, foundIt, looserQuery, namedIn, widening } from '@/lib/search-steps';
 import { departmentOf } from '@/lib/shelf-department';
+import { homePoints } from '@/lib/list-order';
 import { getSuggestIndex } from '@/actions/get-suggest-index';
 
 export type RecallOptions = {
@@ -112,8 +114,9 @@ export async function catalogIndex({ wait = false } = {}): Promise<IndexRow[] | 
  * best placed first, and the queries used — the typed one, plus its spelling
  * correction when little or nothing was found. Shared by getCatalogProducts and
  * the app's «Όλα τα προϊόντα» list (actions/get-product-list, 2026-12-16).
+ * `searchedAs`: no product has all the words, these were looked for instead.
  */
-export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<{ ids: string[]; queries: string[] }> {
+export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<{ ids: string[]; queries: string[]; searchedAs: string | null }> {
   const imageClause = o.scope === 'withImage'
     ? Prisma.sql`AND p.image_url IS NOT NULL`
     : Prisma.empty;
@@ -140,8 +143,7 @@ export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<
   const findIdsInMemory = (rows: IndexRow[], query: string, parsed: ParsedQuery, how: 'all' | 'any') => {
     const groups = parsed.words.length > 0
       ? parsed.words.map((w) => w.variants.slice(0, 12))
-      : [expandSearch(query).slice(0, 12)];
-    const has = (r: IndexRow, vs: string[]) => vs.some((v) => r.name.includes(v) || r.brand.includes(v));
+      : [expandSearch(parsed.raw).slice(0, 12)];
     const digits = /^\d{6,14}$/.test(q) ? q : null;
     const head = parsed.words[0]?.text ?? normalizeSearchText(query);
     const found: { id: string; first: boolean; updated: number }[] = [];
@@ -160,7 +162,7 @@ export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<
     if (index) return findIdsInMemory(index, query, parsed, how);
     const parts = parsed.words.length > 0
       ? parsed.words.map((w) => Prisma.sql`(${nameNorm} LIKE ANY (${likeAny(w.variants)}::text[]) OR ${brandNorm} LIKE ANY (${likeAny(w.variants)}::text[]))`)
-      : [Prisma.sql`(${nameNorm} LIKE ANY (${likeAny(expandSearch(query))}::text[]) OR ${brandNorm} LIKE ANY (${likeAny(expandSearch(query))}::text[]))`];
+      : [Prisma.sql`(${nameNorm} LIKE ANY (${likeAny(expandSearch(parsed.raw))}::text[]) OR ${brandNorm} LIKE ANY (${likeAny(expandSearch(parsed.raw))}::text[]))`];
     // Which candidates reach the ranking: names where a WORD starts with
     // the (first) query word first («Γάλα …», «… Γάλα …»), then the rest.
     // Ordered by updated_at alone, «γάλα» (thousands of matches:
@@ -187,20 +189,50 @@ export async function recallCatalogSearch(q: string, o: RecallOptions): Promise<
     return [...new Set([...ids, ...(await findIds(query, parsed, 'any'))])];
   };
 
-  const parsed = parseQuery(q);
-  const queries = [q];
-  let ids = await findBoth(q, parsed);
-  // Little or nothing: a typo («nescfe», «απορυπαντικο»)? Corrected
-  // against today's offer words; both spellings' results are ranked.
-  if (ids.length < 8 && parsed.words.length > 0) {
-    const fixed = correctQuery(parsed, vocabularyOf((await getSuggestIndex()).terms));
-    if (fixed) {
-      queries.push(fixed);
-      ids = [...new Set([...ids, ...(await findBoth(fixed, parseQuery(fixed)))])];
-    }
-  }
-  return { ids, queries };
+  // Read only when a step has to know whether the thing itself was found.
+  let names: Map<string, string> | null = null;
+  const nameOf = (id: string) => (names ??= new Map((index ?? []).map((r) => [r.id, r.name]))).get(id) ?? '';
+  const wide = await widening<string>(q, {
+    run: findBoth,
+    idOf: (id) => id,
+    asDeal: (id) => ({ productName: nameOf(id) }),
+    vocabulary: async () => vocabularyOf((await getSuggestIndex()).terms),
+    known: knownWords,
+  });
+  if (wide.rows.length > 0 || !index) return { ids: wide.rows, queries: wide.queries, searchedAs: null };
+  const sold = o.chains?.length ? index.filter((r) => r.chains.some((c) => o.chains!.includes(c))) : index;
+  const instead = looserQuery(q, sold, has, vocabularyOf((await getSuggestIndex()).terms), false, await knownWords(parseQuery(q).words.map((w) => w.text)));
+  if (!instead) return { ids: [], queries: wide.queries, searchedAs: null };
+  return { ids: await findBoth(instead, parseQuery(instead)), queries: [instead], searchedAs: instead };
 }
+
+/** The words that stand in the names of at least three products: spelled right, whatever is on offer today. */
+export async function knownWords(words: string[]): Promise<Set<string>> {
+  const index = await catalogIndex({ wait: true });
+  return index ? namedIn(words, index) : new Set();
+}
+
+const has = (r: IndexRow, variants: string[]) => variants.some((v) => r.name.includes(v) || r.brand.includes(v));
+
+/**
+ * For the offers search, when it found nothing: the words to look for instead
+ * («σαρδέλα κονσέρβα» → «σαρδέλα»), or null when some product does have all of
+ * them (it is simply not on offer), or nothing helps. «Σοκολάτα για το παιδί»:
+ * the one product with both words was a children's cereal, so it is «σοκολάτα».
+ */
+export async function insteadOf(q: string, chains?: string[]): Promise<string | null> {
+  const index = await catalogIndex({ wait: true });
+  if (!index) return null;
+  const { ids, queries, searchedAs } = await recallCatalogSearch(q, { scope: 'all', mode: 'catalog', candidateLimit: FEW, chains });
+  if (searchedAs || ids.length === 0 || !parseQuery(q).words.some((w) => w.soft === 'who')) return searchedAs;
+  const names = new Map(index.map((r) => [r.id, r.name]));
+  if (foundIt(ids.map((id) => ({ productName: names.get(id) ?? '' })), queries)) return null;
+  const sold = chains?.length ? index.filter((r) => r.chains.some((c) => chains.includes(c))) : index;
+  return looserQuery(q, sold, has, vocabularyOf((await getSuggestIndex()).terms), true, await knownWords(parseQuery(q).words.map((w) => w.text)));
+}
+
+/** For the answer to the app: «Δείχνουμε «σαρδέλα»», as it was typed. */
+export const searchedAsShown = (q: string, searchedAs: string | null) => (searchedAs ? asWritten(q, searchedAs) : null);
 
 export type RankableCatalogRow = {
   id: string;
@@ -210,11 +242,12 @@ export type RankableCatalogRow = {
   /** Its shelf (lib/browse-tree). */
   browseCat?: string | null;
   browseSub?: string | null;
+  browseLeaf?: string | null;
   updatedAt: Date | string;
   discounts: { productName?: string | null; description?: string | null; category?: string | null; hotScore?: number | null }[];
 };
 
-/** How well each row matches (rows scoring 0 are dropped), best first; ties: on offer, then newest, then by id (the next page must continue this one). `strong`: a full match, by the offers search's own rule (isStrongMatch). */
+/** How well each row matches (rows scoring 0 are dropped), best first, with what homes buy ahead of the odd one (lib/list-order); ties: on offer, then newest, then by id (the next page must continue this one). `strong`: a full match, by the offers search's own rule (isStrongMatch). */
 export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[], rows: T[]): { p: T; score: number; strong: boolean }[] {
   const scorers = queries.map((q) => makeScorer(q)).filter((f): f is NonNullable<typeof f> => f !== null);
   const plainScorers = queries.map((q) => makeScorer(q, true)).filter((f): f is NonNullable<typeof f> => f !== null);
@@ -227,6 +260,8 @@ export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[],
     (lacksAskedFreeFrom(queries[0], normalizeSearchText(d.productName)) || lacksAskedFreeFrom(queries[0], normalizeSearchText(shown))
       ? 0
       : Math.max(...scorers.map((f) => f(d))));
+  const asked = parseQuery(queries[0]);
+  const words = asked.words.length + asked.numbers.length;
   const ranked = rows
     .map((p) => {
       const offer = p.discounts[0] ?? null;
@@ -236,19 +271,20 @@ export function rankCatalogRows<T extends RankableCatalogRow>(queries: string[],
         category: departmentOf(p.browseCat, p.browseSub, offer?.category ?? null),
         hotScore: offer?.hotScore ?? 0,
       };
-      return { p, asDeal, score: scoreOf(asDeal, offer?.productName || p.name) };
+      const score = scoreOf(asDeal, offer?.productName || p.name);
+      return { p, asDeal, score, place: score + homePoints(p.name, { cat: p.browseCat, sub: p.browseSub, leaf: p.browseLeaf }, words) };
     })
     .filter((x) => x.score > 0)
     // How well it matches first, THEN on offer: «offers first» put
     // «Μελιτζάνες Ιμάμ με φέτα» above every feta cheese (2026-12-02).
     // An offer still wins a tie (and its hotScore adds a little to score).
     .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
+      if (b.place !== a.place) return b.place - a.place;
       const aOffer = a.p.discounts.length > 0;
       const bOffer = b.p.discounts.length > 0;
       if (aOffer !== bOffer) return aOffer ? -1 : 1;
       return new Date(b.p.updatedAt).getTime() - new Date(a.p.updatedAt).getTime() || (a.p.id < b.p.id ? -1 : 1);
     });
-  const top = ranked[0]?.score ?? 0;
+  const top = ranked.reduce((t, r) => Math.max(t, r.score), 0);
   return ranked.map(({ p, asDeal, score }) => ({ p, score, strong: isStrongMatch(score, top, Math.max(...plainScorers.map((f) => f(asDeal)))) }));
 }

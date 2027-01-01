@@ -13,10 +13,11 @@ import { ChainLogo, ProductPhoto } from '@/components/product-photo';
 import Svg, { Path } from 'react-native-svg';
 import type { DealCard as Deal } from '@/lib/api';
 import { useChains } from '@/lib/chains';
-import { fitFontSize } from '@/lib/fit-text';
+import { cardName, sizeLine, titleOf } from '@/lib/tell-apart';
 import { formatPrice } from '@/lib/format';
 import { Fonts, Radius, Space, TextRoles, readableOn, useType, type Palette, type TypeScale } from '@/constants/theme';
 import { badgeOf, useCardActions } from '@/components/deal-card';
+import { spokenCard } from '@/components/deal-card-model';
 import { CloseIcon } from '@/components/home/icons';
 
 // Greeks say «ΑΒ»; the full «ΑΒ Βασιλόπουλος» was cut on every small card.
@@ -43,12 +44,15 @@ export function DealCardCompact({
   position,
   source,
   feed,
+  apart,
 }: {
   deal: Deal;
   width: number;
   position?: number;
   source?: 'for_you';
   feed?: CompactFeed;
+  /** where its name parts from a neighbour's that begins the same (lib/tell-apart) */
+  apart?: readonly number[];
 }) {
   const T = useType();
   const C = T.c;
@@ -70,14 +74,14 @@ export function DealCardCompact({
   // «Συμπυκνωμέν / ο»: a word longer than the card makes the name a little
   // smaller (never under 12) instead of breaking.
   const nameSize = dense ? DENSE_NAME : T.text.secondary.fontSize;
-  const fitted = fitFontSize(title, width - 2 * (dense ? 6 : Space[2]) - 2, nameSize, 'regular', Math.max(0.75, 12 / nameSize));
+  const { text: shown, size: fitted } = cardName(titleOf(deal), apart, { width: width - 2 * (dense ? 6 : Space[2]) - 2, base: nameSize, min: Math.max(12, nameSize * 0.75), lines: nameLines });
 
   return (
     <View style={[s.card, { width }]}>
       <Pressable
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`${deal.title || deal.name}, ${formatPrice(deal.price)}, ${chain?.name ?? deal.chain ?? ''}`}
+        accessibilityLabel={spokenCard(deal, chain?.name ?? deal.chain ?? '')}
         style={({ pressed }) => [s.body, pressed && s.pressed]}>
         <View style={s.photo}>
           <ProductPhoto uri={deal.imageUrl} style={[s.image, wide && s.imageWide]} emptyStyle={s.noImage} />
@@ -99,9 +103,9 @@ export function DealCardCompact({
           </Text>
           {/* Lines kept even for a short name, so prices line up along a row. */}
           <Text style={[s.title, fitted < nameSize && { fontSize: fitted }]} numberOfLines={nameLines}>
-            {title}
+            {shown}
           </Text>
-          <Text style={s.size} numberOfLines={dense || big ? 2 : 1}>{deal.size || ' '}</Text>
+          <Text style={s.size} numberOfLines={dense || big ? 2 : 1}>{sizeLine(deal.name, deal.size) || ' '}</Text>
           <View style={s.priceRow}>
             <Text style={[s.price, struck && s.priceSale]} numberOfLines={1}>
               {formatPrice(deal.price)}

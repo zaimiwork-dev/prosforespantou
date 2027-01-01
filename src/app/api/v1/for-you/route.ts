@@ -2,7 +2,7 @@
 //
 //   body  { items: [{ productId?, offerId?, title, category?, chain?, type?,
 //                     score, days, strong, every?, since? }],
-//           chains?, only?, exclude?, skip?, limit?, fill?, shown? }
+//           chains?, only?, exclude?, skip?, limit?, fill?, shown?, hidden? }
 //   reply { deals: DealCard[], features: [{ label, level }], personal }
 //         | { deals: [], reason: 'not-enough-data' }   (the app then shows no rail)
 //

@@ -187,6 +187,11 @@ export async function loadRivals(prisma: ComparisonReader, sources: RivalSource[
   const verdictOf = (k: string) => offerVerdictOf(k) ?? shelfVerdictOf(k);
 
   const rivals = new Map<string, RivalRow[]>();
+  // The lowest price of an offer that is filed as this same product at a store the
+  // comparison leaves out, because the names did not prove it. We do not show it, and
+  // we do not say «το φθηνότερο» over it either: 24 products did (2027-01-01, Septona
+  // Νο4: «φθηνότερο» at 8,88 € while Bazaar had it at 8,85 €).
+  const unproven = new Map<string, number>();
   for (const s of sources) {
     rivals.set(s.key, comparisonRivals({
       source: s,
@@ -200,6 +205,13 @@ export async function loadRivals(prisma: ComparisonReader, sources: RivalSource[
       snapshotName,
       now,
     }));
+    const shown = new Set(rivals.get(s.key)!.map((r) => r.supermarket));
+    const side = { chain: s.supermarket, code: s.chainItemcode, name: s.productName };
+    for (const o of [...clusterOf(s), ...linkedOffersOf(s)]) {
+      if (!o.supermarket || o.supermarket === s.supermarket || shown.has(o.supermarket) || o.discountedPrice == null) continue;
+      if (verdictOf(pairKeyOf(side, { chain: o.supermarket, code: o.chainItemcode, name: o.productName })) === 'different') continue;
+      unproven.set(s.key, Math.min(unproven.get(s.key) ?? Infinity, o.discountedPrice));
+    }
   }
-  return { rivals, freshChains, snapsOf };
+  return { rivals, unproven, freshChains, snapsOf };
 }

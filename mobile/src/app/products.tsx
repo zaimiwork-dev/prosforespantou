@@ -18,7 +18,8 @@ import { api, ApiError, type ListProduct, type ProductListResponse } from '@/lib
 import { isBarcode } from '@/lib/barcode';
 import { useSettings } from '@/lib/settings';
 import { useShoppingList, type ListItem } from '@/lib/shopping-list';
-import { commonWords, viewList, type ListSort } from '@/lib/product-list-view';
+import { commonWords, shortName, trailingSize, viewList, type ListSort } from '@/lib/product-list-view';
+import { tellApart, withoutNappyNo } from '@/lib/tell-apart';
 import { Chip } from '@/components/chip';
 import { SearchField } from '@/components/search-field';
 import { useStoreNames } from '@/components/browse-entry';
@@ -111,13 +112,20 @@ export default function ProductsScreen() {
   }, [items]);
 
   const showUnit = sort === 'unit';
-  // Over the whole answer, not the chips: a card's name does not change while filtering.
-  const common = useMemo(() => commonWords(data?.products ?? []), [data]);
   // A branch's own name works like a search word («Καφές» on every coffee).
   const searched = cat ? title ?? null : query;
+  // Over the whole answer, not the chips: a card's name does not change while filtering.
+  const { names, apart } = useMemo(() => {
+    const products = data?.products ?? [];
+    const common = commonWords(products);
+    const list = products.map((p) => ({ id: p.id, name: shortName(withoutNappyNo(p.name), p.size || trailingSize(p.name), searched, common) }));
+    return { names: new Map(list.map((x) => [x.id, x.name])), apart: tellApart(list, Infinity) };
+  }, [data, searched]);
   const renderItem = useCallback(
-    ({ item }: { item: ListProduct }) => <ProductCard p={item} width={cardW} inList={inListBy.get(item.id) ?? null} showUnit={showUnit} searched={searched} common={common} />,
-    [cardW, inListBy, showUnit, searched, common],
+    ({ item }: { item: ListProduct }) => (
+      <ProductCard p={item} width={cardW} inList={inListBy.get(item.id) ?? null} showUnit={showUnit} name={names.get(item.id) ?? item.name} apart={apart.get(item.id)} />
+    ),
+    [cardW, inListBy, showUnit, names, apart],
   );
 
   const clearFilters = () => { setKind(null); setBrand(null); setOnOffer(false); setMine(false); setText(''); };
@@ -160,13 +168,15 @@ export default function ProductsScreen() {
         </ScrollView>
       ) : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+        {/* First: on a small phone it stood past the edge, and a tester who wanted the cheapest
+            per kilo read 149 cards by hand (persona test r10). */}
+        <Chip label={`Σειρά: ${sortLabel}`} selected={sortOpen} onPress={() => setSortOpen((v) => !v)} />
         <Chip label="Σε προσφορά" selected={onOffer} onPress={() => setOnOffer((v) => !v)} />
         {only ? (
           <Chip label={`Μόνο σε: ${onlyNames}`} selected={onlyOn} onPress={() => setOnlyOn((v) => !v)} />
         ) : myChains.length > 0 ? (
           <Chip label="Στα καταστήματά μου" selected={mine} onPress={() => setMine((v) => !v)} />
         ) : null}
-        <Chip label={`Σειρά: ${sortLabel}`} selected={sortOpen} onPress={() => setSortOpen((v) => !v)} />
       </ScrollView>
       {sortOpen ? (
         <View style={s.sortBox}>
@@ -216,6 +226,11 @@ export default function ProductsScreen() {
       <Text style={s.stateText}>
         {cat ? 'Δεν υπάρχουν προϊόντα εδώ σήμερα.' : isBarcode(query) ? `Δεν βρήκαμε προϊόν με barcode ${query.trim()}. Δοκίμασε με το όνομά του.` : `Δεν βρήκαμε προϊόν για «${query}». Δοκίμασε μια πιο γενική λέξη.`}
       </Text>
+      {cat ? null : (
+        <Pressable style={s.button} onPress={() => router.navigate({ pathname: '/search', params: { focus: '1' } })} accessibilityRole="button">
+          <Text style={s.buttonText}>Ψάξε κάτι άλλο</Text>
+        </Pressable>
+      )}
     </View>
   );
 
@@ -235,6 +250,7 @@ export default function ProductsScreen() {
         renderItem={renderItem}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
         initialNumToRender={cols * 4}
         windowSize={7}
       />

@@ -126,7 +126,7 @@ function Chart({ timeline, price }) {
     setTouch(pickPay(Math.min(Math.max(t, m.d.t0), m.d.t1), m.segs));
   };
 
-  const headline = headlineFor(timeline, formatPrice, now);
+  const headline = headlineFor(timeline, formatPrice, now, shown);
   const note = footnote(timeline, now);
 
   return (
@@ -154,7 +154,7 @@ function Chart({ timeline, price }) {
       <div
         ref={boxRef}
         role="img"
-        aria-label={chartLabel(timeline, formatPrice, now)}
+        aria-label={chartLabel(timeline, formatPrice, now, shown)}
         style={{ position: 'relative', height: HEIGHT, touchAction: 'pan-y', cursor: 'crosshair', userSelect: 'none' }}
         onPointerDown={(e) => {
           if (e.pointerType !== 'mouse') e.currentTarget.setPointerCapture?.(e.pointerId);

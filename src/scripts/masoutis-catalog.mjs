@@ -25,7 +25,7 @@ dotenv.config();
 
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { envInt, fetchWithBackoff, pace } from './lib/polite-http.mjs';
-import { getCred, readList, soldByWeight } from './adapters/masoutis.mjs';
+import { getCred, leafletIsOver, readList, soldByWeight } from './adapters/masoutis.mjs';
 import { PER_KILO_NOTE } from '../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -133,6 +133,8 @@ export async function offersToday(cred) {
   for (const list of ['0,1', '0,2']) {
     const { rows, total, whole } = await readList(cred, list, { limit: Infinity, log: () => {} });
     for (const code of rows.keys()) codes.add(code);
+    // Between two leaflets there is none, and every price on the shelf is the regular one.
+    if (list === '0,2' && !rows.size && await leafletIsOver(cred, { log: () => {} })) continue;
     if (!whole || !rows.size) unread.push(`offer list ${list}: ${rows.size} of ${total ?? 'an unknown number'} read; no regular price was taken tonight`);
   }
   return { codes, unread };

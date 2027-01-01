@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useSettings } from '@/lib/settings';
 import { DealCardView } from '@/components/deal-card';
+import { dealsApart } from '@/lib/tell-apart';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { Radius, Space, useType, type Palette, type TypeScale } from '@/constants/theme';
 
@@ -21,7 +22,8 @@ export default function PopularScreen() {
   const { myChains, onlyMine } = useSettings();
   const only = onlyMine && myChains.length > 0;
   const state = useApi(`popular:${only ? myChains.join(',') : 'all'}`, (signal) => api.popular({ chains: myChains, only }, signal));
-  const deals = state.data?.deals ?? [];
+  const deals = useMemo(() => state.data?.deals ?? [], [state.data]);
+  const apart = useMemo(() => dealsApart(deals), [deals]);
   const cardWidth = (width - Space[4] * 2 - Space[3]) / 2;
 
   let empty: React.ReactNode = null;
@@ -55,7 +57,7 @@ export default function PopularScreen() {
       data={deals}
       keyExtractor={(d) => d.id}
       numColumns={2}
-      renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} />}
+      renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} apart={apart.get(item.id)} />}
       columnWrapperStyle={styles.row}
       ListHeaderComponent={
         deals.length > 0 || state.stale ? (

@@ -27,6 +27,7 @@
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { mirrorImages } from '../lib/mirror-images.mjs';
 import { envInt, fetchWithBackoff, pace } from '../lib/polite-http.mjs';
+import { revalidateSite } from '../lib/revalidate-site.mjs';
 import { PER_KILO_NOTE, withUnitNote } from '../../lib/offer-unit.ts';
 
 const BASE = 'https://www.masoutis.gr/api/eshop';
@@ -155,6 +156,27 @@ export function toOfferItem(raw) {
   };
 }
 
+/**
+ * The leaflet's list is empty: is the leaflet over, or did the shop not answer? On 1 January 2027
+ * it was over (10/12–31/12, the next one not up yet), the empty list counted as a failed read, and
+ * 3,083 prices of the day before stayed in the app. Over means: the week's list answers, the store
+ * names the leaflets it has, and a minute later the leaflet's list is still empty.
+ */
+export async function leafletIsOver(cred, { log = console.log, waitMs = 60_000 } = {}) {
+  const week = await readList(cred, LISTS.web[0], { limit: PAGE_SIZE, log });
+  if (week.rows.size < PAGE_SIZE) return false;
+  const shown = await fetchLeaflets(cred);
+  if (!Array.isArray(shown) || shown.length === 0) return false;
+  await pace(waitMs, 0);
+  return (await readList(cred, LISTS.leaflet[0], { limit: PAGE_SIZE, log })).rows.size === 0;
+}
+
+// Raw SQL: «ελέγχθηκε …» stays the last day the store had them.
+async function endLeaflet() {
+  const { default: prisma } = await import('../../lib/prisma.ts');
+  return prisma.$executeRaw`UPDATE discounts SET is_active = false WHERE supermarket = 'masoutis' AND source = 'leaflet' AND is_active`;
+}
+
 // Programmatic entry — return the ingest report instead of exiting.
 export async function collectMasoutisOffers({ source = 'web', limit = Infinity, log = console.log } = {}) {
   const cred = await getCred();
@@ -187,7 +209,17 @@ export async function collectMasoutisOffers({ source = 'web', limit = Infinity, 
 // Programmatic entry — return the ingest report instead of exiting.
 export async function runMasoutisAdapter({ source = 'web', dryRun = false, limit = Infinity, log = console.log } = {}) {
   log(`🛒 Masoutis adapter — source=${source}${dryRun ? ' (DRY_RUN)' : ''}`);
-  const { items, partial, reportedTotal } = await collectMasoutisOffers({ source, limit, log });
+  let read;
+  try {
+    read = await collectMasoutisOffers({ source, limit, log });
+  } catch (e) {
+    if (source !== 'leaflet' || dryRun || Number.isFinite(limit) || !/^list .* is empty$/.test(e.message) || !(await leafletIsOver(await getCred(), { log }))) throw e;
+    const ended = await endLeaflet();
+    await revalidateSite('masoutis/leaflet');
+    // Still a red run: the 09:00 retry looks for the next leaflet again.
+    throw new Error(`the leaflet is over (${ended} offers ended) and the store has no new one yet`);
+  }
+  const { items, partial, reportedTotal } = read;
 
   // The store's photo addresses change (2026-06-12: a week of dead pictures), so the
   // copy we show is our own. A new leaflet brings hundreds at once; the job has an hour.

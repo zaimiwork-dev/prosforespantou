@@ -7,14 +7,14 @@
 // Opened from «Όλα τα προϊόντα», a watch in Λίστα › Ειδοποιήσεις, or a push.
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { ProductPhoto } from '@/components/product-photo';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { atChain } from '@shared/list-basket';
 import { api, ApiError, type ItemResponse, type PricePoint } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
-import { scopeComparison } from '@/components/offer/comparison-scope';
+import { SAME_PRICE, sameEverywhere, scopeComparison } from '@/components/offer/comparison-scope';
 import { formatPrice } from '@/lib/format';
 import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
@@ -87,14 +87,10 @@ export default function ItemScreen() {
       {stale ? <StaleBanner updatedAt={updatedAt} onRetry={refresh} /> : null}
 
       <View style={styles.imagePanel}>
-        {item.imageUrl ? (
-          <Image source={{ uri: item.imageUrl }} style={styles.image} contentFit="contain" transition={150} />
-        ) : (
-          <View style={[styles.image, styles.noImage]} />
-        )}
+        <ProductPhoto uri={item.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
       </View>
 
-      <Text style={styles.name}>{item.name}</Text>
+      <Text style={styles.name} accessibilityRole="header">{item.name}</Text>
       {meta ? <Text style={styles.size}>{meta}</Text> : null}
 
       {/* The big price is THIS store's, matching the store in the top bar; a
@@ -129,7 +125,7 @@ export default function ItemScreen() {
       <ItemActions chain={item.chain} code={item.code} name={item.name} own={own} imageUrl={item.imageUrl} productId={item.productId} />
 
       <View style={styles.section}>
-        <Text style={styles.h2}>Τιμές ανά κατάστημα</Text>
+        <Text style={styles.h2} accessibilityRole="header">Τιμές ανά κατάστημα</Text>
         {prices.length === 0 ? (
           <Text style={styles.empty}>Δεν έχουμε σημερινή τιμή για αυτό το προϊόν.</Text>
         ) : (
@@ -139,7 +135,7 @@ export default function ItemScreen() {
 
       {timeline && timeline.quality !== 'none' && ownPrice != null ? (
         <View style={styles.section}>
-          <Text style={styles.h2}>Ιστορικό τιμής{prices.length > 1 ? ` · ${nameOf(item.chain)}` : ''}</Text>
+          <Text style={styles.h2} accessibilityRole="header">Ιστορικό τιμής{prices.length > 1 ? ` · ${nameOf(item.chain)}` : ''}</Text>
           <PriceHistory timeline={timeline} price={ownPrice} />
         </View>
       ) : null}
@@ -215,12 +211,13 @@ function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { 
   const { shown: prices, hidden } = scopeComparison(allPrices, onlyMine ? myChains : null, showAll);
   if (prices.length === 0) return null;
   const cheapest = prices[0].price;
+  const same = sameEverywhere(allPrices);
   return (
     <View style={styles.list}>
       {prices.map((row, i) => {
         const chain = chains.find((c) => c.id === row.chain);
         const name = chain?.name ?? row.chain;
-        const isBest = prices.length > 1 && row.price - cheapest < 0.005;
+        const isBest = prices.length > 1 && !same && row.price - cheapest < 0.005;
         const diff = row.price - cheapest;
         const body = (
           <>
@@ -228,7 +225,7 @@ function PriceRows({ prices: allPrices, self }: { prices: PricePoint[]; self: { 
               <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
               <View style={styles.mid}>
                 <Text style={styles.chain}>{name}</Text>
-                {isBest ? <Text style={styles.best}>Φθηνότερα</Text> : null}
+                {isBest || same ? <Text style={styles.best}>{same ? SAME_PRICE : 'Φθηνότερα'}</Text> : null}
                 <Text style={row.kind === 'offer' ? styles.offerTag : styles.shelfTag}>
                   {row.kind === 'offer' ? 'Σε προσφορά' : 'Κανονική τιμή'}
                 </Text>

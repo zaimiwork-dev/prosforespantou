@@ -83,7 +83,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
   const hasRegular = m.segs.some((s) => s.kind === 'regular');
   const hasSeen = m.segs.some((s) => s.kind === 'seen');
 
-  const headline = headlineFor(timeline, formatPrice, now);
+  const headline = headlineFor(timeline, formatPrice, now, price);
   const note = footnote(timeline, now);
   const nowX = px(m.d.t1);
   const nowY = py(price);
@@ -113,7 +113,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         accessible
         accessibilityRole="image"
-        accessibilityLabel={chartLabel(timeline, formatPrice, now)}
+        accessibilityLabel={chartLabel(timeline, formatPrice, now, price)}
         {...pan.panHandlers}>
         {width > 0 ? (
           <>

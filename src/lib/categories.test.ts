@@ -283,6 +283,7 @@ describe('categorize — native aliases', () => {
 describe('clothing is not gin (persona round 4)', () => {
   it('jeans are not drinks; gin still is', () => {
     expect(categorize('Esmara Παντελόνι τζιν')).toBe('Άλλο');
+    expect(categorize('Bic Medias Καλσόν 15D Μελί Small')).toBe('Άλλο'); // «μελί» is the colour, not honey
     expect(categorize("GORDON'S Τζιν 700ml")).toBe('Κάβα');
   });
 });

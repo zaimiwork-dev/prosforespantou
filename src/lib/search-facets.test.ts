@@ -65,4 +65,10 @@ describe('planTypeFacets', () => {
     const kinds = [t('a/b/c'), t('a/b/c'), t('a/b/d'), t('a/b/d')];
     expect(planTypeFacets(kinds, [true, false, false, false]).facets.length).toBe(2);
   });
+  it('asks nothing when the few real results are in another aisle: «λεμόνια» is not dishwasher soap', () => {
+    const kinds = [t('fruit/citrus'), ...Array(5).fill(t('clean/dish/tabs')), ...Array(4).fill(t('clean/dish/liquid'))];
+    const p = planTypeFacets(kinds, kinds.map((_, i) => i === 0));
+    expect(p.facets).toEqual([]);
+    expect(p.pool.every(Boolean)).toBe(true);
+  });
 });

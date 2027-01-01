@@ -41,7 +41,7 @@ describe('toDealCard', () => {
 
   it('splits name and size, and prices per litre like the shelf label', () => {
     const c = toDealCard(base);
-    expect(c.name).toBe('Γάλα Φρέσκο ΔΕΛΤΑ 1lt');
+    expect(c.name).toBe('Γάλα Φρέσκο Δέλτα 1lt');
     expect(c.size).not.toBeNull();
     expect(c.unit).toEqual({ per: 'λίτρο', value: 1.5 });
   });

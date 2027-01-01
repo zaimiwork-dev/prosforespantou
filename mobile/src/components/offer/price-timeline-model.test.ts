@@ -139,7 +139,8 @@ describe('factsFor', () => {
     expect(f.find((x) => x.id === 'change')?.text).toBe('Η κανονική τιμή έπεσε 12% από Ιούλιο');
   });
   it('builds the screen-reader sentence from the lead sentence', () => {
-    expect(chartLabel(tl(), fmt, NOW)).toContain('Συνήθως 2,20 €. Η κανονική τιμή ανέβηκε 10% από τον Ιούλιο.');
+    // 2,20 € on half of the days is not «συνήθως».
+    expect(chartLabel(tl(), fmt, NOW)).toContain('Κανονική τιμή 2,20 €. Η κανονική τιμή ανέβηκε 10% από τον Ιούλιο.');
   });
 });
 

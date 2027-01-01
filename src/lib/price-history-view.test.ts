@@ -54,7 +54,7 @@ describe('headlineFor — the lead sentence', () => {
     const steady = tl({ promos: [], shelf: [{ from: iso(30), to: iso(0), price: 2.57 }] }, { promoCount: 0, lowest: null });
     expect(headlineFor(steady, fmt, NOW).sentence).toBe('Συνήθως 2,57 €. Η κανονική τιμή δεν έχει αλλάξει από τον Οκτώβριο.');
     const fresh = tl({ promos: [], shelf: [{ from: iso(5), to: iso(0), price: 2.57 }] }, { promoCount: 0, lowest: null });
-    expect(headlineFor(fresh, fmt, NOW).sentence).toBe('Συνήθως 2,57 €.');
+    expect(headlineFor(fresh, fmt, NOW).sentence).toBe('Κανονική τιμή 2,57 €.');
   });
 
   it('names the lowest only when it is lower than today', () => {
@@ -65,7 +65,7 @@ describe('headlineFor — the lead sentence', () => {
 
   it('a price that moves inside an offer is still one offer (Lurpak, 2026-12-31)', () => {
     const promo = (from: number, to: number, price: number, ongoing = false) => ({ at: iso(from), until: iso(to), price, kind: 'mono' as const, ongoing });
-    const t = tl({ promos: [promo(26, 25, 4.99), promo(14, 5, 5.44), promo(4, 2, 6.99), promo(1, 0, 5.38, true)] }, { shelfUsual: 9.17, promoCount: 4, lowest: { price: 4.99, at: iso(26) } });
+    const t = tl({ shelf: [{ from: iso(80), to: iso(0), price: 9.17 }], promos: [promo(26, 25, 4.99), promo(14, 5, 5.44), promo(4, 2, 6.99), promo(1, 0, 5.38, true)] }, { shelfUsual: 9.17, promoCount: 4, lowest: { price: 4.99, at: iso(26) } });
     expect(headlineFor(t, fmt, NOW).sentence).toBe('Συνήθως 9,17 €. Σε προσφορά 2 φορές από τον Οκτώβριο, με χαμηλότερη τιμή 4,99 €.');
     expect(payLine(t, { t0: NOW - 14 * DAY, t1: NOW }).map((s) => s.kind)).toEqual(['offer', 'offer', 'offer']);
   });
@@ -82,7 +82,7 @@ describe('headlineFor — the lead sentence', () => {
     const promo = (from: number, to: number) => ({ at: iso(from), until: iso(to), price: 0.95, kind: 'mono' as const, ongoing: false });
     const t = tl({ since: iso(207), shelf: [{ from: iso(207), to: iso(0), price: 1.35 }], promos: [promo(200, 190), promo(74, 59), promo(47, 27), promo(16, 1)] },
       { shelfUsual: 1.35, shelfNow: 1.35, promoCount: 4, currentPrice: 1.35, currentIsLowest: false, lowest: { price: 0.95, at: iso(200) } });
-    expect(headlineFor(t, fmt, NOW).sentence).toMatch(/^Συνήθως 1,35 €\. Σε προσφορά 4 φορές από τον /);
+    expect(headlineFor(t, fmt, NOW).sentence).toMatch(/^Κανονική τιμή 1,35 €\. Σε προσφορά 4 φορές από τον /);
   });
 
   it('does not call the regular price the lowest one', () => {
@@ -95,7 +95,22 @@ describe('headlineFor — the lead sentence', () => {
   });
 
   it('falls back to the latest shelf step when the usual price is unknown', () => {
-    expect(headlineFor(tl({}, { shelfUsual: null, shelfNow: 2.6 }), fmt, NOW).sentence).toMatch(/^Συνήθως 2,60 €\./);
+    expect(headlineFor(tl({}, { shelfUsual: null }), fmt, NOW).sentence).toMatch(/^Συνήθως 2,57 €\./);
+  });
+
+  it('a new regular price is the regular one, not what it «usually» costs (ΚΑΤΣΕΛΗΣ, r10)', () => {
+    const t = tl({ since: iso(160), promos: [], shelf: [{ from: iso(160), to: iso(40), price: 1.59 }, { from: iso(40), to: iso(0), price: 1.63 }] }, { shelfUsual: 1.63, shelfNow: 1.63, promoCount: 0, lowest: null });
+    expect(headlineFor(t, fmt, NOW).sentence).toMatch(/^Κανονική τιμή 1,63 €\./);
+  });
+
+  it("does not date an older lowest price with the offers' month (Lidl μπριζόλες, r10)", () => {
+    const t = tl({ since: iso(100) }, { lowest: { price: 1.2, at: iso(95) } });
+    expect(headlineFor(t, fmt, NOW).sentence).toBe('Συνήθως 2,57 €. Σε προσφορά 3 φορές από τον Σεπτέμβριο. Χαμηλότερη που έχουμε δει: 1,20 € (19 Αυγ).');
+  });
+
+  it("calls nothing the lowest on a page that sells lower with the store's card (r10)", () => {
+    expect(headlineFor(tl(), fmt, NOW, 1.29).sentence).toBe('Συνήθως 2,57 €. Σε προσφορά 3 φορές από τον Σεπτέμβριο.');
+    expect(headlineFor(tl({}, { currentIsLowest: true, currentPrice: 1.53 }), fmt, NOW, 1.29).pill).toBeNull();
   });
 });
 

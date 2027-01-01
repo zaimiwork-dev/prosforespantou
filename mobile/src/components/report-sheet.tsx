@@ -83,7 +83,7 @@ function ReportSheet({ offerId, chain, code, name, price, onClose }: Props & { o
               style={styles.option}
               onPress={() => setReason(r.id)}
               accessibilityRole="radio"
-              accessibilityState={{ selected: reason === r.id }}>
+              accessibilityState={{ checked: reason === r.id }}>
               <View style={[styles.dot, reason === r.id && styles.dotOn]}>
                 {reason === r.id ? <View style={styles.dotInner} /> : null}
               </View>

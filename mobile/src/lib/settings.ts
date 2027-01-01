@@ -14,7 +14,7 @@ export type Settings = {
   // Chain ids (from useChains()) the shopper shops at.
   myChains: string[];
   // «Μόνο τα καταστήματά μου» (owner 2026-12-02): Home, Search and Προσφορές
-  // show only myChains (Home adds one «Αξίζει και αλλού» row). Off = every
+  // show only myChains. Off = every
   // store, theirs first. ON by default once stores are picked (owner
   // 2026-12-03: «it makes me choose a supermarket but it doesn't change anything»).
   onlyMine: boolean;

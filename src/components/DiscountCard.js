@@ -107,7 +107,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
   // derived it from that chain's own catalogue.
   const baseline = baselineForCard(d);
   const baselineTitle = baseline
-    ? `Η τιμή που χρεώνει συνήθως το ίδιο κατάστημα για το ίδιο προϊόν${baseline.checkedAt ? `, όπως την είδαμε στις ${formatFullDate(baseline.checkedAt)}` : ''}. Δική μας εκτίμηση από τον κατάλογο του καταστήματος, όχι προσφορά που ανακοίνωσε η αλυσίδα.`
+    ? `Η κανονική τιμή του ίδιου καταστήματος για το ίδιο προϊόν${baseline.checkedAt ? `, όπως την είδαμε στις ${formatFullDate(baseline.checkedAt)}` : ''}. Δική μας εκτίμηση από τον κατάλογο του καταστήματος, όχι προσφορά που ανακοίνωσε η αλυσίδα.`
     : undefined;
 
   const page = () => list || surfaceFromPath(typeof window !== 'undefined' ? window.location.pathname : '/');
@@ -282,7 +282,7 @@ export function DiscountCard({ d, onAdd, onSelect, inCart = false, list, positio
             {unit && <div className="price-unit">{formatUnitPrice(unit.value, unit.per)}</div>}
             {baseline && (
               <div className="price-baseline" title={baselineTitle}>
-                συνήθως {formatPrice(baseline.price)}
+                κανονικά {formatPrice(baseline.price)}
               </div>
             )}
           </div>

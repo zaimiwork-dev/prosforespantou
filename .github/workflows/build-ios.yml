@@ -1,0 +1,127 @@
+name: Build iPhone app (simulator)
+
+# Builds the iPhone version on GitHub's Mac, opens it in a simulated iPhone,
+# walks through the main screens and keeps the pictures. It needs NO Apple
+# account and no secrets: a simulator build is not signed.
+#
+# What it is for: seeing that the app compiles and looks right on an iPhone.
+# What it is NOT: an app for a real iPhone. Any install on a phone, TestFlight
+# or the App Store needs the paid Apple Developer Program (owner's decision,
+# APP_PLAN.md «iPhone»).
+#
+# Manual only:
+#   gh workflow run build-ios.yml
+#   gh workflow run build-ios.yml -f device="iPhone 17 Pro Max"
+#
+# Result: run artifacts «iphone-screens» (pictures) and «iphone-simulator-app».
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: 'Simulated iPhone (empty = the first plain iPhone of the newest iOS)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ios
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    # Expo SDK 58 needs Xcode 26.4 or newer; macos-26 has it.
+    runs-on: macos-26
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: mobile/package-lock.json
+
+      # Maestro (the tool that taps through the screens) needs Java 17.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - run: xcodebuild -version
+
+      - run: npm ci
+
+      # Makes mobile/ios from app.json and installs the iPhone libraries. The
+      # folder is never committed: app.json stays the one place for settings.
+      - name: Make the Xcode project
+        run: npx expo prebuild --platform ios
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          workspace=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*mobile/|BUILD" || true
+          app=$(ls -d "$RUNNER_TEMP"/build/Build/Products/Release-iphonesimulator/*.app | head -1)
+          [ -d "$app" ] || { tail -80 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          echo "APP=$app" >> "$GITHUB_ENV"
+
+      - name: Start the iPhone, in Greek
+        env:
+          DEVICE: ${{ inputs.device }}
+        run: |
+          udid=$(xcrun simctl list devices available -j | DEVICE="$DEVICE" node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const ios = Object.keys(devices).filter((k) => k.includes("iOS-") && devices[k].length)
+              .sort((a, b) => a.localeCompare(b, "en", { numeric: true })).reverse();
+            const all = ios.flatMap((k) => devices[k]);
+            const want = process.env.DEVICE;
+            const hit = want ? all.find((d) => d.name === want) : all.find((d) => /^iPhone \d+$/.test(d.name)) || all.find((d) => d.name.startsWith("iPhone"));
+            if (!hit) { console.error("No such iPhone. There are: " + all.map((d) => d.name).join(", ")); process.exit(1); }
+            console.error(hit.name); console.log(hit.udid);')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array el
+          xcrun simctl spawn "$udid" defaults write -g AppleLocale el_GR
+          xcrun simctl status_bar "$udid" override --time 10:30 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$udid" "$APP"
+
+      - name: Walk through the screens
+        env:
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          "$HOME/.maestro/bin/maestro" --device "$UDID" test \
+            --test-output-dir="$RUNNER_TEMP/screens" --debug-output="$RUNNER_TEMP/screens/log" scripts/iphone-tour.yaml
+
+      # Also when the walk stopped half-way: the last picture shows where.
+      - name: Last picture
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screens/last.png" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 14
+
+      - name: Pack the app
+        run: ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/iphone-simulator-app.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-simulator-app
+          path: ${{ runner.temp }}/iphone-simulator-app.zip
+          retention-days: 14

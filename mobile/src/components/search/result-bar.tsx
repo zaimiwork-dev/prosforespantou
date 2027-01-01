@@ -110,7 +110,7 @@ export function ResultBar({
                 setOpen(false);
               }}
               accessibilityRole="radio"
-              accessibilityState={{ selected: sort === k }}
+              accessibilityState={{ checked: sort === k }}
               style={[s.option, i > 0 && s.optionLine]}>
               <View style={[s.radio, sort === k && s.radioOn]}>{sort === k ? <View style={s.dot} /> : null}</View>
               <Text style={[s.optionText, sort === k && s.optionOn]}>{SORT_LABELS[k]}</Text>

@@ -41,6 +41,15 @@ describe('toProductRow', () => {
     expect(toProductRow(base)!.price).toBeNull();
   });
 
+  it('names the store that has the same product on offer, unless this one does', () => {
+    const shelf = { price: 3.33, recordedAt: '2027-01-01T03:00:00.000Z', supermarket: 'galaxias' };
+    const elsewhere = { price: 2.62, supermarket: 'sklavenitis', offerId: 'o9' };
+    expect(toProductRow({ ...base, shelf, elsewhere })).toMatchObject({ price: { value: 3.33, kind: 'shelf' }, elsewhere: { value: 2.62, chain: 'sklavenitis', offerId: 'o9' } });
+    const offer = { id: 'o1', supermarket: 'marketin', discountedPrice: 2.99, originalPrice: null, productName: 'X', imageUrl: null, offerType: 'mono' };
+    expect(toProductRow({ ...base, offer, elsewhere })!.elsewhere).toBeUndefined();
+    expect(toProductRow({ ...base, shelf })!.elsewhere).toBeUndefined();
+  });
+
   // Potatoes at Lidl: 0,59 € only with the app, 0,88 € without it.
   it('a price only members pay is not the product’s price: the one without the card is', () => {
     const offer = { id: 'o3', supermarket: 'lidl', discountedPrice: 0.59, originalPrice: 0.88, productName: 'Ελληνικές πατάτες', imageUrl: null, offerType: 'member' };

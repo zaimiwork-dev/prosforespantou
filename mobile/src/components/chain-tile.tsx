@@ -78,7 +78,7 @@ export function AllChainsTile({ selected, onPress, hint = 'Ψωνίζω παντ
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityLabel={`Όλα τα καταστήματα. ${hint}`}
-      accessibilityState={{ selected }}
+      accessibilityState={{ checked: selected }}
       style={({ pressed }) => [styles.allRow, selected && styles.tileOn, pressed && { opacity: 0.85 }]}>
       <View style={styles.allIcon}>
         <StoreIcon size={26} color={C.brandText} />
@@ -159,7 +159,10 @@ export function TileGrid({ children, columns = 2 }: { children: ReactNode[]; col
       {rows.map((r, i) => (
         <View key={i} style={{ flexDirection: 'row', gap }}>
           {r}
-          {Array.from({ length: columns - r.length }, (_, k) => <View key={k} style={{ flex: 1 }} />)}
+          {/* A tile's own padding and border, or the last tile came out 13 px wider than the rest. */}
+          {Array.from({ length: columns - r.length }, (_, k) => (
+            <View key={k} style={{ flex: 1, paddingHorizontal: columns >= 3 ? Space[1] : Space[3], borderWidth: 1.5, borderColor: 'transparent' }} />
+          ))}
         </View>
       ))}
     </View>

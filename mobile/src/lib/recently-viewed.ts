@@ -57,7 +57,7 @@ export function recordView(offer: Pick<DealCard, 'id' | 'productId' | 'name' | '
   return store.update((list) => pushViewed(list, entry));
 }
 
-export const clearRecentlyViewed = () => store.update(() => []);
+export const clearRecentlyViewed = () => store.clear();
 
 export function useRecentlyViewed() {
   const all = useSyncExternalStore(store.subscribe, store.get, store.get);

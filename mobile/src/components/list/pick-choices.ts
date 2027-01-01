@@ -55,6 +55,8 @@ const plain = (w: string) => w.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerC
 // (Μαρία, 2026-12-31: ten packs of eggs). From four up; «2 αυγά» stays a count.
 const COMES_IN_PACKS = /(?:^|\s)(?:αυγ|αβγ|ρολ[αό]|καψουλ|φακελ|φακακι|πανες|πανα(?=\s|$)|ταμπλετ|μεζουρ|πλυσεισ|σακουλ|χαρτομαντ|μωρομαντ|φιλτρ)/;
 const PACK_FROM = 4;
+// «πάνες 5», «μακαρόνια 6», «βρεφικό γάλα 2»: the number is the kind, not how many.
+const NUMBERED = /(?:^|\s)(?:παν[εα]|μακαρον|σπαγγ|σπαγετ|κριθαρακ|βρεφικ|μωρ|μπεμπ|μπαταρι|βαφ|νουμ|νο|μεγεθ|γαλα [α-ω]+ηλικιας)/;
 const COUNT_WORD: Record<string, number> = { δυο: 2, τρια: 3, τρεις: 3, τεσσερα: 4, τεσσερις: 4, πεντε: 5, εξι: 6 };
 export function noteQuery(text: string): { query: string; quantity: number | null } {
   let quantity: number | null = null;
@@ -81,6 +83,15 @@ export function noteQuery(text: string): { query: string; quantity: number | nul
       }
       quantity = count;
       q = q.replace(/^\s\S+\s+/, ' ');
+      return true;
+    })() ||
+    ((): boolean => {
+      // «γάλα 2»: two of them (persona test r10: it offered baby milk, «2ης ηλικίας»). Greek
+      // words only: «pampers 5» is a size.
+      const m = plain(q).match(/^\s([α-ω]+(?:\s[α-ω]+)?)\s([2-9])\s$/);
+      if (!m || inPacks || NUMBERED.test(m[1])) return false;
+      quantity = Number(m[2]);
+      q = q.replace(/\s\d\s$/, ' ');
       return true;
     })();
   const n = quantity as number | null;

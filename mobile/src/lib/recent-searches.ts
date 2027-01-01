@@ -19,7 +19,7 @@ export function rememberSearch(text: string) {
   return store.update((list) => [t, ...list.filter((r) => r.toLocaleLowerCase('el-GR') !== lower)].slice(0, MAX));
 }
 
-export const clearRecentSearches = () => store.update(() => []);
+export const clearRecentSearches = () => store.clear();
 
 export function useRecentSearches(): string[] {
   return useSyncExternalStore(store.subscribe, store.get, store.get);

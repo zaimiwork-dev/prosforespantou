@@ -6,6 +6,7 @@
 // Server-only (database).
 import prisma from '@/lib/prisma';
 import { departmentOf } from '@/lib/shelf-department';
+import { greekDay, shopsClosed } from '@/lib/shop-days';
 
 export type LiveOffer = {
   id: string;
@@ -76,8 +77,19 @@ const SOON_DAYS = 7;
 export const endsSoon = (r: Pick<LiveOffer, 'datesFromSource' | 'validUntil'>, now: number): boolean =>
   r.datesFromSource && r.validUntil > now && r.validUntil <= now + SOON_DAYS * 86_400_000;
 /**
- * Its order: the first end first, but what a leaflet has besides groceries comes last.
- * Until 2026-12-25 the row opened with a dress and leggings of Lidl.
+ * Its order at a moment: the first day to end first and of one day the hottest, but what a
+ * leaflet has besides groceries comes last. Until 2026-12-25 the row opened with a dress and
+ * leggings of Lidl. On a day the shops are closed, what ends that night cannot be bought any
+ * more: after the rest (lib/shop-days).
  */
-export const byEnd = (a: Hot & { category: string }, b: Hot & { category: string }): number =>
-  Number(a.category === 'Άλλο') - Number(b.category === 'Άλλο') || a.validUntil - b.validUntil || byHot(a, b);
+export function byEndAt(now: number) {
+  const today = greekDay(now);
+  const closed = shopsClosed(now);
+  const days = new Map<number, number>();
+  const dayOf = (t: number) => { let d = days.get(t); if (d === undefined) days.set(t, (d = greekDay(t))); return d; };
+  return (a: Hot & { category: string }, b: Hot & { category: string }): number => {
+    const [x, y] = [dayOf(a.validUntil), dayOf(b.validUntil)];
+    return Number(a.category === 'Άλλο') - Number(b.category === 'Άλλο')
+      || (closed ? Number(x === today) - Number(y === today) : 0) || x - y || byHot(a, b);
+  };
+}

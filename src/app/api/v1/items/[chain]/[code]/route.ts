@@ -11,7 +11,7 @@ import prisma from '@/lib/prisma';
 import { loadItemView } from '@/lib/item-view';
 import { resolveImage } from '@/lib/api/deal-card';
 import { ok, fail, rateLimited, timed } from '@/lib/api/respond';
-
+import { properWords } from '@/lib/proper-words';
 const Params = z.object({ chain: z.string().regex(/^[a-z]{2,20}$/), code: z.string().min(1).max(64) });
 
 export async function GET(req: Request, ctx: { params: Promise<{ chain: string; code: string }> }) {
@@ -25,7 +25,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ chain: string; 
     if (!view) return fail(404, 'item not found');
     return timed(ok({
       // Photo made absolute: the app has no origin to resolve a site path against.
-      item: { ...view.item, imageUrl: resolveImage({ imageUrl: view.item.imageUrl }) },
+      item: { ...view.item, name: properWords(view.item.name), imageUrl: resolveImage({ imageUrl: view.item.imageUrl }) },
       // Cheapest first; kind 'offer' rows carry the offer id to open.
       prices: view.prices,
       timeline: view.timeline,

@@ -23,9 +23,11 @@
 // vitest; the only dependencies are the search normaliser and the categorizer
 // so matching agrees with the search itself (accents, final sigma, greeklish).
 
+import { brandsStarting } from './brands-by-ear.ts';
 import { expandSearch, normalizeSearchText } from './search-rank.ts';
 import { DEPARTMENTS } from './categories.ts';
 import { typeOf } from './search-facets.ts';
+import { greekSoundKey } from './search-query.ts';
 
 export const MAX_TERMS = 6000;
 // Like Google: a few good completions, not a list (owner 2026-12-14: 3–4).
@@ -377,7 +379,7 @@ export function suggest(index: SuggestIndex, rawQuery: string): SuggestResult {
   // («kafes» → «καφεσ»). Greek input is NOT turned into Latin: «γαλα» would
   // otherwise suggest «Galaxy».
   const isLatin = /^[a-z\s]+$/.test(base);
-  const variants = isLatin ? [base, ...expandSearch(query).filter((v) => v !== base)] : [base];
+  const variants = isLatin ? [base, ...expandSearch(query).filter((v) => v !== base)] : [base, ...brandsStarting(base)];
 
   const norms = normalisedTerms(index);
   const hits: RankedHit[] = [];
@@ -426,8 +428,10 @@ export function suggest(index: SuggestIndex, rawQuery: string): SuggestResult {
   //  4. only then the catalogue's own words and brands.
   const chosen = new Set<string>();
   let exact: SuggestedTerm | undefined;
+  // «Σακούλες απορριμμάτων» and «… απορριμάτων», a store's slip, are one suggestion.
+  const heard = (norm: string) => norm.split(' ').map(greekSoundKey).join(' ');
   const sameAsChosen = (norm: string) =>
-    chosen.has(norm) || (isWord(norm) && [...chosen].some((c) => isWord(c) && sameWordOtherCase(c, norm)));
+    chosen.has(norm) || [...chosen].some((c) => heard(c) === heard(norm)) || (isWord(norm) && [...chosen].some((c) => isWord(c) && sameWordOtherCase(c, norm)));
   const push = (t: SuggestedTerm) => {
     if (out.terms.length >= MAX_SUGGESTED_TERMS) return;
     const norm = normalizeSearchText(t.text).replace(/\s+/g, ' ');

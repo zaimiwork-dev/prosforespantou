@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { retryNoConnection } from './db-retry.ts';
+import { ListClient } from './sql-lists.ts';
 
 // Supabase's pooler serves the whole project with 15 database connections, and
 // a pg.Pool opens up to 10 on its own: two busy processes (a night import and a
@@ -14,6 +15,7 @@ const prismaClientSingleton = () => {
   const pool = new pg.Pool({
     connectionString: process.env.DATABASE_URL,
     max: MAX_CONNECTIONS,
+    Client: ListClient,
   });
   const adapter = new PrismaPg(pool);
   const client = new PrismaClient({ adapter });

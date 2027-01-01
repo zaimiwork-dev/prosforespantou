@@ -2,7 +2,7 @@
 // price rows. Shared by the page itself (lib/item-view) and the scanner's answer
 // (lib/barcode-scan), so a scanned product shows what its page will show.
 import { nameByKilo, PER_KILO_NOTE } from './offer-unit.ts';
-import { prettySize, splitNameAndSize, storedSize } from './pack-info.ts';
+import { shownSize } from './pack-info.ts';
 import type { PricePoint } from './watch-alerts.ts';
 
 export type ItemHead = {
@@ -35,7 +35,7 @@ export function itemHead(m: Mapping, current?: string | null): ItemHead {
     brand: m.product.brand ?? null,
     // The store's own name states its size: «TOTAL … 1kg» showed the linked
     // product's «600 g» (Νίκος, Σοφία, round 7).
-    unitInfo: nameByKilo(name) ? PER_KILO_NOTE : prettySize(splitNameAndSize(name).size) ?? storedSize(m.product.unitInfo),
+    unitInfo: nameByKilo(name) ? PER_KILO_NOTE : shownSize(name, m.product.unitInfo),
   };
 }
 

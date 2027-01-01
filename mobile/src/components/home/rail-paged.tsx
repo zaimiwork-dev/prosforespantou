@@ -8,6 +8,7 @@ import type { DealCard, FeedSection } from '@/lib/api';
 import { dedupeCards } from '@/lib/lists';
 import { usePagedImpressionTracker } from '@/lib/impressions';
 import { noteRailShown } from '@/lib/for-you';
+import { dealsApart } from '@/lib/tell-apart';
 import { Fonts, Space, useType, type TypeScale } from '@/constants/theme';
 import { openSeeAll } from './feed';
 import { ArrowRightIcon } from './icons';
@@ -30,12 +31,13 @@ export const RailPaged = memo(function RailPaged({
   section: FeedSection;
   cols: number;
   screenWidth: number;
-  renderCard: (deal: DealCard, index: number, width: number) => ReactNode;
+  renderCard: (deal: DealCard, index: number, width: number, apart?: readonly number[]) => ReactNode;
 }) {
   const T = useType();
   const C = T.c;
   const s = useMemo(() => makeStyles(T), [T]);
   const deals = useMemo(() => dedupeCards(section.deals), [section.deals]);
+  const apart = useMemo(() => dealsApart(deals), [deals]);
   const per = cols * ROWS;
   const pages = useMemo(() => {
     const out: DealCard[][] = [];
@@ -91,7 +93,7 @@ export const RailPaged = memo(function RailPaged({
             {Array.from({ length: ROWS }, (_, r) => item.slice(r * cols, r * cols + cols)).filter((row) => row.length > 0).map((row, r) => (
               <View key={r} style={[s.row, { gap }]}>
                 {row.map((d, j) => (
-                  <Fragment key={d.id}>{renderCard(d, p * per + r * cols + j, cardW)}</Fragment>
+                  <Fragment key={d.id}>{renderCard(d, p * per + r * cols + j, cardW, apart.get(d.id))}</Fragment>
                 ))}
               </View>
             ))}

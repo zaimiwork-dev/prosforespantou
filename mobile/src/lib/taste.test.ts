@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  HALF_LIFE_MS, MAX_DAYS, MAX_ITEMS, MAX_TICKS, TASTE_WEIGHTS, applyInteraction, cycleOf, dayOf, decayedScore, dwellPoints, keyOf, summarize, type TasteItem,
+  HALF_LIFE_MS, MAX_DAYS, MAX_ITEMS, MAX_TICKS, TASTE_WEIGHTS, applyInteraction, cycleOf, dayOf, decayedScore, dwellPoints, keyOf, summarize, withKept, type TasteItem,
 } from './taste';
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -133,5 +133,25 @@ describe('buy-again: list ticks (2026-12-15)', () => {
     const s = summarize(a, T0 + 12 * DAY);
     expect(s.find((x) => x.productId === 'p-milk')).toMatchObject({ every: 7, since: 5 });
     expect(s.find((x) => x.productId === 'p-bread')).not.toHaveProperty('every');
+    expect(s.find((x) => x.productId === 'p-bread')).toMatchObject({ since: 5 }); // one tick: when it was bought
+  });
+});
+
+describe('still in the list on another day: no mistaken tap', () => {
+  const list = [{ id: 'o-milk', productId: 'p-milk', checked: false }];
+  const once = applyInteraction([], milk, 'list', TASTE_WEIGHTS.list, T0);
+  it('the same day it is one act', () => {
+    expect(withKept(once, list, T0 + 3600_000)).toEqual(once);
+  });
+  it('the next day it counts as wanted again, and nothing is stored', () => {
+    const [it] = withKept(once, list, T0 + DAY);
+    expect(it.days).toHaveLength(2);
+    expect(it.score).toBeGreaterThan(once[0].score);
+    expect(once[0].days).toHaveLength(1);
+  });
+  it('not when it was taken out or ticked off, and only once however long it waits', () => {
+    expect(withKept(once, [], T0 + DAY)).toEqual(once);
+    expect(withKept(once, [{ ...list[0], checked: true }], T0 + DAY)).toEqual(once);
+    expect(withKept(once, list, T0 + 9 * DAY)[0].days).toHaveLength(2);
   });
 });

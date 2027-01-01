@@ -46,7 +46,7 @@ describe('pickUnchanged', () => {
 
 describe('saveUnchanged', () => {
   const data = { productName: 'x', category: 'c', subcategory: null, discountedPrice: 2, originalPrice: null, discountPercent: null, offerType: 'mono',
-    validFrom: new Date(0), validUntil: new Date(0), datesFromSource: false, imageUrl: null, description: null, hotScore: 1 };
+    validFrom: new Date(0), validUntil: new Date(0), datesFromSource: false, imageUrl: null, description: null };
 
   it('writes 250 at a time and reports only what the database wrote', async () => {
     const rows = Array.from({ length: 600 }, (_, i) => ({ id: `id${i}`, productId: 'p', data }));
@@ -55,5 +55,12 @@ describe('saveUnchanged', () => {
     expect(query.mock.calls.map((c) => c[1].length)).toEqual([250, 250, 100]);
     expect(written.size).toBe(599);
     expect(written.has('id3')).toBe(false);
+    // The place in the lists is the nightly recompute's: written here it became «nothing».
+    expect(query.mock.calls[0][0]).not.toContain('hot_score');
+  });
+
+  it('refuses a field nobody filled in', async () => {
+    const rows = [{ id: 'a', productId: 'p', data: { ...data, category: undefined } }];
+    await expect(saveUnchanged({ $queryRawUnsafe: vi.fn() }, rows, (_l: string, fn: () => unknown) => fn())).rejects.toThrow('has no category');
   });
 });

@@ -9,7 +9,7 @@ describe('orderByUnit', () => {
     expect(orderByUnit(rows)).toEqual(['pork1kg', 'beef', 'fish90g']);
   });
 
-  it('counts κιλό and λίτρο as one family; other units and no unit go last, in the given order', () => {
+  it('counts κιλό and λίτρο as one family; other units follow, no unit goes last', () => {
     const rows: UnitRow[] = [
       { id: 'none', unit: null, category: null },
       { id: 'piece', unit: { per: 'τεμ.', value: 0.1 }, category: null },
@@ -17,7 +17,16 @@ describe('orderByUnit', () => {
       { id: 'milk', unit: { per: 'λίτρο', value: 1.2 }, category: null },
       kg('b', 2),
     ];
-    expect(orderByUnit(rows)).toEqual(['milk', 'b', 'a', 'none', 'piece']);
+    expect(orderByUnit(rows)).toEqual(['milk', 'b', 'a', 'piece', 'none']);
+  });
+
+  it('orders every unit within itself (baby care after the nappies, persona test r10)', () => {
+    const per = (id: string, unit: string, value: number): UnitRow => ({ id, unit: { per: unit as 'τεμ.', value }, category: null });
+    const rows = [
+      per('bath', 'λίτρο', 3.62), per('n2', 'τεμ.', 0.49), per('wipes2', '100 τεμ.', 1.19), per('n1', 'τεμ.', 0.2), per('n3', 'τεμ.', 0.6), per('n4', 'τεμ.', 0.7),
+      per('soap', 'λίτρο', 3.32), per('wipes1', '100 τεμ.', 1.11), per('oil', 'λίτρο', 5.43),
+    ];
+    expect(orderByUnit(rows)).toEqual(['n1', 'n2', 'n3', 'n4', 'soap', 'bath', 'oil', 'wipes1', 'wipes2']);
   });
 
   it('uses the unit most rows share (nappies per piece)', () => {

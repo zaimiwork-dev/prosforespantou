@@ -3,8 +3,14 @@
 // for stores (2026-12-03): mine + ONE «best elsewhere» — the cheapest other
 // store, only when it beats every one of mine. The rest stay one tap away.
 // Pure, so it is unit-tested.
-// lowest: what the store asks at best, taking all of a «2+1» or as a member (Lidl Plus).
-export type ScopedRow = { chain: string | null; kind: 'current' | 'offer' | 'shelf'; price: number; lowest?: number };
+// lowest: what the store asks at best, taking all of a «2+1» or as a member (Lidl Plus);
+// how: in which of the two ways.
+export type ScopedRow = { chain: string | null; kind: 'current' | 'offer' | 'shelf'; price: number; lowest?: number; how?: 'gift' | 'member' };
+
+const atBest = (r: ScopedRow) => Math.min(r.price, r.lowest ?? Infinity);
+/** Cheapest first, a gift and a members' price counted in. */
+export const byBest = (a: ScopedRow, b: ScopedRow) => atBest(a) - atBest(b) || a.price - b.price;
+const CENT = 0.005;
 
 const payable = <R extends ScopedRow>(rows: R[], ended: boolean): R[] => (ended ? rows.filter((r) => r.kind !== 'current') : rows);
 
@@ -14,10 +20,38 @@ const payable = <R extends ScopedRow>(rows: R[], ended: boolean): R[] => (ended 
  * a gift or a members' price there counted in: neither is passed over in silence.
  */
 export function claimsOf(rows: ScopedRow[], ended: boolean): { cheapest: number; lead: number } {
-  const cheapest = payable(rows, ended)[0]?.price ?? Infinity;
-  const others = rows.slice(1).map((r) => Math.min(r.price, r.lowest ?? Infinity));
-  const lead = !ended && rows[0]?.kind === 'current' && others.length > 0 ? Math.max(0, Math.min(...others) - rows[0].price) : 0;
+  const cheapest = Math.min(...payable(rows, ended).map((r) => r.price));
+  const here = ended ? undefined : rows.find((r) => r.kind === 'current');
+  const others = rows.filter((r) => r !== here).map(atBest);
+  const lead = here && others.length > 0 ? Math.max(0, Math.min(...others) - here.price) : 0;
   return { cheapest, lead };
+}
+
+/** Two stores or more, one price: «Φθηνότερα» on every row pointed nowhere (persona test r11, Θανάσης). */
+export const SAME_PRICE = 'Ίδια τιμή';
+export const sameEverywhere = (rows: { price: number; lowest?: number }[]): boolean =>
+  rows.length > 1 && rows.every((r) => r.lowest == null && Math.abs(r.price - rows[0].price) < CENT);
+
+/**
+ * The word on a row, or null. Green Cola, 2027-01-01: one bottle at 1,54 € said
+ * «Φθηνότερα» beside two for 1,56 € at the next store (persona test r10). The store
+ * that is cheapest with its gift or its card says so; the cheapest for one piece says that.
+ */
+export function cheapestWord(row: ScopedRow, rows: ScopedRow[], ended: boolean): string | null {
+  const can = payable(rows, ended);
+  if (!can.includes(row)) return null;
+  if (sameEverywhere(can)) return SAME_PRICE;
+  const best = Math.min(...can.map(atBest));
+  if (atBest(row) - best < CENT) return row.price - best < CENT ? 'Φθηνότερα' : row.how === 'member' ? 'Φθηνότερα με την κάρτα' : 'Φθηνότερα με το δώρο';
+  if (row.price - Math.min(...can.map((r) => r.price)) >= CENT) return null;
+  return can.some((r) => r.how === 'gift' && atBest(r) < row.price - CENT) ? 'Φθηνότερα για ένα' : 'Φθηνότερα χωρίς κάρτα';
+}
+
+/** «+0,20 €»: how much more than the cheapest of its own kind, one piece or with a gift. */
+export function behind(row: ScopedRow, rows: ScopedRow[], ended: boolean): number {
+  const can = payable(rows, ended);
+  const gifts = can.filter((r) => r.how === 'gift');
+  return row.how === 'gift' ? atBest(row) - Math.min(...gifts.map(atBest)) : row.price - Math.min(...can.map((r) => r.price));
 }
 
 /**
@@ -43,7 +77,7 @@ export function scopeComparison<R extends ScopedRow>(
   const isMine = (r: R) => r.kind === 'current' || (r.chain != null && mine.includes(r.chain));
   const own = rows.filter(isMine);
   const other = rows.find((r) => !isMine(r));
-  const bestOwn = Math.min(...payable(own, ended).map((r) => r.price));
-  const shown = other && other.price < bestOwn - 0.004 ? rows.filter((r) => isMine(r) || r === other) : own;
+  const bestOwn = Math.min(...payable(own, ended).map(atBest));
+  const shown = other && atBest(other) < bestOwn - 0.004 ? rows.filter((r) => isMine(r) || r === other) : own;
   return { shown, hidden: rows.length - shown.length };
 }

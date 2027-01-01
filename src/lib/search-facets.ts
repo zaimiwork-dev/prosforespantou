@@ -63,7 +63,9 @@ const isKind = (key: string) => key.split('/').length === 3 || key === 'cheese/s
  * «Σοκολάτες» is not a kind of milk. `strong`: results that match the words
  * typed; with fewer than MIN_RELEVANT of them everything found is used.
  * Besides the strong ones, results placed in a real kind of that aisle count
- * too. `pool` says which results the chips count (a type filter keeps the same).
+ * too. With a few strong ones only, the aisle must be theirs: «λεμόνια» found one
+ * lemon and 295 things that smell of it, and asked «Πλυντήριο πιάτων (73);»
+ * (persona test r10). `pool` says which results the chips count (a type filter keeps the same).
  */
 export function planTypeFacets(types: (Kind | null)[], strong: boolean[]): FacetPlan {
   const useStrong = strong.filter(Boolean).length >= MIN_RELEVANT;
@@ -72,6 +74,8 @@ export function planTypeFacets(types: (Kind | null)[], strong: boolean[]): Facet
     if (t && (!useStrong || strong[i])) groups.set(groupOf(t.key), (groups.get(groupOf(t.key)) ?? 0) + 1);
   });
   const top = [...groups.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const firstStrong = types.find((t, i) => t && strong[i]);
+  if (!useStrong && firstStrong && groupOf(firstStrong.key) !== top) return { facets: [], pool: types.map(() => true) };
   const pool = types.map((t, i) => !!t && groupOf(t.key) === top && (!useStrong || strong[i] || isKind(t.key)));
   const by = new Map<string, TypeFacet>();
   const others = new Set<string>();

@@ -10,7 +10,7 @@
 // said 0,35 €/κιλό.
 //
 // Pure and strip-safe: importers (.mjs), API, website and lists share it.
-import { DRAINED_RE, foldSizes, netQuantity, PIECE_WORD, piecePrice, prettySize, splitNameAndSize, UNCLEAR_PACK_NOTE, unitPrice, type PiecePrice, type UnitPrice } from './pack-info.ts';
+import { DRAINED_RE, foldSizes, netQuantity, packAtEnd, PIECE_WORD, piecePrice, prettySize, splitNameAndSize, UNCLEAR_PACK_NOTE, unitPrice, type PiecePrice, type UnitPrice } from './pack-info.ts';
 import { isSizeText, NOTE_SEPARATOR, priceCondition, splitNote } from './sticker.ts';
 
 export const PER_KILO_NOTE = 'Το κιλό';
@@ -73,7 +73,7 @@ export function cardLines(name: string, description?: string | null): { title: s
 
 function nameAndSize(name: string, description?: string | null): { title: string; size: string | null } {
   if (isPerKilo(description) || KILO_IN_NAME.test(name)) return { title: nameByKilo(name) ?? name, size: PER_KILO_NOTE };
-  const parts = splitNameAndSize(name);
+  const parts = packAtEnd(name);
   if (isUnclearPack(description)) return { title: parts.title, size: prettySize(parts.size) ?? UNCLEAR_PACK_NOTE };
   const stated = sizeTextOf(description);
   // A count («20 τεμ.») does not replace the size in the name («σακούλες 30 L»).

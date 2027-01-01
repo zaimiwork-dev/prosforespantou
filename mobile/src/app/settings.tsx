@@ -10,9 +10,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { API_BASE } from '@/lib/api';
 import { setConsentChoice } from '@/lib/analytics';
 import { STATS_BENEFIT } from '@/lib/ask-card';
-import { clearRecentlyViewed } from '@/lib/recently-viewed';
-import { clearInterests } from '@/lib/interest';
-import { clearHiddenForYou, clearRailCounts } from '@/lib/for-you';
+import { forgetHistory } from '@/lib/forget';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { showToast } from '@/components/ui/toast';
 import { useChainList } from '@/components/filters/use-chain-list';
@@ -71,11 +69,7 @@ export default function SettingsScreen() {
 
       <SettingsSection
         title="Καταστήματα"
-        footer={
-          (myChains.length > 0 && onlyMine
-            ? 'Στην αρχική υπάρχει και μία σειρά «Αξίζει και αλλού», με τις πολύ μεγάλες προσφορές των άλλων. '
-            : '') + 'Στη σελίδα ενός προϊόντος βλέπεις πάντα τις τιμές όλων των καταστημάτων.'
-        }>
+        footer="Στη σελίδα ενός προϊόντος μπορείς να δεις τις τιμές και στα άλλα καταστήματα.">
         <SettingsRow icon={StoreIcon} title="Τα καταστήματά μου" value={storesSummary(names)} chevron onPress={() => router.push('/my-stores')} />
         {myChains.length > 0 ? <SwitchRow icon={FilterIcon} title="Μόνο τα καταστήματά μου" value={onlyMine} onValueChange={(v) => updateSettings({ onlyMine: v })} /> : null}
       </SettingsSection>
@@ -108,16 +102,14 @@ export default function SettingsScreen() {
         <SettingsRow icon={DocIcon} title="Όροι χρήσης" chevron role="link" onPress={() => WebBrowser.openBrowserAsync(`${API_BASE}/oroi-chrisis`)} />
         <SettingsRow
           icon={HistoryIcon}
-          title="Καθαρισμός ιστορικού προβολών"
+          title="Καθαρισμός ιστορικού και «Για σένα»"
           tone="brand"
           onPress={() => {
-            void clearRecentlyViewed();
-            // Also what the home learned from them (aisle order and «Για σένα»,
-            // with the products hidden there by «×»).
-            void clearInterests();
-            void clearRailCounts();
-            void clearHiddenForYou();
-            showToast({ message: 'Σβήστηκαν όσα είδες και οι προτάσεις «Για σένα»' });
+            void forgetHistory().then((undo) => showToast({
+              message: 'Σβήστηκαν όσα είδες, όσα έψαξες και οι προτάσεις «Για σένα»',
+              actionLabel: 'Αναίρεση',
+              onAction: () => void undo(),
+            }));
           }}
         />
       </SettingsSection>

@@ -8,7 +8,7 @@ import type { Chain } from '@/lib/api';
 import { dealsLink } from '@/components/deals/deals-link';
 import { ChainLogo } from '@/components/product-photo';
 import { Fonts, Radius, Space, useType, useColors, type Palette, readableOn } from '@/constants/theme';
-import { formatCount } from './count';
+import { countOf, formatCount } from './count';
 import { ArrowRightIcon, GearIcon, ListIcon, SearchIcon } from './icons';
 
 export function HomeHeader({ listCount }: { listCount: number }) {
@@ -31,7 +31,7 @@ export function HomeHeader({ listCount }: { listCount: number }) {
       <Pressable
         onPress={() => router.navigate('/list')}
         accessibilityRole="button"
-        accessibilityLabel={listCount > 0 ? `Η λίστα μου, ${listCount} προϊόντα` : 'Η λίστα μου'}
+        accessibilityLabel={listCount > 0 ? `Η λίστα μου, ${countOf(listCount, 'προϊόν', 'προϊόντα')}` : 'Η λίστα μου'}
         hitSlop={4}
         style={({ pressed }) => [s.iconBtn, pressed && s.pressed]}>
         <ListIcon size={26} color={C.brandText} />
@@ -116,7 +116,7 @@ export function ChainStrip({ chains }: { chains: Chain[] }) {
         <Pressable
           onPress={() => router.navigate(dealsLink({ chain: c.id }))}
           accessibilityRole="button"
-          accessibilityLabel={`${c.name}, ${c.offers} προσφορές`}
+          accessibilityLabel={`${c.name}, ${countOf(c.offers, 'προσφορά', 'προσφορές')}`}
           style={({ pressed }) => [s.chainTile, pressed && s.pressed]}>
           <View style={s.logoBox}>
             {c.logoUrl ? (

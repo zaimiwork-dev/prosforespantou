@@ -13,14 +13,16 @@ import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { PRICE_FOR_ALL } from '@/lib/offer-kinds';
 import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
-import { rankCatalogRows, recallCatalogSearch } from '@/lib/catalog-search';
+import { rankCatalogRows, recallCatalogSearch, searchedAsShown } from '@/lib/catalog-search';
 import { isStrongMatch } from '@/lib/search-rank';
 import { planTypeFacets, typeOf } from '@/lib/search-facets';
 import { isBrowsePath } from '@/lib/browse-tree';
 import { resolveImage } from '@/lib/api/deal-card';
-import { storedSize } from '@/lib/pack-info';
+import { shownSize, unitPrice } from '@/lib/pack-info';
 import { nameByKilo, PER_KILO_NOTE } from '@/lib/offer-unit';
 import { sharedList } from '@/lib/shared-list';
+import { mixMakers, wantPoints } from '@/lib/list-order';
+import { parseQuery } from '@/lib/search-query';
 import { LIST_CAP, assignBrands, orderList, storePrices, withoutMakerNote, type ListProduct, type ProductListResponse } from '@/lib/product-list';
 
 const Id = z.string().regex(/^[a-z]{2,20}$/);
@@ -69,8 +71,11 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
   };
 
   let ranked: { p: Row; score: number }[];
+  let searchedAs: string | null = null;
   if (q) {
-    const { ids, queries } = await recallCatalogSearch(q, { scope: 'all', mode: 'catalog', candidateLimit: 1800 });
+    const found = await recallCatalogSearch(q, { scope: 'all', mode: 'catalog', candidateLimit: 1800 });
+    const { ids, queries } = found;
+    searchedAs = searchedAsShown(q, found.searchedAs);
     if (ids.length === 0) return { query: q, total: 0, products: [], types: [], brands: [] };
     const rows = (await prisma.product.findMany({ where: { id: { in: ids } }, select })) as Row[];
     ranked = rankCatalogRows(queries, rows);
@@ -132,7 +137,7 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
   // Only what a store sells today: a product without any price is not listed.
   const priced = ranked.filter((r) => (prices.get(r.p.id)?.length ?? 0) > 0);
   const kinds = priced.map((r) => typeOf({ productName: r.p.name, ptype: [r.p.browseCat, r.p.browseSub, r.p.browseLeaf].filter(Boolean).join('/') }));
-  const top = priced[0]?.score ?? 0;
+  const top = priced.reduce((t, r) => Math.max(t, r.score), 0);
   const { facets, pool } = planTypeFacets(kinds, priced.map((r) => (q ? isStrongMatch(r.score, top) : true)));
   const typeKeys = new Set(facets.map((f) => f.key));
   const rows = priced.map((r, i) => ({
@@ -140,14 +145,22 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
     product: {
       id: r.p.id,
       name: withoutMakerNote(nameByKilo(r.p.name) ?? r.p.name),
-      size: nameByKilo(r.p.name) ? PER_KILO_NOTE : storedSize(r.p.unitInfo),
+      size: nameByKilo(r.p.name) ? PER_KILO_NOTE : shownSize(r.p.name, r.p.unitInfo),
       image: resolveImage({ imageUrl: r.p.imageUrl, product: null }),
       brand: r.p.brand,
       type: pool[i] && kinds[i] && typeKeys.has(kinds[i]!.key) ? kinds[i]!.key : null,
       prices: prices.get(r.p.id)!,
     } satisfies ListProduct,
   }));
-  const products = orderList(rows).slice(0, LIST_CAP).map((r) => r.product);
+  const typed = q ? parseQuery(q) : null;
+  const want = wantPoints(rows.map(({ product: p }, i) => ({
+    id: p.id, name: p.name, stores: p.prices.length, offer: p.prices.some((x) => x.offer), photo: !!p.image,
+    shelf: { cat: priced[i].p.browseCat, sub: priced[i].p.browseSub, leaf: priced[i].p.browseLeaf },
+    unit: unitPrice(p.size ? `${p.name} ${p.size}` : p.name, p.prices[0].price),
+  })), typed ? typed.words.length + typed.numbers.length : 1);
+  const makers = new Map(assignBrands(rows.map((r) => r.product)).keys.map((k, i) => [rows[i].product.id, k]));
+  const sorted = orderList(rows.map((r) => ({ ...r, want: want.get(r.product.id) ?? 0 })));
+  const products = mixMakers(sorted, (r) => makers.get(r.product.id) ?? null).slice(0, LIST_CAP).map((r) => r.product);
   const { keys, brands } = assignBrands(products);
   return {
     query: q ?? '',
@@ -155,10 +168,11 @@ async function load(q: string | null, cat: string | null, sub: string | null, le
     products: products.map((p, i) => ({ ...p, brand: keys[i] })),
     types: facets.map((f) => ({ key: f.key, label: f.label })),
     brands,
+    ...(searchedAs ? { searchedAs } : {}),
   };
 }
 
-const cached = sharedList('product-list:v2', load);
+const cached = sharedList('product-list:v5', load);
 
 export async function getProductList(raw: ProductListInput): Promise<{ success: boolean; data: ProductListResponse | null; error?: string }> {
   return await Sentry.withServerActionInstrumentation('getProductList', { recordResponse: false }, async () => {

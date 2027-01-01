@@ -162,10 +162,30 @@ describe('strong matches + alcohol-free beer (persona test round 2, fixed 2026-1
     expect(strong('φετα', [deal('Παραδοσιακό Κολιός φετάκι σε σκαφάκι 180g', 'Γαλακτοκομικά & Είδη Ψυγείου')])).toHaveLength(1);
   });
 
-  it('ties go to the name where the word comes first (catalogue «φετα», 2026-12-03)', () => {
+  it('the word first, or right after the maker, before a name that only holds it (catalogue «φετα», 2026-12-03; the maker 2027-01-01)', () => {
     const names = ['Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά Καλαμών 190γρ.', 'Eurofood Φέτα ΠΟΠ Καστοριάς', 'Φέτα Π.Ο.Π.'];
-    expect(rankSearchResults('φετα', names.map((n) => ({ productName: n, category: null }))).map((d) => d.productName))
-      .toEqual(['Φέτα Π.Ο.Π.', 'Eurofood Φέτα ΠΟΠ Καστοριάς', 'Almito Πάστα Λιαστή Τομάτα Φέτα & Ελιά Καλαμών 190γρ.']);
+    const scored = rankSearchScored('φετα', names.map((n) => ({ productName: n, category: null })));
+    expect(scored.map((r) => r.deal.productName)[2]).toBe(names[0]);
+    expect(scored[0].score).toBe(scored[1].score);
+  });
+
+  describe('a word that is also a flavour (2027-01-01)', () => {
+    const SPICE = 'Είδη Παντοπωλείου', SNACK = 'Σνακ & Γλυκά', CARE = 'Προσωπική Φροντίδα', HOME = 'Είδη Καθαρισμού & Σπιτιού', DAIRY = 'Γαλακτοκομικά & Είδη Ψυγείου', DELI = 'Τυριά & Αλλαντικά';
+    const first = (q: string, rows: [string, string][]) => rankSearchResults(q, rows.map(([productName, category]) => ({ productName, category })))[0].productName;
+    it.each<[string, [string, string], [string, string]]>([
+      ['ρίγανη', ['Υάδες Ρίγανη Τριμμένη 50γρ', SPICE], ['LAYS Τσιπς Ρίγανη 140g', SNACK]],
+      ['πιπέρι', ['Ινδία Πιπέρι Τριμμένο 50γρ.', SPICE], ['Jumbo Chips Φούρνου Πιπέρι 100gr', SNACK]],
+      ['φουντούκια', ['NOT φουντούκια ψημένα ανάλατα 150g', SNACK], ['FIN CARRÉ Σοκολάτα με ολόκληρα φουντούκια 100g', SNACK]],
+      ['κανέλα', ['Ινδία Κανέλα Τριμμένη 50γρ.', SPICE], ['ALFA Cinnamon Rolls Κανέλα 570g', SNACK]],
+      ['ζαμπόν για τοστ', ['Υφαντής Ζαμπόν Καπνιστό 300gr', DELI], ['CHEETOS Crunchy Σνακ με γεύση Τοστ Ζαμπόν Τυρί 85g', SNACK]],
+      ['γιαούρτι με μέλι', ['ΦΑΓΕ Total Γιαούρτι 1kg', DAIRY], ["Johnson's Γαλάκτωμα Σώματος Γιαούρτι Μέλι Βρώμη 400ml", CARE]],
+      ['λάδι σώματος', ['Le Petit Marseillais Λάδι Σώματος 150ml', CARE], ['Μινέρβα Ελαιόλαδο 1lt', SPICE]],
+      ['καφετιέρα', ['IZZY Καφετιέρα Φίλτρου 1,2lt', HOME], ['Λουμίδης Καφές Ελληνικός 194g', 'Πρωινό & Ροφήματα']],
+    ])('«%s»', (q, thing, flavoured) => { expect(first(q, [flavoured, thing])).toBe(thing[0]); });
+    it('asked with the crisps, the crisps are first', () => {
+      expect(first('πατατάκια ρίγανη', [['Υάδες Ρίγανη Τριμμένη 50γρ', SPICE], ["LAY'S Πατατάκια με Ρίγανη 140g", SNACK]])).toBe("LAY'S Πατατάκια με Ρίγανη 140g");
+      expect(first('lays ρίγανη', [['Υάδες Ρίγανη Τριμμένη 50γρ', SPICE], ['LAYS Τσιπς Ρίγανη 140g', SNACK]])).toBe('LAYS Τσιπς Ρίγανη 140g');
+    });
   });
 
   it('a variant the search did not ask for comes after (ΦΑΓΕ lactose-free, persona test r3)', () => {

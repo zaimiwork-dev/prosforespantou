@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dimensions, packCount, samePack, sameProvenPack, sameSize, sameSizeByName, statedPieces } from './packaging';
+import { dimensions, giftInGrams, packCount, samePack, sameProvenPack, sameSize, sameSizeByName, statedPieces } from './packaging';
 
 describe('packCount', () => {
   it('reads multibuy bundles', () => {
@@ -285,5 +285,13 @@ describe('six cans are not one (2026-12-25)', () => {
       expect(sameSizeByName(six, 'Coca Cola Κουτί 330ml'), six).toBe(false);
       expect(sameSizeByName(six, 'Coca Cola Κουτί 6x330ml'), six).toBe(true);
     }
+  });
+});
+
+describe('a gift in percent, written in grams for the AI (persona test r11)', () => {
+  it('only behind a size, and only when it is free', () => {
+    expect(giftInGrams('Κοτόπουλο Στήθος MIMIKOS φιλέτο 650g +20% Δωρεάν Προϊόν')).toBe('Κοτόπουλο Στήθος MIMIKOS φιλέτο 650g +130g Δωρεάν Προϊόν');
+    expect(giftInGrams('Νιτσιάκος Φιλέτο Στήθος 700gr (+50%Δωρεάν Προϊόν)')).toBe('Νιτσιάκος Φιλέτο Στήθος 700gr (+350grΔωρεάν Προϊόν)');
+    for (const same of ['Κρέμα 200ml -20%', 'Total 2% 1kg', 'Γιαούρτι 150g +30% Πρωτεΐνη']) expect(giftInGrams(same)).toBe(same);
   });
 });
