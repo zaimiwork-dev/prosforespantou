@@ -4,7 +4,7 @@ Last rewritten: 2027-01-01. Keep this under two pages: **replace** what changed,
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (22; 19 was the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 1 January 2027: 18,081 live offers, 73% with a price from another store.
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (23; 19 was the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 1 January 2027: 14,993 live offers (Μασούτης and Γαλαξίας between two leaflets; 18,081 the day before, 73% with a price from another store).
 
 | Store | How it is read |
 |---|---|
@@ -59,7 +59,7 @@ Smaller things, when they fit:
 - In Supabase: replace the publishable key, or switch the Data API off (nothing of ours uses it).
 - Supabase Pro ($25/month): **not now** (no budget). Bring it up when real users arrive, when the database passes 450 of its 500 MB (394 on 12-24, about 1 MB more a day; the alarm tells; `rebuild-indexes.mjs` wins some back), or when Supabase sends a warning.
 - An always-on small computer at home for Σκλαβενίτης, or keep the laptop.
-- **iPhone** (the owner's own phone): the code is ready, a free trial build in a simulated iPhone is written (`build-ios.yml`); a real iPhone needs the Apple Developer Program, $99 a year. Steps: APP_PLAN.md.
+- **iPhone** (the owner's own phone): the code is ready. The first free build in a simulated iPhone (`build-ios.yml`, run 53143740757, 01-01) compiled, but the app closed as it opened: very likely Expo's ready-made libraries, made for React Native 0.88.1 while we are on 0.88.0. Since then the build makes them itself and prints the crash report; look at the newest run of `build-ios.yml`. A real iPhone needs the Apple Developer Program, $99 a year. Steps: APP_PLAN.md.
 - Layout questions from the testers: the list «in the shop» shows one to three products at a time; store names each in their own colour.
 
 ## Owner decisions that still hold
