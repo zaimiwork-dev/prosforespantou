@@ -18,6 +18,7 @@ export const metadata = {
 //   install profile mobile/src/lib/install-profile.ts → POST /api/v1/installs → app_installs
 //   alerts          app_devices + product_watches (removing an alert deletes its row)
 //   price reports   price_reports (no device link)
+//   website         src/lib/track.js + visit-sync.js (device and source, after a yes only)
 //   server          src/actions/track-event.ts stores no IP and no user agent
 //   scanner         mobile/src/app/scan.tsx → GET /api/v1/barcodes/:code (the number only, stores
 //                   nothing); Android reads the bars with Google ML Kit, which reports how it runs:
@@ -199,9 +200,15 @@ export default function PrivacyPage() {
           <em>Νομική βάση: η συγκατάθεσή σου.</em>
         </li>
         <li>
-          <strong>Στατιστικά μετά από αποδοχή cookies:</strong> ποιες προσφορές, σελίδες και
-          αναζητήσεις βλέπεις, με ένα τυχαίο αναγνωριστικό, όχι με όνομα ή email. Όχι IP, όχι τύπος
-          συσκευής ή browser. <em>Νομική βάση: η συγκατάθεσή σου.</em>
+          <strong>Στατιστικά, μόνο αν πεις «Ναι» στα cookies:</strong> ποιες προσφορές και σελίδες
+          ανοίγεις, τι ψάχνεις και φιλτράρεις, τι βάζεις στη λίστα και στα αγαπημένα, τα καταστήματα
+          που διάλεξες. Μία φορά την ημέρα και η συσκευή σου: κινητό, tablet ή υπολογιστής, μοντέλο
+          όπου το λέει ο browser, λειτουργικό σύστημα, browser, μέγεθος οθόνης, γλώσσα, μέγεθος
+          γραμμάτων, φωτεινή ή σκοτεινή εμφάνιση. Σε κάθε επίσκεψη, από ποιον ιστότοπο ή καμπάνια ήρθες
+          και σε ποια σελίδα μπήκες. Όλα με έναν τυχαίο κωδικό, όχι με όνομα ή email, και χωρίς τη
+          διεύθυνση IP σου. Τα χρησιμοποιούμε για τη σειρά των προσφορών, για να δουλεύει σωστά η σελίδα
+          στις συσκευές σας και για να ξέρουμε από πού μας βρίσκουν.{' '}
+          <em>Νομική βάση: η συγκατάθεσή σου.</em>
         </li>
         {ANON_ANALYTICS && (
           <li>
@@ -214,9 +221,9 @@ export default function PrivacyPage() {
         )}
         {PROFILE_SYNC && (
           <li>
-            <strong>Προτιμήσεις:</strong> μετά από αποδοχή cookies, αντίγραφο των προτιμήσεών σου
-            (καταστήματα, κατηγορίες, αγαπημένα, λίστα, μέγεθος γραμμάτων) στον διακομιστή μας, με ένα
-            τυχαίο αναγνωριστικό, όχι με όνομα ή email. Σβήνεται όταν ανακαλέσεις τη συγκατάθεση.
+            <strong>Προτιμήσεις:</strong> αν πεις «Ναι» στα cookies, αντίγραφο των προτιμήσεών σου
+            (καταστήματα, κατηγορίες, αγαπημένα, λίστα, τα ενδιαφέροντα που προκύπτουν από τη χρήση,
+            μέγεθος γραμμάτων) στον διακομιστή μας, με έναν τυχαίο κωδικό, όχι με όνομα ή email. Σβήνεται όταν ανακαλέσεις τη συγκατάθεση.
           </li>
         )}
         <li>

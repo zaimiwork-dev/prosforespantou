@@ -39,6 +39,9 @@ const EVENT_TYPES = [
   // never a record of who chose. It is the only way to learn what share of
   // shoppers a consented feature can ever reach.
   'consent_choice',
+  // Where a visit came from (`category`: site or utm label, `query`: campaign). Only after a yes
+  // on the website (lib/visit-sync).
+  'visit',
 ] as const;
 
 const schema = z.object({

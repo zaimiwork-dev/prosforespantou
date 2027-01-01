@@ -69,8 +69,12 @@ export function track(event) {
 // Deliberately sent with NO id in either direction: it is a count of choices,
 // not a record of who chose. Recording that a consent decision was made is
 // also the thing that lets us evidence consent practice if anyone asks.
-export function trackConsentChoice(value) {
+// `page` tells where it was answered: 'message' since 2027-01-01 ('banner' before), 'footer' for
+// a change of mind. 'shown' counts how often the message appeared, so that the ones
+// who never answer are known too.
+export function trackConsentChoice(value, page = 'message') {
   if (typeof window === 'undefined') return;
-  if (value !== 'accepted' && value !== 'rejected') return;
-  trackEvent({ eventType: 'consent_choice', page: 'banner', query: value }).catch(() => {});
+  if (!['accepted', 'rejected', 'shown'].includes(value)) return;
+  if (value === 'shown' && analyticsMode() === 'off') return;
+  trackEvent({ eventType: 'consent_choice', page, query: value }).catch(() => {});
 }

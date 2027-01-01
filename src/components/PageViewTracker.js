@@ -6,6 +6,7 @@
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { track } from '@/lib/track';
+import { startVisitSync } from '@/lib/visit-sync';
 
 export function PageViewTracker() {
   const pathname = usePathname();
@@ -16,5 +17,7 @@ export function PageViewTracker() {
     const route = pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').slice(0, 120);
     track({ eventType: 'page_view', category: route });
   }, [pathname]);
+  // Where the visit came from and on what device, after a yes only.
+  useEffect(() => startVisitSync(), []);
   return null;
 }

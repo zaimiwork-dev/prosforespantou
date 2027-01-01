@@ -3,6 +3,8 @@
 // and ONLY after the shopper accepted «στατιστικά χρήσης» (owner decision
 // 2026-12-13; mobile/src/lib/install-profile.ts). Keyed by the same random
 // install id the app sends with its events. No IP or user agent is stored.
+// The website sends the same for a visitor who said yes to its cookie message, with platform
+// «web»: phone/tablet/computer as the brand, the browser as the version (src/lib/visit-sync.js).
 // Table: src/scripts/ensure-app-installs.mjs.
 import * as Sentry from '@sentry/nextjs';
 import { NextResponse } from 'next/server';

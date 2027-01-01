@@ -69,7 +69,7 @@ Smaller things, when they fit:
 - Every item stays visible with its price; do not hide offers because a feed is a few days old. Show the date instead.
 - Home: rows stay for ever, one «Για σένα», no taglines, nothing that says what we know about the shopper; small cards with main facts only, 3 across (2 with large text). Product page stays Skroutz-like.
 - Comparison only between the same product: size, flavour and free-from claims must agree.
-- Statistics: collect what the law allows, ask clearly, declare all of it in `/aporrito` and in the Play form. No pre-ticked consent. Nothing is deleted automatically.
+- Statistics: collect what the law allows, ask clearly, declare all of it in `/aporrito` and in the Play form. No pre-ticked consent. The website asks after the first offer a visitor opens (`src/lib/ask-moment.js`), yes and no the same size; only a yes sends the events with an id, the device and where the visit came from (`src/lib/visit-sync.js`, rows with platform `web` in `app_installs`). `Λεπτομέρειες`, `/cookies` and `/aporrito` say the same: change them together. Nothing is deleted automatically.
 - No login. Lists and favourites live on the phone. App test builds come from GitHub (`build-android.yml`).
 
 ## Known limits, so nobody rediscovers them
