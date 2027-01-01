@@ -8,10 +8,12 @@ import HomeClient from "@/components/HomeClient";
 // (`no-store`) on the most-visited page and put a serverless cold start
 // (measured 5.7 s TTFB) in front of every first visit. The admin check now
 // happens lazily, only when the hidden double-click trigger fires.
-// Admin actions that change listings call revalidateTag('deals:default'),
-// which the cached data below is tagged with, so a 300 s window is the
-// worst-case staleness.
-export const revalidate = 300;
+// Every import and every admin action that changes offers refreshes the lists
+// below, and the page with them. The hour is only a safety net: at 300 s a page
+// that people keep opening was built 288 times a day, ~1.2 s of computing each,
+// and Vercel's free plan has 4 hours a month (2027-01-01). Offers that end
+// meanwhile are taken out in the browser (HomeClient).
+export const revalidate = 3600;
 
 // One address for the home page, whatever ?utm_… or ?fbclid it was opened with.
 export const metadata = { alternates: { canonical: "/" } };
@@ -19,7 +21,7 @@ export const metadata = { alternates: { canonical: "/" } };
 export default async function Home() {
   const [counts, essentials, topDeals, endingSoon] = await Promise.all([
     getDealCounts(),
-    getWeeklyEssentials(),
+    getWeeklyEssentials({ forPage: true }),
     getTopDeals(20), // two-row carousel needs the doubled pool
     getEndingSoonDeals(10),
   ]);

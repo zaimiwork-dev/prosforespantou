@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { expiryInfo, daysLeft } from './expiry-label';
+import { expiryInfo, daysLeft, stillRunning } from './expiry-label';
 
 // Fixed clock: 2026-07-06 12:00 local.
 const NOW = new Date(2026, 6, 6, 12, 0, 0).getTime();
@@ -69,6 +69,18 @@ describe('expiryInfo — real chain dates (datesFromSource=true)', () => {
 
   it('expired reads as expired in the detail box', () => {
     expect(expiryInfo({ ...base, validUntil: d(2026, 7, 5) }, NOW).status).toBe('Έχει λήξει');
+  });
+});
+
+describe('stillRunning', () => {
+  it('takes out what ended after the list was made, and keeps an offer without a date', () => {
+    const list = [
+      { id: 'ended', validUntil: new Date(NOW - 1).toISOString() },
+      { id: 'runs', validUntil: new Date(NOW + 60_000).toISOString() },
+      { id: 'taken down', isActive: false, validUntil: new Date(NOW + 60_000).toISOString() },
+      { id: 'no date' },
+    ];
+    expect(stillRunning(list, NOW).map((o) => o.id)).toEqual(['runs', 'no date']);
   });
 });
 

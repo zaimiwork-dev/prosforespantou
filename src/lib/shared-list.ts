@@ -95,8 +95,8 @@ type Options = {
   warmed?: boolean;
   /**
    * Also keep it in this server's memory. Callers must not change what they
-   * get, and a page kept as HTML needs one list WITHOUT this: reading from
-   * memory does not tell Next that the page depends on the lists.
+   * get, and a page kept as HTML asks with `.stored()`: reading from memory
+   * does not tell Next that the page depends on this list.
    */
   inMemory?: boolean;
 };
@@ -109,13 +109,13 @@ export function sharedList<A extends unknown[], R>(
   name: string,
   build: (...args: A) => Promise<R>,
   { warmed = false, inMemory = false }: Options = {},
-): (...args: A) => Promise<R> {
+): ((...args: A) => Promise<R>) & { stored: (...args: A) => Promise<R> } {
   const cached = unstable_cache(
     (day: string, ...args: A) => buildOnce(JSON.stringify([name, day, args]), () => build(...args)),
     ['shared-list', name],
     { tags: warmed ? [LISTS_TAG, listTag(name)] : [LISTS_TAG, ON_DEMAND_TAG], revalidate: warmed ? SIX_HOURS : ONE_HOUR },
   );
-  return async (...args: A) => {
+  const list = async (...args: A) => {
     const day = athensDay();
     const key = JSON.stringify([name, day, args]);
     if (inMemory) {
@@ -139,4 +139,8 @@ export function sharedList<A extends unknown[], R>(
     }
     return built.value;
   };
+  // Never from memory: the home page kept the previous basics for as long as the page
+  // itself was kept (found 2027-01-01, before it was made to last an hour).
+  const stored = async (...args: A) => unpack<Built<R>>(await cached(athensDay(), ...args)).value;
+  return Object.assign(list, { stored });
 }

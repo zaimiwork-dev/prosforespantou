@@ -406,10 +406,11 @@ const getEssentialCandidates = sharedList(
 );
 
 // chains: the shopper's stores when «μόνο τα δικά μου» is on (omit = all chains).
-export async function getWeeklyEssentials(opts: { chains?: string[]; limit?: number } = {}) {
+// forPage: the answer becomes part of a page kept as HTML (sharedList's `stored`).
+export async function getWeeklyEssentials(opts: { chains?: string[]; limit?: number; forPage?: boolean } = {}) {
   try {
     const allow = opts.chains?.length ? new Set(opts.chains) : null;
-    const { contenders, cards } = await getEssentialCandidates();
+    const { contenders, cards } = await (opts.forPage ? getEssentialCandidates.stored() : getEssentialCandidates());
     const byId = new Map(cards.map((d) => [d.id, d]));
     return pickEssentials(contenders, ESSENTIALS, { allow }).slice(0, opts.limit ?? 12).flatMap((p) => {
       const d = byId.get(p.deal.id);

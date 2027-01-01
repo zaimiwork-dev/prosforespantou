@@ -9,8 +9,10 @@
 // (measured 2026-12-24). Two things fall asleep: Vercel's server (about 1 s to
 // wake) and the free database's memory, 0.5 GB in all: what nobody read for a
 // while leaves it, and 2.5 s passed for a read that takes 0.1 s when it is there.
-// GitHub's timer was to ask every 10 minutes (keep-awake.yml) and really came
-// two to five times a day. A Vercel cron on the free plan runs once a day.
+// GitHub's timer came two to five times a day (taken out 2027-01-01). A Vercel
+// cron on the free plan runs once a day.
+// NOT SWITCHED ON, and not before the cost is measured: every question is computing
+// time, and Vercel's free plan has 4 hours in 30 days.
 //
 //   • keep-app-awake: opens the app's home as a phone does, `ping=1` = answer
 //     with a few bytes (pg_net keeps every answer for hours, and the database

@@ -56,6 +56,16 @@ describe('sharedList', () => {
     }
   });
 
+  it('a page kept as HTML asks the cache each time, never this server\'s memory', async () => {
+    const list = sharedList(name(), async () => 'prices', { warmed: true, inMemory: true });
+    await list();
+    const before = cache.reads;
+    await list();
+    expect(cache.reads).toBe(before); // from memory: Next hears nothing of it
+    expect([await list.stored(), await list.stored()]).toEqual(['prices', 'prices']);
+    expect(cache.reads).toBe(before + 2);
+  });
+
   it('a list nobody rebuilds expires at once after an import; a main list has its own tag', () => {
     const [shelf, main] = [name(), name()];
     sharedList(shelf, async () => 1);

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const read = vi.hoisted(() => ({ total: 90, top: [{ id: 'a' }] as unknown[] }));
+const read = vi.hoisted(() => ({ total: 90, top: [{ id: 'a' }] as unknown[], essentials: vi.fn(async () => []) }));
 vi.mock('@/components/HomeClient', () => ({ default: () => null }));
 vi.mock('@/actions/get-deal-counts', () => ({ getDealCounts: async () => ({ total: read.total, bySupermarket: {}, byCategory: {} }) }));
 vi.mock('@/actions/get-active-deals', () => ({
   getTopDeals: async () => read.top,
   getEndingSoonDeals: async () => [],
-  getWeeklyEssentials: async () => [],
+  getWeeklyEssentials: read.essentials,
 }));
 import Home from './page';
 
@@ -31,5 +31,7 @@ describe('the home page when the offers cannot be read', () => {
   it('shows the page as usual, also when nothing ends soon', async () => {
     const page = await Home();
     expect(page.props.initial).toMatchObject({ total: 90, topDeals: [{ id: 'a' }], endingSoon: [] });
+    // Otherwise Next does not know that the page depends on them, and keeps the old prices.
+    expect(read.essentials).toHaveBeenLastCalledWith({ forPage: true });
   });
 });

@@ -56,6 +56,9 @@ export function isEnded(offer, nowMs = Date.now()) {
   return offer.isActive === false || new Date(offer.validUntil ?? NaN).getTime() <= nowMs;
 }
 
+/** A list that may have been made before midnight, without what ended since. */
+export const stillRunning = (offers, nowMs = Date.now()) => offers.filter((o) => !isEnded(o, nowMs));
+
 // offer: normalized fields { validFrom, validUntil, updatedAt, datesFromSource }
 // (callers resolve their own camel/snake aliases first).
 // Returns:

@@ -50,6 +50,7 @@ CI runs all of these on every push. App test build: `gh workflow run build-andro
 - On `/catalog`, count products in full-catalogue mode and offers in offer mode; do not mix them.
 - A list every shopper sees the same goes through `sharedList` (`src/lib/shared-list.ts`), not a bare `unstable_cache`, and is never read inside another one. A list on a first screen also goes into `src/lib/warm-lists.ts`.
 - Measure before and after. Test against live data read-only, or inside a transaction that rolls back.
+- Walk through pages on a local copy (`npm run build`, `npx next start -p 3123`), not on the live site: Vercel's free plan pauses it after 4 hours of computing in 30 days. Live, only a short look after a publish.
 
 ## Ending a session
 

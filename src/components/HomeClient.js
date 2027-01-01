@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useShoppingListStore } from "@/lib/store";
@@ -10,6 +10,7 @@ import { dedupeDeals } from "@/lib/dedupe-deals";
 import { loadProfile, decayProfile, topCategories } from "@/lib/interest-profile";
 import { rankPersonalFeed } from "@/lib/personal-feed";
 import { getConsent } from "@/lib/consent";
+import { stillRunning } from "@/lib/expiry-label";
 
 import { ProductSheet } from "@/components/ProductSheet";
 import { ShoppingList } from "@/components/ShoppingList";
@@ -29,7 +30,18 @@ import { Icon } from "@/components/Icons";
 import { Footer } from "@/components/Footer";
 import { SUPERMARKETS } from "@/lib/constants";
 
-function PublicSite({ initial, onAdmin }) {
+const never = () => () => {};
+
+function PublicSite({ initial: made, onAdmin }) {
+  // The page is kept for up to an hour (app/page.tsx). The first draw must match it,
+  // then what ended since leaves the rows.
+  const drawn = useSyncExternalStore(never, () => true, () => false);
+  const [openedAt] = useState(() => Date.now());
+  const initial = useMemo(() => {
+    const now = (deals) => (drawn ? stillRunning(deals || [], openedAt) : deals || []);
+    return { ...made, essentials: now(made.essentials), topDeals: now(made.topDeals), endingSoon: now(made.endingSoon) };
+  }, [made, drawn, openedAt]);
+
   const [search, setSearch] = useState("");
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -175,7 +187,7 @@ function PublicSite({ initial, onAdmin }) {
           <FeaturedCarousel
             title="Τα βασικά της εβδομάδας"
             sub="Φθηνότερη προσφορά, ανά κιλό ή λίτρο"
-            deals={initial.essentials || []}
+            deals={initial.essentials}
             onAdd={addItem}
             onSelect={setSelectedProduct}
             list="home:essentials"
