@@ -39,7 +39,7 @@ dotenv.config();
 import { load as loadHtml } from 'cheerio';
 import { ingestCatalog } from './lib/ingest-catalog.mjs';
 import { wholeNumber } from './lib/greek-number.mjs';
-import { parseSklavenitisCards } from './lib/sklavenitis-cards.mjs';
+import { parseSklavenitisCards, saleNote } from './lib/sklavenitis-cards.mjs';
 import { sharpChainImage } from '../lib/chain-images.ts';
 import { installProxyFromEnv } from './lib/proxy-fetch.mjs';
 import { envInt, fetchWithBackoff, openPage, pace } from './lib/polite-http.mjs';
@@ -120,9 +120,11 @@ function readTotalCount(html) {
 // prints «Βασική Τιμή» gives it there (the store's own regular price). An
 // offer card without one keeps its Product + mapping but writes no baseline,
 // so a promo price is never recorded as the normal price.
-function extractItems(html, slug) {
+export function extractItems(html, slug) {
   return parseSklavenitisCards(html, { site: SITE }).map((c) => {
     const normal = !c.onOffer ? c.price : c.basePrice;
+    // «Πατάτες Εγχώριες 0,90 €» said nothing of the kilo unless it was on offer (2027-01-01).
+    const unitInfo = saleNote(c);
     return {
       chainItemcode: c.sku,
       name: c.name,
@@ -131,6 +133,7 @@ function extractItems(html, slug) {
       imageUrl: sharpChainImage(c.imageUrl),
       category: slug,
       baseline: normal != null,
+      ...(unitInfo && { unitInfo, unitStated: true }),
     };
   });
 }

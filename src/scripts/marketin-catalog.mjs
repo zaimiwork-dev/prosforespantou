@@ -16,6 +16,7 @@
 //
 // dotenv first (ESM hoist trap) — ingestCatalog imports prisma itself.
 import dotenv from 'dotenv';
+import { PER_KILO_NOTE } from '../lib/offer-unit.ts';
 
 dotenv.config({ path: '.env.local' });
 dotenv.config();
@@ -53,6 +54,7 @@ async function run() {
     brand: it.brand,
     aisle: aisleSlug(it.url),
     baseline: !unread.length && !onOffer.has(it.id),
+    ...(it.perKilo && { unitInfo: PER_KILO_NOTE, unitStated: true }),
   }));
   console.log(`   ${items.length} items (departments state ${stated}), ${onOffer.size} on offer today`);
   const warnings = [...unread, ...(partial ? [`partial walk: a department listed fewer items than it states (${items.length} vs ${stated})`] : [])];

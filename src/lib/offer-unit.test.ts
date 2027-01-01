@@ -23,6 +23,7 @@ describe('what the price is for', () => {
     expect(offerUnitPrice({ name: 'Φέτα', price: 9 })).toBeNull();
     // Another store sells this product by the kilo; this offer may be a pack.
     expect(offerUnitPrice({ name: 'Τομάτες Βιολογικές Συσκευασμένες', price: 2, unitInfo: PER_KILO_NOTE })).toBeNull();
+    expect(offerUnitPrice({ name: 'Κοτόπουλο Μπούτι', price: 4.36, unitInfo: 'Συσκ. ~1,2kg' })).toBeNull();
     expect(offerUnitPrice({ name: 'Φέτα', price: null, description: PER_KILO_NOTE })).toBeNull();
   });
   it('the line under the name: a size or a unit, never «Κάθε συσκευασία» or a sticker', () => {

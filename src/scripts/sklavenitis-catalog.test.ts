@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readAisle } from './sklavenitis-catalog.mjs';
+import { extractItems, readAisle } from './sklavenitis-catalog.mjs';
 
 const card = (sku: number) => `
 <div class="product extras-container"><div class="product__inner">
@@ -54,5 +54,24 @@ describe('readAisle', () => {
   it('stops where it is told to, and blames nobody', async () => {
     const r = await read(store(skus(200)), { onPage: () => false });
     expect(r).toMatchObject({ asked: 1, warnings: [] });
+  });
+});
+
+describe('extractItems', () => {
+  const fresh = (name: string, price: string, per: string, more = '') => `
+<div class="product extras-container"><div class="product__inner">
+  <a href="/katigories/freska-froyta-lachanika/lachanika/x-8430001/" class="product__title">${name}</a>${more}
+  <div class="priceProduct"><p class="priceContainer__price" data-price="${price}">${price}€<span class="suffix">/${per}</span></p></div>
+</div></div>`;
+
+  it('says what a regular price buys, as the store prints it: a kilo, a piece, a tray', () => {
+    expect(extractItems(fresh('Πατάτες Εγχώριες', '0,90', 'κιλό'), 'x')[0]).toMatchObject({ price: 0.9, baseline: true, unitInfo: 'Το κιλό', unitStated: true });
+    expect(extractItems(fresh('Μαρούλι Εγχώριο', '0,80', 'τεμ.'), 'x')[0]).toMatchObject({ unitInfo: 'Το τεμάχιο' });
+    const tray = '<p class="product__description">1 συσκευασία = περίπου 1,2kg</p><div class="priceAnagogis"><p class="priceContainer__price">3,63€<span class="suffix">/κιλό</span></p></div>';
+    expect(extractItems(fresh('Κοτόπουλο Μπούτι', '4,36', 'συσκ.', tray), 'x')[0]).toMatchObject({ unitInfo: 'Συσκ. ~1,2kg' });
+  });
+
+  it('adds nothing where the name states the size', () => {
+    expect(extractItems(card(1000100), 'x')[0]).not.toHaveProperty('unitInfo');
   });
 });

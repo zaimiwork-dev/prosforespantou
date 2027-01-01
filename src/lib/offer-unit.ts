@@ -153,9 +153,9 @@ export function offerUnitPrice(o: PricedText): UnitPrice | null {
   const { name, description, unitInfo: record } = o;
   if (isUnclearPack(description)) return null;
   const price = paidEach(o);
-  // «Το κιλό» on the product record is one store's way of selling it; this
-  // offer may be a pack of it at another store.
-  const unitInfo = isPerKilo(record) ? null : record;
+  // «Το κιλό» or a tray of «~1,2kg» on the product record is one store's way of
+  // selling it; this offer may be another pack at another store.
+  const unitInfo = isPerKilo(record) || record?.includes('~') ? null : record;
   if (isPerKilo(description) || nameByKilo(name) !== null) return price && price > 0 ? { per: 'κιλό', value: Math.round(price * 100) / 100 } : null;
   const sizeText = sizeTextOf(description);
   return (sizeText ? unitPrice(withStated(name, sizeText), price) : null)
