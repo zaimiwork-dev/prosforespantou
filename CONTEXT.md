@@ -4,7 +4,7 @@ Last rewritten: 2027-01-01. Keep this under two pages: **replace** what changed,
 
 ## Now
 
-Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (26; 19 was the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 1 January 2027: 14,993 live offers (Μασούτης and Γαλαξίας between two leaflets; 18,081 the day before, 73% with a price from another store).
+Website and app API are live (Vercel, Dublin). The Android app is ready as a test build (27; 19 was the first with the barcode scanner) and is not in Google Play. There is almost no traffic yet, by plan: **app first, then marketing.** 1 January 2027: 14,993 live offers (Μασούτης and Γαλαξίας between two leaflets; 18,081 the day before, 73% with a price from another store).
 
 | Store | How it is read |
 |---|---|
@@ -39,7 +39,7 @@ Paper leaflets are read by an ordinary program: the PDFs hold real text with its
 
 ## Next, in order
 
-**The app is the top priority (owner).** Website-only work waits unless something is broken; data and API work counts when the app shows it. **The look comes first (owner, 2027-01-01): the app must not look AI-made.** The owner keeps today's soft green look, with few words: a fact stands once. Published on 01-01, in the app from test build 25: the calmer home, both cards, the product page (large −N% on the photo; what it says and when: `offer/page-words.ts`, `noteLeft` in `sticker.ts`), lighter lists and photos. From build 26 also the page of a product that is not on offer; a store's price graph is sent only while that store has a price (`historyOf` in `item-view-core.ts`). After that, agreed on 12-23, one at a time:
+**The app is the top priority (owner).** Website-only work waits unless something is broken; data and API work counts when the app shows it. **The look comes first (owner, 2027-01-01): the app must not look AI-made.** The owner keeps today's soft green look, with few words: a fact stands once. Published on 01-01, in the app from test build 25: the calmer home, both cards, the product page (large −N% on the photo; what it says and when: `offer/page-words.ts`, `noteLeft` in `sticker.ts`), lighter lists and photos. From build 26 also the page of a product that is not on offer, from build 27 a first start of one page («Πού ψωνίζεις;»; the statistics are asked only on the home after three days); a store's price graph is sent only while that store has a price (`historyOf` in `item-view-core.ts`). After that, agreed on 12-23, one at a time:
 
 1. **Σκλαβενίτης without the laptop**, then its other areas: we read the list of one warehouse, ~7,700 products. Until then: VPN off at night.
 2. **The barcode scanner** (`mobile/src/app/scan.tsx`, `lib/barcode-scan.ts`, `/api/v1/barcodes/[code]`) went out on 12-28 and has not been tried on a real phone: camera, bad light, the permission question, the keyboard. After that: what a shopper sees for a code no store publishes.

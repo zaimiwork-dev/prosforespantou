@@ -163,7 +163,6 @@ const role = (fontFamily: string, fontSize: number, lineHeight: number): Role =>
 // Always an explicit lineHeight: the default clips Greek accents on Android.
 export const TextRoles = {
   hero: role(Fonts.serif, 32, 36),
-  heroItalic: role(Fonts.serifItalic, 32, 36), // second hero line, set in brand green by the screen
   h2: role(Fonts.serif, 26, 30),
   priceLarge: role(Fonts.sans900, 44, 48),
   price: role(Fonts.sans900, 26, 30),

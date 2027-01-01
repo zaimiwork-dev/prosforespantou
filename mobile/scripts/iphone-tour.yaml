@@ -7,14 +7,12 @@ appId: gr.prosforespantou.app
 - launchApp:
     clearState: true
 - extendedWaitUntil:
-    visible: 'Επόμενο'
+    visible: 'Ξεκίνα'
     timeout: 60000
 - takeScreenshot: 01-first-page
-- tapOn: 'Επόμενο'
-- extendedWaitUntil:
-    visible: 'Ξεκίνα'
-    timeout: 30000
-- takeScreenshot: 02-stores
+- tapOn: 'Lidl'
+- takeScreenshot: 02-store-chosen
+- tapOn: 'Όλα, αυτά πρώτα'
 - tapOn: 'Ξεκίνα'
 - extendedWaitUntil:
     visible: 'Αρχική'

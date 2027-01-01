@@ -105,7 +105,7 @@ async function send(eventType: EventType, fields: EventFields) {
   }
 }
 
-// The shopper's answer, from onboarding, the Αρχική card or Ρυθμίσεις.
+// The shopper's answer, from the Αρχική card or Ρυθμίσεις.
 // Accepting stores the choice, sends the event and the install profile;
 // rejecting stores it, deletes the install id and the day-stamp of the profile,
 // and counts the choice anonymously (no id) when the server allows it.

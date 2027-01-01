@@ -2,8 +2,8 @@
 // the shopper has not accepted, has had the app for at least 3 days, and the
 // card was never answered — or was declined at least 180 days ago. Answering
 // «Ναι» sets consent (so the card is gone for good); answering «Όχι» stores
-// declinedAt. Declining the onboarding switch does NOT count as an answer to
-// this card (that is how most shoppers will arrive here).
+// declinedAt. The first-run page no longer asks (2027-01-01): a «no» given there by an
+// older version does not count as an answer to this card.
 import type { Consent } from './settings';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -24,8 +24,8 @@ export function shouldShowAskCard(s: AskState, now: number): boolean {
   return s.declinedAt != null && now - s.declinedAt >= ASK_AGAIN_DAYS * DAY;
 }
 
-// The plain statement of what accepting means, shared by the onboarding
-// switch, the card and Ρυθμίσεις so the three never drift apart. What is
+// The plain statement of what accepting means, shared by the card and
+// Ρυθμίσεις so the two never drift apart. What is
 // collected and why must match /aporrito (the lead writes that text).
 export const STATS_TITLE = 'Βοήθησέ μας να γίνουμε καλύτεροι';
 export const STATS_BENEFIT =

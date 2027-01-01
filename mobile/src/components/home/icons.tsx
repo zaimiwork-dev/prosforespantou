@@ -175,16 +175,6 @@ export function ArrowRightIcon(p: IconProps) {
   );
 }
 
-// Price tag (first-run «what you get» lines).
-export function TagIcon(p: IconProps) {
-  return (
-    <Line {...p} strokeWidth={1.8}>
-      <Path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z" />
-      <Circle cx={7.5} cy={7.5} r={1.5} />
-    </Line>
-  );
-}
-
 // Two bars of different height: «where it is cheaper».
 export function CompareIcon(p: IconProps) {
   return (
