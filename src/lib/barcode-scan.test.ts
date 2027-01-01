@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickScanned, trustedCarriers, type Candidate } from './barcode-scan.ts';
+import { pickScanned, scanPairKey, sidesOf, trustedCarriers, type Candidate } from './barcode-scan.ts';
 import type { PricePoint } from './watch-alerts.ts';
 
 const at = (chain: string, price: number, more: Partial<PricePoint> = {}): PricePoint => ({ chain, price, kind: 'shelf', ...more });
@@ -71,5 +71,38 @@ describe('trustedCarriers', () => {
   it('an item with more barcodes than any real one has names nothing', () => {
     const many = Array.from({ length: 41 }, (_, i) => row('38531', String(5201000000000 + i)));
     expect(trustedCarriers([...many, row('7', '5201000000003')], ['5201000000003'])).toEqual([{ chain: 'mymarket', chainItemcode: '7' }]);
+  });
+});
+
+describe('one record that holds two products', () => {
+  const zen = { chain: 'galaxias', chainItemcode: '8002030116555' };
+  const lemon = { chain: 'mymarket', chainItemcode: '127687' };
+  const other = { chain: 'ab', chainItemcode: '7118683' };
+  const said = (...rows: [typeof zen, typeof zen, string][]) => new Map(rows.map(([a, b, v]) => [scanPairKey(a, b), v]));
+  const sides = (...args: Parameters<typeof sidesOf>) => Object.fromEntries(sidesOf(...args));
+
+  it('the sibling on the same record does not answer for the number', () => {
+    expect(sides([zen], [lemon, other], said([lemon, zen, 'different'], [zen, other, 'same']))).toEqual({ 'galaxias#8002030116555': 0, 'ab#7118683': 0 });
+  });
+
+  it('an item nobody judged stays', () => {
+    expect(sides([zen], [lemon], new Map())).toEqual({ 'galaxias#8002030116555': 0, 'mymarket#127687': 0 });
+  });
+
+  it('stores that give the number to two different items: each with its own', () => {
+    expect(sides([zen, other], [lemon], said([zen, other, 'different'], [zen, lemon, 'different'], [other, lemon, 'same'])))
+      .toEqual({ 'galaxias#8002030116555': 0, 'ab#7118683': 1, 'mymarket#127687': 1 });
+  });
+
+  it('no barcode says anything about the items: all stay', () => {
+    expect(sides([], [lemon, other], new Map())).toEqual({ 'mymarket#127687': 0, 'ab#7118683': 0 });
+  });
+
+  it('both are shown, the one with no other number first', () => {
+    const found = pickScanned([
+      { ...item('ab', 'pistachio', 'P', [at('ab', 2), at('marketin', 2.1)], true), side: 1 },
+      { ...item('galaxias', 'strawberry', 'P', [at('galaxias', 2.5)], true), side: 0, only: true },
+    ], ['P']);
+    expect(pages(found)).toEqual(['galaxias#strawberry', 'ab#pistachio']);
   });
 });
