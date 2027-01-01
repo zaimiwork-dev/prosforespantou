@@ -3,9 +3,9 @@
 // store and «Ειδοποίησέ με».
 import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { formatShortDate } from '@shared/expiry-label';
+import { ProductPhoto } from '@/components/product-photo';
 import type { ProductRow } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
@@ -46,7 +46,7 @@ export const ProductRowView = memo(function ProductRowView({ p }: { p: ProductRo
       accessibilityLabel={label}>
       <View style={styles.photo}>
         {p.imageUrl ? (
-          <Image source={{ uri: p.imageUrl }} style={styles.img} contentFit="contain" transition={120} accessible={false} />
+          <ProductPhoto uri={p.imageUrl} style={styles.img} emptyStyle={null} />
         ) : null}
       </View>
       <View style={styles.mid}>

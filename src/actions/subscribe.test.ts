@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() }));
-const h = vi.hoisted(() => ({ mail: vi.fn(), capture: vi.fn() }));
+const h = vi.hoisted(() => ({ mail: vi.fn(), capture: vi.fn(), room: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({ default: { subscriber: db } }));
 vi.mock('@/lib/email', () => ({ sendConfirmationEmail: h.mail }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
@@ -11,6 +11,7 @@ vi.mock('@sentry/nextjs', () => ({
   captureException: h.capture,
 }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: () => true }));
+vi.mock('@/lib/day-room', () => ({ dayRoom: h.room }));
 
 import { confirmSubscription, leaveNewsletter, subscribe, unsubscribe } from './subscribe';
 
@@ -24,6 +25,7 @@ const form = (fields: Record<string, string>) => {
 beforeEach(() => {
   vi.resetAllMocks();
   h.mail.mockResolvedValue({ ok: true });
+  h.room.mockResolvedValue(true);
 });
 
 describe('subscribe', () => {
@@ -34,6 +36,16 @@ describe('subscribe', () => {
     expect(await subscribe({ email: 'a@b.gr' })).toEqual({ success: true, emailSent: true });
     expect(db.upsert.mock.calls[0][0].update).not.toHaveProperty('unsubscribedAt');
     expect(h.mail).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes no endless list of stores, and no new address once the day is full', async () => {
+    expect((await subscribe({ email: 'a@b.gr', preferredStores: Array(13).fill('ab') })).success).toBe(false);
+    expect((await subscribe({ email: 'a@b.gr', preferredStores: ['x'.repeat(1_000)] })).success).toBe(false);
+    db.findUnique.mockResolvedValue(null);
+    h.room.mockResolvedValue(false);
+    expect(await subscribe({ email: 'a@b.gr', preferredStores: ['ab', 'lidl'] })).toMatchObject({ success: false, rateLimited: true });
+    expect(db.upsert).not.toHaveBeenCalled();
+    expect(h.mail).not.toHaveBeenCalled();
   });
 
   it('leaves the yes to the daily email to the click, also for a new address', async () => {

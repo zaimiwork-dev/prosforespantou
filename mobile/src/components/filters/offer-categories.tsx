@@ -7,7 +7,7 @@
 // The numbers are offers for the stores shown, the list's own total.
 import { useMemo, useRef, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { ProductPhoto } from '@/components/product-photo';
 import type { BrowseBranch, OfferTreeNode } from '@/lib/api';
 import { nodesFor } from '@/lib/offer-tree';
 import { Chip } from '@/components/chip';
@@ -43,7 +43,7 @@ export function OfferCategories({
               accessibilityLabel={`${g.label}, ${n(g.offers)} προσφορές`}
               style={({ pressed }) => [s.tile, pressed && { opacity: 0.7 }]}>
               <View style={s.photo}>
-                {g.image ? <Image source={{ uri: g.image }} style={s.img} contentFit="contain" recyclingKey={g.image} /> : null}
+                {g.image ? <ProductPhoto uri={g.image} style={s.img} emptyStyle={null} /> : null}
               </View>
               <Text style={s.tileLabel} numberOfLines={3}>
                 {g.label}

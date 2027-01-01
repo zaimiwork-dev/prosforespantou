@@ -66,6 +66,19 @@ export function rateLimited(req: Request, bucket: string, max = 120): boolean {
   return !checkRateLimit(`api:${bucket}:${clientIp(req)}`, max, 60_000);
 }
 
+// A JSON body up to `max` bytes; null for a longer one, or for one that is no JSON (the
+// schema then refuses it). Zod looks at every element of a list before it says «too many»:
+// one 4 MB request took a gigabyte of the server's memory (measured 2027-01-01).
+export async function readJson(req: Request, max = 32_000): Promise<unknown> {
+  if (Number(req.headers.get('content-length')) > max) return null;
+  try {
+    const text = await req.text();
+    return Buffer.byteLength(text) > max ? null : JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 // Query-string helpers: absent or blank means "not given".
 export function param(url: URL, name: string): string | undefined {
   const v = url.searchParams.get(name);

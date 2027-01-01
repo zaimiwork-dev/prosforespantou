@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { largePhotos } from './marketin-photos.mjs';
+import { isPhoto, largePhotos } from './marketin-photos.mjs';
 
 const SITE = 'https://www.market-in.gr/Images/Products';
 const items = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), url: `/p/${i}`, imageUrl: `${SITE}/Thumbs/${i}.jpg` }));
@@ -13,6 +13,18 @@ describe('largePhotos', () => {
     const out = await largePhotos(prisma([{ chainItemcode: '0', imageUrl: `${SITE}/00_1.jpg` }, { chainItemcode: '1', imageUrl: `${SITE}/Thumbs/1.jpg` }]), list, { read, pause: 0 } as Options);
     expect(list.map((it) => it.imageUrl)).toEqual([`${SITE}/00_1.jpg`, `${SITE}/big1_1.jpg`, `${SITE}/Thumbs/2.jpg`, `${SITE}/Thumbs/3.jpg`]);
     expect(out).toEqual({ reused: 1, read: 2, failed: 1, left: 0 });
+  });
+
+  it('our own copy on the earlier offer stands, and no page is read for it', async () => {
+    const ours = 'https://images.prosforespantou.gr/marketin/3af38a066bfaa6687503.jpg';
+    const list = items(1);
+    const read = vi.fn(async () => `${SITE}/big_1.jpg`);
+    await largePhotos(prisma([{ chainItemcode: '0', imageUrl: ours }]), list, { read, pause: 0 } as Options);
+    expect([list[0].imageUrl, read.mock.calls.length]).toEqual([ours, 0]);
+  });
+
+  it('copies the photo, never the thumbnail nor what is ours already', () => {
+    expect([`${SITE}/12_1.jpg`, `${SITE}/Thumbs/12_1.jpg`, 'https://images.prosforespantou.gr/marketin/3af3.jpg', null].map(isPhoto)).toEqual([true, false, false, false]);
   });
 
   it('reads so many pages a night, other ones each night', async () => {

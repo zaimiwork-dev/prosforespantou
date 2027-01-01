@@ -33,6 +33,7 @@ dotenv.config();
 
 import { resolveR2Config, makeR2Backend } from './lib/r2-storage.mjs';
 import { shrinkImage } from './lib/shrink-image.mjs';
+import { SMALL } from '../lib/photo-size.ts';
 
 const APPLY = process.env.APPLY === '1';
 const PREFIX = process.env.PREFIX || '';
@@ -51,7 +52,8 @@ if (!backend) {
 
 console.log(`📦 listing bucket${PREFIX ? ` (prefix ${PREFIX})` : ''}…`);
 const all = await backend.listObjects();
-const candidates = all.filter((o) => (!PREFIX || o.key.startsWith(PREFIX)) && o.size >= MIN_BYTES);
+// s/ holds the small copies (lib/photo-size): small already.
+const candidates = all.filter((o) => (!PREFIX || o.key.startsWith(PREFIX)) && !o.key.startsWith(SMALL) && o.size >= MIN_BYTES);
 // Biggest first by default — the objects that actually hurt a phone. SAMPLE=1
 // shuffles instead, so a LIMITed dry run estimates the whole bucket honestly
 // rather than reporting the tail.

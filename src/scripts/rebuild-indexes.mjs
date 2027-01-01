@@ -12,6 +12,7 @@
 // Not during imports: an index waits for the open transactions of its table.
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { dbSsl } from '../lib/db-ssl.ts';
 
 dotenv.config({ path: '.env.local', quiet: true });
 dotenv.config({ quiet: true });
@@ -21,7 +22,7 @@ const ONLY = (process.env.ONLY || '').split(',').map((s) => s.trim()).filter(Boo
 const MIN_MB = 5; // smaller ones are not worth the work
 const SWOLLEN = 3; // times the size it should have
 
-const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: dbSsl() });
 await client.connect();
 const mb = (bytes) => (Number(bytes) / 1e6).toFixed(1);
 const databaseSize = async () => (await client.query('select pg_database_size(current_database()) s')).rows[0].s;

@@ -8,7 +8,7 @@
 // screen with the web page of the same name.
 import { NextResponse } from 'next/server';
 import { trackEvent } from '@/actions/track-event';
-import { fail } from '@/lib/api/respond';
+import { fail, readJson } from '@/lib/api/respond';
 
 // The browser preview of the app (expo start --web) sends JSON, which needs a
 // CORS preflight; phones ignore CORS.
@@ -23,12 +23,7 @@ export function OPTIONS() {
 }
 
 export async function POST(req: Request) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return fail(400, 'invalid json');
-  }
+  const body = await readJson(req);
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'invalid event');
 
   const raw = body as Record<string, unknown>;

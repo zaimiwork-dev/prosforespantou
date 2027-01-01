@@ -83,6 +83,10 @@ export const RailPaged = memo(function RailPaged({
         data={pages}
         keyExtractor={(_, i) => String(i)}
         getItemLayout={(_, i) => ({ length: screenWidth, offset: screenWidth * i, index: i })}
+        // The page in sight first; the next one a moment later, before a finger gets there.
+        initialNumToRender={1}
+        maxToRenderPerBatch={1}
+        windowSize={3}
         showsHorizontalScrollIndicator={false}
         scrollEventThrottle={32}
         onScroll={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / screenWidth))}

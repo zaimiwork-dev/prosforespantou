@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PriceTimeline } from './price-timeline';
-import { headlineFor, offerBands, usualLineFor, visiblePromos, domainFor, thinLine, viewKind, shelfPath, payLine, pickPay, pickLabel, verdictAgrees } from './price-history-view';
+import { headlineFor, thinLine, viewKind, payLine, pickPay, pickLabel } from './price-history-view';
 
 const NOW = new Date('2026-11-22T12:00:00Z').getTime();
 const DAY = 86400000;
@@ -39,10 +39,17 @@ describe('headlineFor — the lead sentence', () => {
     });
   });
 
-  it('puts «lowest» in the pill and does not repeat it', () => {
+  it('puts «lowest» in the pill and repeats neither it nor its month (owner 2027-01-01: fewer words)', () => {
     const h = headlineFor(tl({}, { currentIsLowest: true, currentPrice: 1.53 }), fmt, NOW);
     expect(h.pill).toBe('Η χαμηλότερη τιμή από τον Σεπτέμβριο');
-    expect(h.sentence).toBe('Συνήθως 2,57 €. Σε προσφορά 3 φορές από τον Σεπτέμβριο.');
+    expect(h.sentence).toBe('Συνήθως 2,57 €. Σε προσφορά 3 φορές.');
+  });
+
+  it('keeps the month of the offers when the pill names another one', () => {
+    const t = tl({}, { currentIsLowest: true, currentPrice: 1.53 });
+    const h = headlineFor({ ...t, promos: t.promos.slice(1) }, fmt, NOW);
+    expect(h.pill).toBe('Η χαμηλότερη τιμή από τον Σεπτέμβριο');
+    expect(h.sentence).toMatch(/Σε προσφορά 2 φορές από τον /);
   });
 
   it('with fewer than two offers, says how the regular price moved', () => {
@@ -114,29 +121,6 @@ describe('headlineFor — the lead sentence', () => {
   });
 });
 
-describe('offerBands — shade only what the data knows', () => {
-  it('shades closed and running offers, never an offer with an unknown end', () => {
-    const d = domainFor(tl(), 'ALL', NOW);
-    const bands = offerBands(visiblePromos(tl(), d));
-    expect(bands).toEqual([
-      { from: NOW - 70 * DAY, to: NOW - 60 * DAY },
-      { from: NOW - 5 * DAY, to: NOW },
-    ]);
-  });
-});
-
-describe('usualLineFor', () => {
-  it('draws the usual price when the shelf moved around it', () => {
-    const t = tl({ shelf: [{ from: iso(80), to: iso(40), price: 2.2 }, { from: iso(40), to: iso(0), price: 2.57 }] }, { shelfNow: 2.57, shelfUsual: 2.2 });
-    expect(usualLineFor(t)).toBe(2.2);
-  });
-
-  it('skips it when one flat step already says it', () => {
-    expect(usualLineFor(tl({ shelf: [{ from: iso(80), to: iso(0), price: 2.57 }] }))).toBeNull();
-    expect(usualLineFor(tl({}, { shelfUsual: null }))).toBeNull();
-  });
-});
-
 describe('a few days of data is not a history', () => {
   it('shows the «tracking since» line, not a chart, under a week', () => {
     expect(viewKind(tl({ since: iso(0.4) }), NOW)).toBe('thin');
@@ -147,13 +131,6 @@ describe('a few days of data is not a history', () => {
   it('does not claim «lowest since …» on less than four weeks', () => {
     const recent = tl({ since: iso(10) }, { currentIsLowest: true, currentPrice: 1.53 });
     expect(headlineFor(recent, fmt, NOW).pill).toBeNull();
-  });
-});
-
-describe('shelfPath', () => {
-  it('widens a step read for seconds so it stays visible', () => {
-    const d = shelfPath([{ from: 100, to: 100, price: 2 }], (t) => t, () => 50, 4);
-    expect(d).toBe('M 100.0 50.0 L 104.0 50.0');
   });
 });
 
@@ -245,23 +222,5 @@ describe('payLine — the price you would pay, day by day (owner 2026-12-03)', (
     const p = pickPay(NOW - 65 * DAY, segs)!;
     expect([p.price, pickLabel(p)]).toEqual([1.53, 'Προσφορά']);
     expect(pickLabel(pickPay(NOW - 45 * DAY, segs)!)).toBe('Κανονική τιμή');
-  });
-});
-
-describe('verdictAgrees (persona test r3)', () => {
-  const t = (shelfUsual: number | null, lowest: number | null, reliable = true) =>
-    ({ reliable, quality: 'ok', stats: { shelfUsual, lowest: lowest == null ? null : { price: lowest, at: '2026-11-01T00:00:00Z' } } }) as never;
-  it('hides «below usual» when the item usually costs less', () => {
-    expect(verdictAgrees('good', 16.99, t(16.55, 16.55))).toBe(false);
-    expect(verdictAgrees('good', 14.99, t(16.55, 14.99))).toBe(true);
-  });
-  it('hides «lowest» when the item was cheaper before', () => {
-    expect(verdictAgrees('lowest', 3.2, t(3.9, 2.99))).toBe(false);
-    expect(verdictAgrees('lowest', 2.99, t(3.9, 2.99))).toBe(true);
-  });
-  it('keeps the verdict without a reliable history', () => {
-    expect(verdictAgrees('good', 16.99, t(16.55, 16.55, false))).toBe(true);
-    expect(verdictAgrees('good', 16.99, null)).toBe(true);
-    expect(verdictAgrees(null, 1, null)).toBe(false);
   });
 });

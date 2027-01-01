@@ -8,39 +8,31 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import Svg, { Path } from 'react-native-svg';
 import { expiryInfo, formatFullDate, isEnded } from '@shared/expiry-label';
-import { atChain } from '@shared/list-basket';
-import { eachWithGift } from '@shared/offer-unit';
-import { conditionHelp } from '@shared/sticker';
+import { conditionHelp, noteLeft } from '@shared/sticker';
 import { api, ApiError, type OfferResponse } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
-import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
+import { formatPrice } from '@/lib/format';
 import { addToList, amountOf, changeQuantity, isByKilo, useShoppingList } from '@/lib/shopping-list';
 import { FollowHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
 import { ShareOfferButton } from '@/components/share-offer';
 import { recordView } from '@/lib/recently-viewed';
-import { noteInterest } from '@/lib/interest';
 import { TasteDwell } from '@/components/taste-dwell';
 import { tap } from '@/lib/haptics';
 import { showToast } from '@/components/ui/toast';
 import { OfferSkeleton } from '@/components/offer/offer-skeleton';
 import { StaleBanner } from '@/components/ui/stale-banner';
-import { DealCardView } from '@/components/deal-card';
+import { badgeOf, DealCardView } from '@/components/deal-card';
 import { dealsApart } from '@/lib/tell-apart';
-import { ProductPhoto } from '@/components/product-photo';
+import { ChainLogo, ProductPhoto } from '@/components/product-photo';
 import { ComparisonSection } from '@/components/offer/comparison-section';
+import { holdsLine, packLine } from '@/components/offer/page-words';
 import { usualPriceOf } from '@/components/deal-card-model';
 import { useSettings } from '@/lib/settings';
-import { verdictAgrees } from '@/components/offer/price-timeline-model';
 import { PriceHistory } from '@/components/offer/price-history-chart';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
-
-// The verdict is about THIS store's own history, not the other stores: «Χαμηλότερη
-// τιμή» next to a cheaper store in the comparison read as a contradiction to two
-// testers (persona test round 2, 2026-12-02).
-const VERDICT_LABEL = { lowest: 'Η χαμηλότερη τιμή που είχε εδώ', good: 'Κάτω από τη συνηθισμένη τιμή του εδώ' } as const;
 
 export default function OfferScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -141,21 +133,18 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
   // Also by the date itself: without a connection the page comes from the phone's
   // memory, and yesterday's offer still said active.
   const muted = isEnded({ isActive: offer.active, validUntil: offer.validUntil });
+  const holds = holdsLine(exp, muted);
   const struck = offer.originalPrice != null;
-  const help = conditionHelp(offer.condition);
+  const help = muted ? null : conditionHelp(offer.condition);
+  const pack = packLine(offer, help !== null);
   const usual = usualPriceOf(offer);
-  const shelf = offer.aisle || (offer.category !== 'Άλλο' ? offer.category : null);
-  // Same badge rule as the card: «−N%», else the chain's own sticker, else ΜΟΝΟ.
-  const badge = offer.percent
-    ? `−${offer.percent}%`
-    : !offer.originalPrice && !offer.atUsual ? (offer.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
+  const badge = badgeOf(offer);
+  const note = noteLeft(offer.description, badge);
   const updated = formatFullDate(offer.updatedAt);
 
-  // Once per loaded offer (not per focus): on-device signals only; the consent
-  // gate is inside the libs.
+  // Once per loaded offer, not per focus.
   useEffect(() => {
     recordView(offer);
-    noteInterest('view', { category: offer.category, chain: offer.chain });
   }, [offer]);
 
   const openLeaflet = () => {
@@ -174,24 +163,23 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
       ) : null}
 
       <View style={styles.imagePanel}>
-        <ProductPhoto uri={offer.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
+        <ProductPhoto large uri={offer.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
         {badge ? (
           <View style={styles.badge}>
-            <Text style={styles.badgeText}>{badge}</Text>
+            <Text style={[styles.badgeText, offer.percent ? styles.badgeBig : null]}>{badge}</Text>
           </View>
         ) : null}
       </View>
 
-      {/* The product's own shelf when known («ΕΝΕΡΓΕΙΑΚΑ & ΙΣΟΤΟΝΙΚΑ», not «ΚΑΒΑ» — round 8); «ΑΛΛΟ» says nothing. */}
-      {shelf ? <Text style={styles.eyebrow}>{shelf.toLocaleUpperCase('el')}</Text> : null}
+      {/* Which store, what, how much: three lines, nothing in capitals (owner 2027-01-01). */}
+      {chain ? (
+        <View style={styles.store}>
+          {chain.logoUrl ? <ChainLogo uri={chain.logoUrl} style={styles.storeLogo} /> : null}
+          <Text style={styles.storeName}>{chain.name}</Text>
+        </View>
+      ) : null}
       <Text style={styles.name} accessibilityRole="header">{offer.title || offer.name}</Text>
-      {offer.size ? <Text style={styles.size}>{offer.size}</Text> : null}
-
-      {/* A points offer is at the regular price: never call it an offer price. */}
-      <Text style={styles.priceLabel}>
-        {offer.points || offer.atUsual ? 'ΤΙΜΗ' : 'ΤΙΜΗ ΠΡΟΣΦΟΡΑΣ'}
-        {chain ? ` ${atChain(chain.id, chain.name).toLocaleUpperCase('el')}` : ''}
-      </Text>
+      {pack ? <Text style={styles.size}>{pack}</Text> : null}
       <View style={styles.priceRow}>
         <Text style={[styles.price, struck && !muted && styles.priceSale, muted && styles.priceMuted]}>
           {formatPrice(offer.price)}
@@ -199,54 +187,22 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
         {struck ? <Text style={styles.was}>{formatPrice(offer.originalPrice!)}</Text> : null}
       </View>
       {offer.points ? (
-        <Text style={styles.baseline}>
-          Προσφορά πόντων για μέλη της κάρτας, η τιμή δεν αλλάζει{offer.sticker ? `: «${offer.sticker}»` : ''}.
-        </Text>
+        <Text style={styles.baseline}>Πόντοι με την κάρτα, η τιμή δεν αλλάζει.</Text>
       ) : null}
-      {help && !muted ? <Text style={styles.baseline}>{help}</Text> : null}
+      {note ? <Text style={styles.baseline}>{note}</Text> : null}
+      {help ? <Text style={styles.baseline}>{help}</Text> : null}
       {offer.atUsual && !muted ? (
-        <Text style={styles.baseline}>Το κατάστημα το έχει στις προσφορές, αλλά η τιμή είναι η συνηθισμένη.</Text>
+        <Text style={styles.baseline}>Είναι η συνηθισμένη του τιμή.</Text>
       ) : null}
       {usual !== null ? (
         <Text style={styles.baseline}>κανονικά {formatPrice(usual)}</Text>
       ) : null}
-      {offer.unit ? (
-        <View style={styles.unitBox}>
-          {offer.piece ? (
-            <Text style={styles.unitText}>
-              {offer.piece.units} τεμάχια{eachWithGift(offer.name, offer.sticker, offer.price) ? ' με το δώρο' : ''} · {formatPiecePrice(offer.piece)}
-            </Text>
-          ) : null}
-          <Text style={offer.piece ? styles.unitSub : styles.unitText}>{formatUnitPrice(offer.unit)}</Text>
-        </View>
-      ) : null}
-      {/* Only when this item's own price history agrees (lib/price-history-view). */}
-      {offer.verdict && !muted && verdictAgrees(offer.verdict, offer.price, timeline) ? <Text style={styles.verdict}>{VERDICT_LABEL[offer.verdict]}</Text> : null}
+
+      {holds ? <Text style={[styles.holds, exp.urgent && styles.holdsUrgent, exp.upcoming && styles.holdsLater]}>{holds}</Text> : null}
 
       <ListActions offer={offer} />
 
       {updated ? <Text style={styles.fresh}>Ενημερώθηκε {updated}</Text> : null}
-
-      {exp.upcoming && exp.startFull ? (
-        <Text style={styles.upcoming}>Η προσφορά ξεκινά στις {exp.startFull}</Text>
-      ) : null}
-      {/* Έναρξη only while the offer is still to start: for most chains
-          validFrom is our ingest timestamp, and showing it as a promo start
-          would be invented (same rule as the website's detail view). */}
-      {/* An ended offer without chain-published dates must not say «Σε ισχύ». */}
-      {exp.real || !muted ? (
-        <View style={styles.dates}>
-          {exp.upcoming && exp.startFull ? <DateBox label="Έναρξη" value={exp.startFull} /> : null}
-          <DateBox
-            label={exp.real ? 'Λήξη προσφοράς' : 'Κατάσταση'}
-            value={exp.status}
-            sub={exp.statusSub}
-            urgent={exp.urgent}
-          />
-        </View>
-      ) : null}
-
-      {offer.description ? <Text style={styles.description}>{offer.description}</Text> : null}
 
       <View style={styles.section}>
         <Text style={styles.h2} accessibilityRole="header">Σε άλλα καταστήματα</Text>
@@ -312,7 +268,6 @@ function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
         name={offer.title || offer.name}
         productId={offer.productId}
         category={offer.category}
-        onFollow={() => noteInterest('favourite', { category: offer.category, chain: offer.chain })}
       />
       <Pressable
         style={[styles.listBtn, onList && styles.listBtnOn]}
@@ -320,7 +275,6 @@ function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
           tap();
           const have = items.find((i) => i.id === offer.id);
           void addToList(offer, 1);
-          noteInterest('list_add', { category: offer.category, chain: offer.chain });
           showToast({
             message: have ? `Στη λίστα: ${amountOf(have.quantity + 1, isByKilo(have))}` : 'Προστέθηκε στη λίστα',
             actionLabel: 'Αναίρεση',
@@ -342,18 +296,6 @@ function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
   );
 }
 
-function DateBox({ label, value, sub, urgent }: { label: string; value: string; sub?: string | null; urgent?: boolean }) {
-  const T = useType();
-  const C = T.c;
-  const styles = useMemo(() => makeStyles(T), [T]);
-  return (
-    <View style={styles.dateBox}>
-      <Text style={styles.dateLabel}>{label}</Text>
-      <Text style={[styles.dateValue, urgent && { color: C.accentText }]}>{value}</Text>
-      {sub ? <Text style={styles.dateSub}>{sub}</Text> : null}
-    </View>
-  );
-}
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
@@ -376,39 +318,29 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     imagePanel: {
       backgroundColor: C.imageBg,
       borderRadius: Radius.lg,
-      borderWidth: 1,
-      borderColor: C.line,
       padding: Space[4],
       marginBottom: Space[4],
     },
-    image: { width: '100%', aspectRatio: 1 },
+    image: { width: '100%', aspectRatio: 1.14 },
     noImage: { backgroundColor: C.bgSoft, borderRadius: Radius.md },
+    store: { flexDirection: 'row', alignItems: 'center', gap: Space[2] },
+    storeLogo: { width: 24, height: 24, borderRadius: 4, backgroundColor: '#fff' },
+    storeName: { ...T.text.bodyStrong, fontFamily: Fonts.sans600, color: C.ink2 },
+    holds: { ...T.text.body, color: C.ink2, marginTop: Space[1] },
+    holdsUrgent: { color: C.accentText, fontFamily: Fonts.sans700 },
+    holdsLater: { color: C.brandText, fontFamily: Fonts.sans700 },
+    badgeBig: { fontSize: Math.round(T.text.badge.fontSize * 1.5), lineHeight: Math.round(T.text.badge.fontSize * 1.9) },
     badge: { position: 'absolute', top: Space[3], right: Space[3], backgroundColor: C.accent, borderRadius: Radius.sm, paddingHorizontal: 10, paddingVertical: 4 },
     badgeText: { ...T.text.badge, color: '#fff' },
-    eyebrow: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.brandText, letterSpacing: 0.8 },
     name: { fontFamily: Fonts.sans700, fontSize: Math.round(T.title * 1.22), lineHeight: Math.round(T.title * 1.22) + 6, color: C.ink, marginTop: Space[1] },
-    size: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
-    priceLabel: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.ink3Text, letterSpacing: 0.8, marginTop: Space[5] },
-    priceRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: Space[3] },
+    size: { ...T.text.body, color: C.ink2, marginTop: 2 },
+    priceRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: Space[3], marginTop: Space[2] },
     price: { ...T.text.priceLarge, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     priceSale: { color: C.accentText },
     // Ended offer: muted but still readable (3.5:1; large text needs 3:1). ink4 was 2.0:1.
     priceMuted: { color: C.ink3 },
-    was: { ...T.text.secondary, color: C.ink3Text, textDecorationLine: 'line-through' },
+    was: { ...T.text.title, color: C.ink3Text, textDecorationLine: 'line-through' },
     baseline: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
-    unitBox: {
-      alignSelf: 'stretch',
-      marginTop: Space[3],
-      backgroundColor: C.surface,
-      borderWidth: 1,
-      borderColor: C.line,
-      borderRadius: Radius.md,
-      paddingHorizontal: Space[4],
-      paddingVertical: Space[3],
-    },
-    unitText: { ...T.text.bodyStrong, color: C.ink },
-    unitSub: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
-    verdict: { ...T.text.bodyStrong, color: C.good, marginTop: Space[2] },
     actions: { flexDirection: 'row', alignItems: 'center', gap: Space[2], marginTop: Space[4] },
     listBtn: {
       flex: 1,
@@ -427,20 +359,6 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     listBtnOn: { backgroundColor: C.surface, borderColor: C.brandText },
     listBtnText: { ...T.text.button, color: '#fff' },
     fresh: { ...T.text.caption, color: C.ink3Text, textAlign: 'center', marginTop: Space[3] },
-    upcoming: { ...T.text.bodyStrong, color: C.brandText, marginTop: Space[3] },
-    dates: { flexDirection: 'row', gap: Space[3], marginTop: Space[4] },
-    dateBox: {
-      flex: 1,
-      backgroundColor: C.surface,
-      borderRadius: Radius.md,
-      borderWidth: 1,
-      borderColor: C.line,
-      padding: Space[3],
-    },
-    dateLabel: { ...T.text.caption, color: C.ink3Text },
-    dateValue: { fontFamily: Fonts.sans900, fontSize: T.bodyLg, lineHeight: T.bodyLg + 6, color: C.ink, marginTop: 2 },
-    dateSub: { ...T.text.caption, color: C.ink3Text, marginTop: 2 },
-    description: { ...T.text.body, color: C.ink2, marginTop: Space[4] },
     footLinks: { marginTop: Space[6], alignItems: 'center', gap: Space[1] },
     footLink: { minHeight: 48, justifyContent: 'center', paddingHorizontal: Space[3] },
     footLinkText: { ...T.text.bodyStrong, color: C.brandText, textDecorationLine: 'underline' },

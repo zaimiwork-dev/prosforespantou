@@ -19,7 +19,6 @@ export const SORT_LABELS: Record<SortKey, string> = {
 // The orders only the Προσφορές tab has; a word typed there keeps the one chosen.
 export type AnySort = SortKey | 'price_desc' | 'expiring';
 export const SORT_ORDER: SortKey[] = ['relevance', 'price', 'unit', 'discount'];
-export const nextSort = (s: SortKey): SortKey => SORT_ORDER[(SORT_ORDER.indexOf(s) + 1) % SORT_ORDER.length];
 
 export type Facet = { id: string; count: number };
 

@@ -49,7 +49,7 @@ export async function unfollow(w: WatchView): Promise<void> {
   });
 }
 
-export function FollowHeart({ offerId, chain, itemCode, name, onFollow, productId, category, compact, also }: Props & Taste & Compact & { onFollow?: () => void }) {
+export function FollowHeart({ offerId, chain, itemCode, name, productId, category, compact, also }: Props & Taste & Compact) {
   const T = useType();
   const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
@@ -79,7 +79,6 @@ export function FollowHeart({ offerId, chain, itemCode, name, onFollow, productI
     try {
       const target = offerId ? { offerId } : { chain: chain ?? undefined, code: itemCode ?? undefined };
       await saveWatch({ ...target, onOffer: true, onDrop: true, targetPrice: null, chains: [] });
-      onFollow?.();
       // The heart is also the alert («Πρόσθεσε στα αγαπημένα και ειδοποίησέ με»): one act, one +4.
       noteTaste('heart', { offerId, productId, ref: offerId ? null : `shelf:${chain}:${itemCode}`, title: name, category, chain });
       const state = await enableNotifications();

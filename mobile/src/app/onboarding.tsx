@@ -2,7 +2,7 @@
 // does, then where you shop (with one «Όλα τα καταστήματα» tap) plus a single
 // off-by-default switch for the anonymous statistics. The interests page and
 // the full-page statistics question are gone; the home learns from what the
-// shopper opens (lib/interest). Large text on purpose (older audience),
+// shopper opens (lib/taste). Large text on purpose (older audience),
 // whatever the text-size setting. Finishing sets `onboarded`, which flips the
 // root layout's guards and lands the shopper on the tabs.
 import { useEffect, useMemo, useState } from 'react';

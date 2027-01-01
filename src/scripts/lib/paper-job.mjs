@@ -13,6 +13,7 @@ import { NO_SHELF, shelvesOf } from './dm-shelves.mjs';
 import { ingestCatalog } from './ingest-catalog.mjs';
 import { ingestOffers, printReport, withDbRetry } from './ingest-offers.mjs';
 import { similarShelves, standOn } from './shelves-elsewhere.mjs';
+import { storePhoto } from './store-photo.mjs';
 
 /**
  * Everything the store's shop sells, without what only its paper has (codes `ownCode`…):
@@ -76,7 +77,7 @@ export async function addPhotos(prisma, chain, items, { storage, dryRun, cut }) 
         if (dryRun && process.env.PHOTOS_DIR) fs.writeFileSync(path.join(process.env.PHOTOS_DIR, `${i.chainItemcode}.jpg`), jpg);
         if (!storage || dryRun) continue;
         const key = `${chain}/${i.chainItemcode}-${crypto.createHash('sha1').update(jpg).digest('hex').slice(0, 10)}.jpg`;
-        await storage.upload(key, jpg, 'image/jpeg');
+        await storePhoto(storage, key, jpg, 'image/jpeg');
         i.imageUrl = storage.publicUrlFor(key);
       }
     } catch (e) {

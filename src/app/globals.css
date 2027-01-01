@@ -39,11 +39,8 @@
   /* Semantic */
   --price: var(--ink);
   --price-old: var(--ink-3);
-  --discount-bg: #FCEDE7;
-  --discount-ink: var(--accent);
 
   /* Radii */
-  --r-xs: 4px;
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
@@ -55,15 +52,8 @@
   --shadow-md: 0 4px 12px rgba(28,42,34,.06), 0 2px 4px rgba(28,42,34,.04);
   --shadow-lg: 0 20px 40px -12px rgba(28,42,34,.18), 0 8px 16px -8px rgba(28,42,34,.1);
 
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-
-  /* Spacing (4px base) */
-  --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px; --s-5: 20px;
-  --s-6: 24px; --s-7: 32px; --s-8: 40px; --s-9: 56px; --s-10: 72px;
-
   /* Layout */
   --container: 1240px;
-  --container-narrow: 960px;
 }
 
 [data-theme="fresh"] {
@@ -78,7 +68,6 @@
   --good: #1F7A3E;
   --line: #DCE6D5;
   --line-2: #C4D2BA;
-  --discount-bg: #FBE8E6;
 }
 
 [data-theme="market"] {
@@ -92,7 +81,6 @@
   --good: #2E7D32;
   --line: #E8E2D0;
   --line-2: #D9CFB4;
-  --discount-bg: #FFE4E1;
 }
 
 [data-density="compact"]      { --card-pad: 10px; --grid-gap: 12px; --card-img-pad: 10px; }
@@ -1631,8 +1619,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
    Animations / utilities
    ========================================================= */
 
-@keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
-
 @keyframes skeleton {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
@@ -1647,7 +1633,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
   animation: spin 0.8s linear infinite;
   display: inline-block;
 }
-.muted  { color: var(--ink-3); }
 .nowrap { white-space: nowrap; }
 
 /* =========================================================
@@ -1894,7 +1879,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
 .cheaper-chip:hover { filter: brightness(0.92); }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes pop-in  { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
 @keyframes slide-in { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
 /* Skeleton + load-more */

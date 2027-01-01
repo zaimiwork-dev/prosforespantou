@@ -57,6 +57,9 @@ export default function PopularScreen() {
       data={deals}
       keyExtractor={(d) => d.id}
       numColumns={2}
+      initialNumToRender={4}
+      maxToRenderPerBatch={4}
+      windowSize={7}
       renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} apart={apart.get(item.id)} />}
       columnWrapperStyle={styles.row}
       ListHeaderComponent={

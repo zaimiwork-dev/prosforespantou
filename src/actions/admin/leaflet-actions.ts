@@ -10,13 +10,16 @@ import { dayEnd, dayStart } from '@/lib/validations/discount-input';
 import { athensToday } from '../../scripts/lib/athens-dates.mjs';
 import { pruneExpiredDatelessLeaflets } from '@/lib/leaflet-prune';
 
+// z.url() also takes «javascript:…», and the address becomes a link on the page.
+const webAddress = z.string().url().regex(/^https?:\/\//i);
+
 const leafletSchema = z.object({
   supermarket: z.string().min(1),
   title: z.string().optional(),
   validFrom: z.string().optional(),
   validUntil: z.string().optional(),
-  pdfUrl: z.string().url().optional(),
-  pageImages: z.array(z.string().url()).optional(),
+  pdfUrl: webAddress.optional(),
+  pageImages: z.array(webAddress).optional(),
   autoDeleteDays: z.number().int().positive().nullable().optional(),
 });
 

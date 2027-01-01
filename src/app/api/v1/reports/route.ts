@@ -5,7 +5,8 @@
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { ok, fail, rateLimited, preflight } from '@/lib/api/respond';
+import { dayRoom } from '@/lib/day-room';
+import { ok, fail, rateLimited, preflight, readJson } from '@/lib/api/respond';
 
 export const OPTIONS = preflight;
 
@@ -21,7 +22,7 @@ const Body = z.object({
 
 export async function POST(req: Request) {
   if (rateLimited(req, 'reports', 10)) return fail(429, 'too many reports');
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) return fail(400, 'invalid body');
   const b = parsed.data;
   try {
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
       name ??= offer.productName;
       price ??= offer.discountedPrice;
     }
+    if (!await dayRoom('priceReport')) return fail(429, 'too many reports');
     await prisma.priceReport.create({
       data: { discountId: b.offerId ?? null, chain, itemCode: code, productName: name, shownPrice: price, reason: b.reason, note: b.note || null, platform: 'app' },
     });

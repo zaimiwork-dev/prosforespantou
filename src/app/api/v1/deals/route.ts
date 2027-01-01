@@ -16,7 +16,7 @@ import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { getActiveDeals } from '@/actions/get-active-deals';
 import { toDealCard } from '@/lib/api/deal-card';
-import { ok, fail, param } from '@/lib/api/respond';
+import { ok, fail, param, rateLimited } from '@/lib/api/respond';
 import { isBrowsePath } from '@/lib/browse-tree';
 
 const id = z.string().regex(/^[a-z]{2,20}$/).optional();
@@ -37,6 +37,7 @@ const Query = z.object({
 });
 
 export async function GET(req: Request) {
+  if (rateLimited(req, 'lists', 300)) return fail(429, 'too many requests');
   const url = new URL(req.url);
   const parsed = Query.safeParse({
     limit: param(url, 'limit'),

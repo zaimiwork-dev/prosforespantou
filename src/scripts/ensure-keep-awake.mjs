@@ -21,6 +21,7 @@
 // Switch it off once real visitors keep both awake.
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { dbSsl } from '../lib/db-ssl.ts';
 
 dotenv.config({ path: '.env.local', quiet: true });
 dotenv.config({ quiet: true });
@@ -40,7 +41,7 @@ const JOBS = [
   },
 ];
 
-const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: dbSsl() });
 await client.connect();
 const installed = async () => (await client.query(`select extname from pg_extension where extname in ('pg_cron', 'pg_net')`)).rows.map((r) => r.extname);
 const show = async () => {

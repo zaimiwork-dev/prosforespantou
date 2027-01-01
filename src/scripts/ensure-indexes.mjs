@@ -19,6 +19,7 @@
 //     of 88,000 test writes avoided it; without that index 77% did, in half the
 //     time). It cannot sort by hot_score either: valid_until, a range, comes first.
 import { pathToFileURL } from 'node:url';
+import { dbSsl } from '../lib/db-ssl.ts';
 
 // makerKey() in SQL, letter for letter as in actions/get-active-deals.ts: with
 // any difference Postgres does not use the index. ensure-indexes.test.ts checks it.
@@ -83,7 +84,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   dotenv.config({ path: '.env.local', quiet: true });
   dotenv.config({ quiet: true });
   const pg = (await import('pg')).default;
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: dbSsl() });
   await client.connect();
   const apply = process.env.APPLY === '1';
   const size = async () => ((await client.query('select pg_database_size(current_database())::float8 / 1e6 as mb')).rows[0].mb).toFixed(1);

@@ -25,7 +25,7 @@ beforeEach(() => { now.rows = []; now.total = 0; });
 
 describe('app API: an empty answer is not kept', () => {
   it('no offers in any store is a failure, so the phone keeps what it has', async () => {
-    for (const r of [await popular(ask()), await essentials(ask()), await home()]) {
+    for (const r of [await popular(ask()), await essentials(ask()), await home(ask())]) {
       expect(r.status).toBe(500);
       expect(kept(r)).toBe(false);
     }
@@ -39,7 +39,7 @@ describe('app API: an empty answer is not kept', () => {
   });
 
   it('the stores are answered also without counts, and not kept', async () => {
-    const r = await meta();
+    const r = await meta(ask());
     expect(r.status).toBe(200);
     expect((await r.json()).chains.length).toBeGreaterThan(5);
     expect(kept(r)).toBe(false);
@@ -48,6 +48,6 @@ describe('app API: an empty answer is not kept', () => {
   it('a normal answer is kept as before', async () => {
     now.rows = [offer];
     now.total = 1;
-    for (const r of [await popular(ask()), await essentials(ask()), await home(), await meta()]) expect([r.status, kept(r)]).toEqual([200, true]);
+    for (const r of [await popular(ask()), await essentials(ask()), await home(ask()), await meta(ask())]) expect([r.status, kept(r)]).toEqual([200, true]);
   });
 });

@@ -5,8 +5,11 @@
 // Caller passes its client; pages are read at the shop's pace (marketin-api).
 
 import { createHash } from 'node:crypto';
-import { isThumb } from '../../lib/chain-images.ts';
+import { isOnServerOf, isThumb } from '../../lib/chain-images.ts';
 import { largeImage, sleep, PACE_MS } from './marketin-api.mjs';
+
+/** What our storage keeps a copy of. Not a thumbnail: its copy would pass for the photo in largePhotos, ever after. */
+export const isPhoto = (url) => isOnServerOf('marketin', url) && !isThumb(url);
 
 /** Of these item codes, the ones whose product shows a thumbnail or no photo. */
 export async function wantPhotos(prisma) {

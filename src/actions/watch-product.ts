@@ -11,6 +11,7 @@ import * as Sentry from '@sentry/nextjs';
 import { headers } from 'next/headers';
 import { z } from 'zod';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { dayRoom } from '@/lib/day-room';
 import { sendConfirmationEmail } from '@/lib/email';
 import { saveWatch } from '@/lib/product-watches';
 
@@ -55,6 +56,9 @@ export async function watchProductByEmail(input: unknown) {
 
       const email = d.email.toLowerCase().trim();
       const existing = await prisma.subscriber.findUnique({ where: { email } });
+      if (!await dayRoom('productWatch') || (!existing && !await dayRoom('subscriber'))) {
+        return { success: false, error: 'Πολλές προσπάθειες. Δοκίμασε σε λίγο.' };
+      }
       const confirmed = Boolean(existing?.confirmedAt && !existing.unsubscribedAt);
       const sub = existing ?? await prisma.subscriber.create({ data: { email, source: 'product_watch', preferredStores: [] } });
       if (existing?.unsubscribedAt) {

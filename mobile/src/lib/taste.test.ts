@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  HALF_LIFE_MS, MAX_DAYS, MAX_ITEMS, MAX_TICKS, TASTE_WEIGHTS, applyInteraction, cycleOf, dayOf, decayedScore, dwellPoints, keyOf, summarize, withKept, type TasteItem,
+  HALF_LIFE_MS, MAX_DAYS, MAX_ITEMS, MAX_TICKS, TASTE_WEIGHTS, applyInteraction, cycleOf, dayOf, decayedScore, dwellPoints, getTaste, keyOf, noteTaste, summarize, withKept, type TasteItem,
 } from './taste';
+import { updateSettings } from './settings';
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
@@ -10,6 +11,14 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 const DAY = 86_400_000;
 const T0 = new Date(2026, 11, 1, 12).getTime();
 const milk = { productId: 'p-milk', offerId: 'o-milk', title: 'Γάλα', category: 'Γαλακτοκομικά & Είδη Ψυγείου', chain: 'ab' };
+
+describe('learning without the statistics question (owner 2026-12-02)', () => {
+  it('learns whatever the answer is: it stays on the phone', async () => {
+    updateSettings({ consent: 'rejected' });
+    noteTaste('heart', milk);
+    await vi.waitFor(() => expect(getTaste().map((t) => t.title)).toEqual(['Γάλα']));
+  });
+});
 
 describe('dwell rule', () => {
   it('a mis-tap counts for nothing, a read counts, a long read counts more', () => {

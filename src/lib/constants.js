@@ -49,8 +49,6 @@ export const SUPERMARKETS = [
 export const RETIRED_SUPERMARKET_IDS = new Set(["kritikos"]);
 export const ACTIVE_SUPERMARKETS = SUPERMARKETS.filter((s) => !RETIRED_SUPERMARKET_IDS.has(s.id));
 
-export const PARKED_SUPERMARKETS = [];
-
 // `label` is the SHORT form for space-tight chips ("Φρούτα & λαχ."). Anywhere
 // with room (listing page titles, active-filter chips) must show the full
 // name: categoryFullName(id) — never `label` (user feedback 2026-06-12), and
@@ -86,9 +84,6 @@ const CATEGORY_BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));
 // The name to SHOW for a stored category id; unknown ids are shown as they are.
 export function categoryFullName(id) {
   return CATEGORY_BY_ID.get(id)?.full ?? id ?? '';
-}
-export function categoryShortName(id) {
-  return CATEGORY_BY_ID.get(id)?.label ?? id ?? '';
 }
 
 export const CATEGORY_MAP = {
@@ -128,15 +123,3 @@ export const CATEGORY_MAP = {
   "αρτοποιια": "Αρτοποιία",
   "ψωμι": "Αρτοποιία",
 };
-
-export const GREEK_TO_LATIN = [
-  ["μπ","b"],["ντ","d"],["γκ","g"],["τσ","ts"],["τζ","tz"],
-  ["α","a"],["β","v"],["γ","g"],["δ","d"],["ε","e"],["ζ","z"],
-  ["η","i"],["θ","th"],["ι","i"],["κ","k"],["λ","l"],["μ","m"],
-  ["ν","n"],["ξ","x"],["ο","o"],["π","p"],["ρ","r"],["σ","s"],
-  ["ς","s"],["τ","t"],["υ","y"],["φ","f"],["χ","ch"],["ψ","ps"],["ω","o"],
-];
-
-export const GREEKLISH_TO_LATIN = [
-  ["mp","b"],["nt","d"],["gk","g"],["th","8"],["ch","x2"],["ps","ps"],
-];

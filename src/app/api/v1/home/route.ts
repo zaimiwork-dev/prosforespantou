@@ -5,9 +5,10 @@ import * as Sentry from '@sentry/nextjs';
 import { getTopDeals, getEndingSoonDeals, getWeeklyEssentials } from '@/actions/get-active-deals';
 import { getDealCounts } from '@/actions/get-deal-counts';
 import { toDealCard } from '@/lib/api/deal-card';
-import { ok, fail } from '@/lib/api/respond';
+import { ok, fail, rateLimited } from '@/lib/api/respond';
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (rateLimited(req, 'lists', 300)) return fail(429, 'too many requests');
   try {
     const [counts, essentials, topDeals, endingSoon] = await Promise.all([
       getDealCounts(),

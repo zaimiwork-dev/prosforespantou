@@ -16,12 +16,6 @@ name: Scrape supermarket chains
 #   GROQ_API_KEY   — Groq Cloud key for LLM resolver
 #
 # Optional repo secrets:
-#   SUPABASE_URL               — https://<ref>.supabase.co (project API URL)
-#   SUPABASE_SERVICE_ROLE_KEY  — for mirroring AB product images to Supabase
-#                                Storage (www.ab.gr 403s off-site fetches; see
-#                                src/scripts/lib/mirror-images.mjs). Without
-#                                these the AB run still works — images just
-#                                stay broken and the run report warns.
 #   PROXY_URL                  — residential proxy (http://user:pass@host:port)
 #                                for chains whose host IP-blocks GitHub's
 #                                datacenter ranges. Σκλαβενίτης (Akamai) needs
@@ -134,6 +128,7 @@ on:
           - mymarket-catalog
           - sklavenitis-catalog
           - shrink-images
+          - small-photos
           - image-hosts
           - verify-comparisons
           - verify-comparisons-eval
@@ -149,12 +144,12 @@ on:
         default: ''
         type: string
       apply:
-        description: 'shrink-images only: write the smaller objects back (off = dry run)'
+        description: 'shrink-images, small-photos: write the files (off = dry run, counts only)'
         required: false
         default: false
         type: boolean
       prefix:
-        description: 'shrink-images only: bucket prefix, e.g. kritikos/ (blank = whole bucket)'
+        description: 'shrink-images, small-photos: bucket prefix, e.g. kritikos/ (blank = whole bucket)'
         required: false
         default: ''
         type: string
@@ -180,10 +175,13 @@ concurrency:
 # warning about checkout/setup-node running on Node 20 internally).
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  # The keys below reach every step except `npm ci` (blanked there): the install
+  # scripts of some 900 packages have no business with them.
+  #
   # Image mirror → Cloudflare R2 (10 GB free + free egress). When these secrets
   # are set the mirror prefers R2 over Supabase Storage automatically (see
-  # src/scripts/lib/mirror-images.mjs resolveMirrorBackend). Empty → Supabase
-  # fallback / no-op. Applies to every mirror step in this workflow.
+  # src/scripts/lib/mirror-images.mjs resolveMirrorBackend). Empty → no-op.
+  # Applies to every mirror step in this workflow.
   R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
   R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
   R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -219,6 +217,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/barcode-lookup.mjs
         env:
@@ -240,6 +239,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/adapters/kritikos.mjs
         env:
@@ -254,8 +254,6 @@ jobs:
           # Self-host offer images on the Supabase mirror (resilience). Kritikos
           # S3 isn't IP-blocked, so no proxy needed. Without these the run still
           # works — images just stay on S3 and the report warns.
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
   ab-offers:
     if: ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '0 3 * * *' || ((vars.CRON_SOURCE != 'vercel' && github.event.schedule) || github.event.inputs.cron) == '10 22 * * *' || github.event.inputs.chain == 'ab-offers'
@@ -268,6 +266,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       # AB rotates its Apollo persisted-query hash on redeploys. When that
       # happens the adapter exits 78 (distinct from a real scrape failure) and
@@ -286,8 +285,6 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PACE_MS: '900'
           JITTER_MS: '500'
       - name: Recover AB persisted-query hash (only when AB rotated it)
@@ -307,8 +304,6 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PACE_MS: '900'
           JITTER_MS: '500'
 
@@ -323,14 +318,13 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Run Sklavenitis adapter
         run: node src/scripts/adapters/sklavenitis.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           REQUIRE_PROXY: '1'
           PACE_MS: '4000'
           JITTER_MS: '1500'
@@ -351,6 +345,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Probe Sklavenitis adapter safely
         run: node src/scripts/adapters/sklavenitis.mjs
@@ -405,6 +400,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Γαλαξίας catalogue (walk + products + regular prices)
         id: g_catalog
@@ -478,6 +474,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Market In catalogue (walk + products + regular prices)
         id: mi_catalog
@@ -536,14 +533,13 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Run Bazaar adapter
         run: node src/scripts/adapters/bazaar.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PACE_MS: '2000'
           JITTER_MS: '1000'
       - name: Copy Bazaar's product photos into our storage
@@ -554,8 +550,6 @@ jobs:
           CHAIN: bazaar
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           MIRROR_MAX_NEW: '2500'
           MIRROR_CONCURRENCY: '3'
           QUERY_LIMIT: '4000'
@@ -571,6 +565,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/resolve-pending-matches.mjs
         env:
@@ -595,14 +590,13 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Run My Market adapter
         run: node src/scripts/adapters/mymarket.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PACE_MS: '1200'
           JITTER_MS: '600'
 
@@ -630,6 +624,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Resolve AB pending
         id: r_ab
@@ -906,6 +901,7 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EXPO_ACCESS_TOKEN: ${{ secrets.EXPO_ACCESS_TOKEN }}
       - name: Recompute hotScore (default-sort ranking)
         # Runs last so scores reflect every Discount the resolvers just wrote,
         # fresh price verdicts, the day's recent-window clicks/list-adds, and
@@ -1011,6 +1007,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Judge pairs
         if: github.event.inputs.chain != 'item-links' && github.event.inputs.chain != 'barcode-partners'
@@ -1092,6 +1089,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Read the website and the leaflet
         id: program
@@ -1218,6 +1216,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: node src/scripts/probe-ab-pq-hash.mjs
 
   ab-pq-recover:
@@ -1233,6 +1232,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: npx playwright install --with-deps chromium
       - run: node src/scripts/recover-ab-pq-hash.mjs
@@ -1254,6 +1254,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/ab-catalog.mjs
         env:
@@ -1263,8 +1264,6 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           # Lets a dispatch smoke-test the catalog cheaply (blank on schedule).
           LIMIT: ${{ github.event.inputs.limit }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       - name: Copy ΑΒ's product photos into our storage
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -1291,6 +1290,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/ab-leaflet.mjs
         env:
@@ -1310,6 +1310,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: node src/scripts/probe-ab-catalog.mjs
 
   ab-offers-probe:
@@ -1327,6 +1328,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/probe-ab-offers-shape.mjs
         env:
@@ -1346,6 +1348,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/resolve-pending-matches.mjs
         env:
@@ -1367,6 +1370,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/resolve-pending-matches.mjs
         env:
@@ -1388,6 +1392,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/resolve-pending-matches.mjs
         env:
@@ -1409,6 +1414,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/resolve-pending-matches.mjs
         env:
@@ -1433,6 +1439,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/adapters/masoutis.mjs
         env:
@@ -1440,8 +1447,6 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           # Offer-image mirror (masoutis promo URLs rotate). R2 preferred via
           # workflow-level env; Supabase fallback. Missing creds → warn, keep chain URLs.
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
   masoutis-leaflet:
     # Daily 03:15 UTC + manual. The leaflet feed (~3k items, ~10-12 min)
@@ -1459,14 +1464,13 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/adapters/masoutis.mjs
         env:
           SOURCE: 'leaflet'
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
   comparison-counts:
     # Daily 08:30 UTC + manual (2026-12-17). The card's «Τιμές σε N
@@ -1486,6 +1490,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       # Links whose item code now names another variant/size (lib/link-drift,
       # 12-17). Stops itself (red step, nothing written) on an unusually large
@@ -1559,6 +1564,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CRON_SOURCE: ${{ vars.CRON_SOURCE }}
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
         if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
       - run: npx prisma generate
         if: ${{ !cancelled() && steps.retry.outputs.retried != '0' }}
@@ -1635,6 +1641,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/check-image-hosts.mjs
         env:
@@ -1661,6 +1668,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Run Lidl adapter
         run: node src/scripts/adapters/lidl.mjs
@@ -1682,6 +1690,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/lidl-catalog.mjs
         env:
@@ -1700,6 +1709,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/resolve-pending-matches.mjs
         env:
@@ -1729,6 +1739,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/wolt-canonical-scraper.mjs my-market,my-market-agia-paraskevi,my-market-evosmos,my-market-akti-dimeon mymarket
         env:
@@ -1759,6 +1770,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/mymarket-catalog.mjs
         env:
@@ -1799,6 +1811,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       # MIN_GTIN_RATE is deliberately 0 for Sklavenitis ONLY. Wolt stopped
       # exposing barcode_gtin for this chain some time before 2026-08-23:
@@ -1845,6 +1858,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       # Three venues, not four, and the count is measured rather than guessed:
       # marginal yield on 2026-09-03 was makedonias +3,611 unique GTINs, kavala
@@ -1872,6 +1886,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       # ab.gr itself 403s GitHub's IP ranges, but this reads Wolt's consumer API,
       # not ab.gr — no proxy needed. Verified 2026-09-03: ab-vassilopoulos-mets
@@ -1897,6 +1912,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/kritikos-canonical-scraper.mjs
         env:
@@ -1917,8 +1933,6 @@ jobs:
           CHAIN: kritikos
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           MIRROR_MAX_NEW: '2500'
           MIRROR_CONCURRENCY: '3'
           QUERY_LIMIT: '4000'
@@ -1939,6 +1953,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/masoutis-catalog.mjs
         env:
@@ -1956,8 +1971,6 @@ jobs:
           CHAIN: masoutis,kritikos,wolt
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           MIRROR_MAX_NEW: '2500'
           MIRROR_CONCURRENCY: '3'
           QUERY_LIMIT: '4000'
@@ -1976,6 +1989,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - name: Is there a leaflet that was not read yet?
         id: look
@@ -2009,6 +2023,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/masoutis-paper.mjs
         env:
@@ -2038,13 +2053,12 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - run: npx prisma generate
       - run: node src/scripts/sklavenitis-catalog.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           REQUIRE_PROXY: '1'
           PROXY_URL: ${{ secrets.PROXY_URL }}
           PACE_MS: '4000'
@@ -2057,12 +2071,32 @@ jobs:
           CHAIN: sklavenitis
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PROXY_URL: ${{ secrets.PROXY_URL }}
           MIRROR_MAX_NEW: '2500'
           MIRROR_CONCURRENCY: '3'
           QUERY_LIMIT: '4000'
+
+  small-photos:
+    # Manual only. Makes the 400px copy the app's cards ask for (src/lib/photo-size.ts)
+    # of every photo already in the bucket; the importers make it for each new one.
+    # Adds files, changes none. Counts only unless `apply` is ticked.
+    if: github.event.inputs.chain == 'small-photos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
+      - run: node src/scripts/small-photos.mjs
+        env:
+          APPLY: ${{ inputs.apply && '1' || '' }}
+          PREFIX: ${{ inputs.prefix }}
+          LIMIT: ${{ inputs.limit }}
+          CONCURRENCY: '24'
 
   shrink-images:
     # Manual only. Re-encodes the images already in the mirror bucket to WebP
@@ -2082,6 +2116,7 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+        env: { R2_ACCESS_KEY_ID: '', R2_SECRET_ACCESS_KEY: '', CRON_SECRET: '' }
       - name: Shrink mirrored images
         run: node src/scripts/shrink-mirrored-images.mjs
         env:

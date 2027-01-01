@@ -16,14 +16,6 @@ export type { DealCard, PriceTimeline, PricePoint, ProductRow, WatchView, ListPr
 // server (e.g. http://192.168.1.20:3000); production builds use the live site.
 export const API_BASE = (process.env.EXPO_PUBLIC_API_URL || 'https://prosforespantou.gr').replace(/\/+$/, '');
 
-export type HomeResponse = {
-  total: number;
-  counts: { bySupermarket: Record<string, number>; byCategory: Record<string, number> };
-  essentials: DealCard[];
-  top: DealCard[];
-  endingSoon: DealCard[];
-};
-
 export type Chain = {
   id: string;
   name: string;
@@ -260,11 +252,10 @@ function query(params: Record<string, string | number | undefined>): string {
 }
 
 export const api = {
-  home: (signal?: AbortSignal) => get<HomeResponse>('/home', signal),
-  // chains = the shopper's stores, cats = their top departments (lib/interest).
+  // chains = the shopper's stores.
   // v=2: the 2026-12-15 home (five sections with short names, then the aisles).
-  feed: (q: { chains?: string[]; cats?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
-    get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, cats: q.cats?.join(',') || undefined, only: q.only ? '1' : undefined, v: 2 })}`, signal),
+  feed: (q: { chains?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
+    get<FeedResponse>(`/feed${query({ chains: q.chains?.join(',') || undefined, only: q.only ? '1' : undefined, v: 2 })}`, signal),
   essentials: (q: { chains?: string[]; only?: boolean } = {}, signal?: AbortSignal) =>
     get<EssentialsResponse>(`/essentials${query({ chains: q.only && q.chains?.length ? q.chains.join(',') : undefined, only: q.only && q.chains?.length ? '1' : undefined })}`, signal),
   // GET /api/v1/popular — «Τα πιο δημοφιλή», the page behind the home rail.

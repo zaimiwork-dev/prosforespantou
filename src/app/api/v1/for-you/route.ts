@@ -17,7 +17,7 @@ import * as Sentry from '@sentry/nextjs';
 import { getForYou } from '@/actions/get-for-you';
 import { toDealCard } from '@/lib/api/deal-card';
 import { ForYouRequest } from '@/lib/for-you';
-import { ok, fail, preflight, rateLimited, timed } from '@/lib/api/respond';
+import { ok, fail, preflight, rateLimited, readJson, timed } from '@/lib/api/respond';
 
 export function OPTIONS() {
   return preflight();
@@ -25,13 +25,8 @@ export function OPTIONS() {
 
 export async function POST(req: Request) {
   if (rateLimited(req, 'for-you', 60)) return fail(429, 'too many requests');
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return fail(400, 'invalid json');
-  }
-  const parsed = ForYouRequest.safeParse(body);
+  // 150 products and four lists of ids, all at their longest, are about 190 KB.
+  const parsed = ForYouRequest.safeParse(await readJson(req, 256_000));
   if (!parsed.success) return fail(400, 'invalid body');
 
   const t0 = performance.now();

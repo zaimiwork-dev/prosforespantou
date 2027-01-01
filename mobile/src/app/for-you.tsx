@@ -31,6 +31,9 @@ export default function ForYouScreen() {
       data={deals}
       keyExtractor={(d) => d.id}
       numColumns={cols}
+      initialNumToRender={5}
+      maxToRenderPerBatch={4}
+      windowSize={7}
       renderItem={({ item, index }) => <ForYouCard deal={item} width={cardWidth} position={index} hidden={hidden.has(hiddenKey(item))} apart={apart.get(item.id)} />}
       columnWrapperStyle={[styles.row, { gap, marginBottom: gap }]}
       ListEmptyComponent={

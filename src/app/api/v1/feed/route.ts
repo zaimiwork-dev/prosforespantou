@@ -18,7 +18,7 @@ import { after } from 'next/server';
 import { z } from 'zod';
 import { getFeed } from '@/actions/get-feed';
 import { toDealCard } from '@/lib/api/deal-card';
-import { ok, fail, param, timed } from '@/lib/api/respond';
+import { ok, fail, param, rateLimited, timed } from '@/lib/api/respond';
 import { isFirstHour } from '@/lib/quiet-hours';
 import { athensDay } from '@/lib/shared-list';
 
@@ -55,6 +55,7 @@ const Query = z.object({
 });
 
 export async function GET(req: Request) {
+  if (rateLimited(req, 'lists', 300)) return fail(429, 'too many requests');
   const url = new URL(req.url);
   const parsed = Query.safeParse({ chains: param(url, 'chains'), cats: param(url, 'cats'), only: param(url, 'only'), v: param(url, 'v'), ping: param(url, 'ping') });
   if (!parsed.success) return fail(400, 'invalid query');

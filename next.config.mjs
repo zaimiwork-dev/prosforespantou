@@ -5,7 +5,9 @@ const nextConfig = {
   // `next dev` would otherwise write its own blocks into AGENTS.md on every
   // start. Ours already points agents at node_modules/next/dist/docs.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  // Nothing a browser sends here is longer: the actions are open to everybody (1 MB by default).
+  experimental: { agentUpgrade: false, serverActions: { bodySizeLimit: '200kb' } },
+  poweredByHeader: false,
   images: {
     // 2026-06-12: Vercel's image-optimization quota (Hobby tier) ran out —
     // /_next/image started returning 402 OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED
@@ -107,6 +109,9 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          // Scripts are not limited: cached pages cannot carry the one-time code Next's own
+          // inline scripts would need.
+          { key: 'Content-Security-Policy', value: "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" },
         ],
       },
     ];

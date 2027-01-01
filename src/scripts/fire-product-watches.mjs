@@ -26,12 +26,14 @@ dotenv.config();
 const DRY_RUN = process.env.DRY_RUN === '1';
 const SITE = 'https://prosforespantou.gr';
 const EXPO_PUSH = 'https://exp.host/--/api/v2/push/send';
+// Sent along when it is set: expo.dev asks for it with «Enhanced Security for Push Notifications».
+const EXPO_TOKEN = process.env.EXPO_ACCESS_TOKEN;
 
 async function sendPushBatch(messages) {
   // ≤ 100 per request (Expo's limit). Returns one ticket per message.
   const res = await fetch(EXPO_PUSH, {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(EXPO_TOKEN ? { Authorization: `Bearer ${EXPO_TOKEN}` } : {}) },
     body: JSON.stringify(messages),
   });
   if (!res.ok) throw new Error(`Expo push HTTP ${res.status}`);

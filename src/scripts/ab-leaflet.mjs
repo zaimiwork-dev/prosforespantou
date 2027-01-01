@@ -39,6 +39,7 @@ import { openPdf } from './lib/pdf-page.mjs';
 import { fetchWithBackoff } from './lib/polite-http.mjs';
 import { makeR2Backend } from './lib/r2-storage.mjs';
 import { similarDepartments } from './lib/similar-department.mjs';
+import { storePhoto } from './lib/store-photo.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
 const PAGE = 'https://www.ab.gr/promotions/leaflet';
@@ -141,7 +142,7 @@ async function addPhotos(prisma, items, leaflets) {
       // The name carries the photo's own print: the same picture is not sent again.
       const key = `ab/leaflet-${item.chainItemcode}-${crypto.createHash('sha1').update(jpg).digest('hex').slice(0, 10)}.jpg`;
       const url = storage.publicUrlFor(key);
-      if (kept.get(item.chainItemcode) !== url) { await storage.upload(key, jpg, 'image/jpeg'); count.uploaded++; }
+      if (kept.get(item.chainItemcode) !== url) { await storePhoto(storage, key, jpg, 'image/jpeg'); count.uploaded++; }
       item.imageUrl = url;
     } catch (e) {
       if (++count.failed <= 3) console.log(`   photo of «${item.name}» failed: ${e.message}`);

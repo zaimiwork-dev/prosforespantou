@@ -13,7 +13,7 @@
 // the web page of the same name never mix in per-surface numbers.
 import { NextResponse } from 'next/server';
 import { trackImpressions } from '@/actions/track-event';
-import { fail } from '@/lib/api/respond';
+import { fail, readJson } from '@/lib/api/respond';
 
 // The browser preview of the app sends JSON, which needs a CORS preflight;
 // phones ignore CORS.
@@ -28,12 +28,7 @@ export function OPTIONS() {
 }
 
 export async function POST(req: Request) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return fail(400, 'invalid json');
-  }
+  const body = await readJson(req);
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'invalid batch');
 
   const raw = body as { sessionId?: unknown; items?: unknown };

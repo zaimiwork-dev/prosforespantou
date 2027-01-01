@@ -13,7 +13,7 @@
 // parts, food and the rest, as Πόσο Κάνει groups them.
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { ProductPhoto } from '@/components/product-photo';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { api, type BrowseNode, type BrowseResponse } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
@@ -118,7 +118,7 @@ export default function BrowseScreen() {
   const photo = (t: Tile, size: 'tile' | 'thumb') => (
     <View style={size === 'tile' ? s.photo : s.thumb}>
       {t.image ? (
-        <Image source={{ uri: t.image }} style={s.image} contentFit="contain" transition={150} accessible={false} />
+        <ProductPhoto uri={t.image} style={s.image} emptyStyle={null} />
       ) : (
         <View style={s.iconBox}>
           <GroupIcon id={t.icon} size={size === 'tile' ? 40 : 26} color={C.brandText} />

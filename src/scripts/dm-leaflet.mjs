@@ -51,6 +51,7 @@ import { openPdf } from './lib/pdf-page.mjs';
 import { fetchWithBackoff, pace } from './lib/polite-http.mjs';
 import { makeR2Backend } from './lib/r2-storage.mjs';
 import { similarShelves, standOn } from './lib/shelves-elsewhere.mjs';
+import { storePhoto } from './lib/store-photo.mjs';
 
 const CHAIN = 'discountmarkt';
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -194,7 +195,7 @@ async function addPhotos(items, { known, own, leaflets }) {
         if (!storage) continue;
         // The name carries the photo's own print: another picture gets another name.
         const file = `${CHAIN}/${kind}-${item.chainItemcode}-${crypto.createHash('sha1').update(jpg).digest('hex').slice(0, 10)}.jpg`;
-        await storage.upload(file, jpg, 'image/jpeg');
+        await storePhoto(storage, file, jpg, 'image/jpeg');
         count.uploaded++;
         item.imageUrl = storage.publicUrlFor(file);
       } catch (e) {

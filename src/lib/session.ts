@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import { cookies } from 'next/headers';
 
@@ -7,7 +8,13 @@ const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
 interface AdminSessionPayload extends JWTPayload {
   role: 'admin';
+  pw: string;
 }
+
+// Changes with the password: a new password ends every session opened with the old one.
+const passwordMark = () => createHash('sha256')
+  .update(process.env.ADMIN_PASSWORD_HASH_B64 || process.env.ADMIN_PASSWORD_HASH || '')
+  .digest('hex').slice(0, 16);
 
 function getSecretKey(): Uint8Array {
   const secret = process.env.SESSION_SECRET;
@@ -31,14 +38,14 @@ async function decrypt(token: string | undefined): Promise<AdminSessionPayload |
     const { payload } = await jwtVerify<AdminSessionPayload>(token, getSecretKey(), {
       algorithms: ['HS256'],
     });
-    return payload;
+    return payload.pw === passwordMark() ? payload : null;
   } catch {
     return null;
   }
 }
 
 export async function createAdminSession(): Promise<void> {
-  const token = await encrypt({ role: 'admin' });
+  const token = await encrypt({ role: 'admin', pw: passwordMark() });
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,

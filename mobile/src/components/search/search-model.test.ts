@@ -4,7 +4,6 @@ import {
   applyFacets,
   chainFacets,
   departmentFacets,
-  nextSort,
   sortDeals,
   relatedFrom,
   splitHighlight,
@@ -100,12 +99,6 @@ describe('sortDeals', () => {
   it('does not change the input array', () => {
     sortDeals(list, 'price');
     expect(list.map((d) => d.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
-  });
-
-  it('cycles the sort pill', () => {
-    expect(nextSort('relevance')).toBe('price');
-    expect(nextSort('unit')).toBe('discount');
-    expect(nextSort('discount')).toBe('relevance');
   });
 
   it('«Μεγαλύτερη έκπτωση» puts the biggest printed saving first, no saving last', () => {

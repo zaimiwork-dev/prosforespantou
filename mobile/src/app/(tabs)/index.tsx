@@ -14,11 +14,10 @@ import { api, type DealCard, type FeedSection } from '@/lib/api';
 import { useApi } from '@/lib/use-api';
 import { useMeta } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
-import { useShoppingList } from '@/lib/shopping-list';
 import { TOP_AFTER, forYouSection, hiddenKey, insertForYou, shownIds, useForYou, useHiddenForYou, withoutRepeats } from '@/lib/for-you';
 import { shouldShowAskCard } from '@/lib/ask-card';
 import { AskCard } from '@/components/ask-card';
-import { formatCount, storesWithOffers } from '@/components/home/count';
+import { formatCount } from '@/components/home/count';
 import { StaleBanner } from '@/components/ui/stale-banner';
 import { PagedRailSkeleton } from '@/components/ui/skeleton';
 import { Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
@@ -27,13 +26,11 @@ import { RailPaged, gapFor, pagedCardWidth } from '@/components/home/rail-paged'
 import { DealCardCompact } from '@/components/deal-card-compact';
 import { ForYouCard } from '@/components/home/for-you-card';
 import { ArrowRightIcon } from '@/components/home/icons';
-import { ChainStrip, HomeError, HomeHeader, HomeHero, PromoBanner, SearchPill } from '@/components/home/sections';
-import { BrowseEntry } from '@/components/browse-entry';
+import { ChainStrip, HomeError, HomeHeader, PromoBanner, SearchPill } from '@/components/home/sections';
 
 type Row =
   | { key: string; type: 'search' }
   | { key: string; type: 'chips' }
-  | { key: string; type: 'browse' }
   | { key: string; type: 'chains' }
   | { key: string; type: 'recent' }
   | { key: string; type: 'section'; section: FeedSection }
@@ -50,7 +47,6 @@ export default function HomeScreen() {
   const C = useColors();
   const { width } = useWindowDimensions();
   const { meta, error: metaError, retry: retryMeta } = useMeta();
-  const { items } = useShoppingList();
   const { myChains, onlyMine, consent, firstSeenAt, askedAt, declinedAt, textSize } = useSettings();
   // Three small cards across (owner 12-15); «Μεγάλα γράμματα» would not fit three.
   const cols = textSize === 'large' ? 2 : 3;
@@ -84,8 +80,6 @@ export default function HomeScreen() {
     if (meta) {
       out.push({ key: 'chips', type: 'chips' }, { key: 'chains', type: 'chains' });
     }
-    // The whole catalogue by category (owner 2026-12-11), right under the stores.
-    out.push({ key: 'browse', type: 'browse' });
     if (!data) {
       out.push({ key: 'recent', type: 'recent' }, { key: 'skeleton', type: 'skeleton' });
       return out;
@@ -118,9 +112,6 @@ export default function HomeScreen() {
     [hidden],
   );
   const skeletonWidth = pagedCardWidth(width, cols);
-  // Lines in the list, as the Λίστα tab badge counts them (a tester saw 4 here
-  // and 1 on the tab for one item ×4, 2026-12-02).
-  const listCount = items.length;
 
   const renderItem = useCallback(
     ({ item }: { item: Row }) => {
@@ -143,12 +134,6 @@ export default function HomeScreen() {
               <ChainStrip chains={only ? meta.chains.filter((c) => myChains.includes(c.id)) : meta.chains} />
             </View>
           ) : null;
-        case 'browse':
-          return (
-            <View style={{ marginTop: Space[4], paddingHorizontal: Space[4] }}>
-              <BrowseEntry />
-            </View>
-          );
         case 'recent':
           return <RecentRail />;
         case 'section':
@@ -198,10 +183,9 @@ export default function HomeScreen() {
   const header = (
     <View style={{ paddingHorizontal: Space[4] }}>
       {feed.stale ? <StaleBanner updatedAt={feed.updatedAt} onRetry={refresh} /> : null}
-      <HomeHeader listCount={listCount} />
       {/* «Μόνο τα καταστήματά μου»: their count, not «9 αλυσίδες» (round 2). */}
       {/* Until their feed is here no number: every store's 20.195 stood beside «2 αλυσίδες» (r9). */}
-      <HomeHero total={(feed.placeholder ? null : data?.total) ?? (only ? null : meta?.total ?? null)} chainCount={storesWithOffers(meta?.chains ?? [], only ? myChains : null)} />
+      <HomeHeader total={(feed.placeholder ? null : data?.total) ?? (only ? null : meta?.total ?? null)} />
       {metaError ? <MetaFallback onRetry={retryMeta} /> : null}
     </View>
   );

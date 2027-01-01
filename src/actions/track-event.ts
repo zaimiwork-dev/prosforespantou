@@ -64,6 +64,8 @@ const schema = z.object({
 // double-clicks, prefetchers). Real abuse protection would need a rate limiter.
 const recent = new Map<string, number>();
 const WINDOW_MS = 5000;
+const DAY_MS = 86_400_000;
+const LIFTS = new Set<string>(['deal_click', 'list_add']);
 
 function isDuplicate(key: string): boolean {
   const now = Date.now();
@@ -77,9 +79,6 @@ function isDuplicate(key: string): boolean {
 export async function trackEvent(input: unknown) {
   return await Sentry.withServerActionInstrumentation('trackEvent', { recordResponse: false }, async () => {
     try {
-      const parsed = schema.safeParse(input);
-      if (!parsed.success) return { success: false };
-
       const h = await headers();
       // Read for rate limiting only, never stored — see the note at the top.
       const ip = h.get('x-forwarded-for') || 'unknown';
@@ -90,8 +89,15 @@ export async function trackEvent(input: unknown) {
       if (!checkRateLimit(`track:${ip}`, 240, 60_000)) {
         return { success: false, rateLimited: true };
       }
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) return { success: false };
 
       const d = parsed.data;
+      // What different shoppers open and put on their list lifts an offer at night: a script
+      // that invents shoppers must not. Three a day from one address.
+      if (LIFTS.has(d.eventType) && d.discountId && !checkRateLimit(`lift:${ip}:${d.eventType}:${d.discountId}`, 3, DAY_MS)) {
+        return { success: true, dropped: true };
+      }
       if (d.sessionId) {
         const target = d.discountId ?? d.leafletId ?? d.query ?? d.category ?? d.supermarket;
         const key = `${d.sessionId}:${d.eventType}:${target}`;
@@ -158,9 +164,6 @@ const impressionSchema = z.object({
 export async function trackImpressions(input: unknown) {
   return await Sentry.withServerActionInstrumentation('trackImpressions', { recordResponse: false }, async () => {
     try {
-      const parsed = impressionSchema.safeParse(input);
-      if (!parsed.success) return { success: false };
-
       const h = await headers();
       // Read for rate limiting only, never stored.
       const ip = h.get('x-forwarded-for') || 'unknown';
@@ -171,6 +174,8 @@ export async function trackImpressions(input: unknown) {
       if (!checkRateLimit(`impr:${ip}`, 120, 60_000)) {
         return { success: false, rateLimited: true };
       }
+      const parsed = impressionSchema.safeParse(input);
+      if (!parsed.success) return { success: false };
 
       const { sessionId, items } = parsed.data;
       if (!await eventRoom(items.length, IMPRESSIONS_UP_TO)) return { success: true, written: 0 };

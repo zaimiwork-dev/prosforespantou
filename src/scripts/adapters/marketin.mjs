@@ -14,8 +14,9 @@
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
 import { itemPages } from '../lib/item-pages.mjs';
 import { fetchText, loadOffers, PACE_MS, readItsPage, saysNoOffers, sleep } from '../lib/marketin-api.mjs';
+import { mirrorImages } from '../lib/mirror-images.mjs';
 import { askTheirPages, offTheList } from '../lib/off-the-list.mjs';
-import { largePhotos } from '../lib/marketin-photos.mjs';
+import { isPhoto, largePhotos } from '../lib/marketin-photos.mjs';
 import { ONLINE_ONLY } from '../../lib/sticker.ts';
 import { PER_KILO_NOTE, withUnitNote } from '../../lib/offer-unit.ts';
 
@@ -82,6 +83,9 @@ async function run() {
   const rows = complete ? await offTheList(prisma, { chain: 'marketin', source: FEED, listed: new Set(items.map((it) => it.chainItemcode)) }) : [];
   const soldOut = await askTheirPages(rows, { addressOf: pages.addressOf, getPage: getItsPage, read: readItsPage, wait: () => sleep(PACE_MS) });
   items.push(...soldOut.items);
+  // Our own copy: the store's photos weigh 65 KB and wait for its server. Tomorrow's run finds ours on the
+  // offer (largePhotos). A photo the store changes under the same address stays the old one here.
+  const mirror = DRY_RUN ? { warnings: [] } : await mirrorImages({ chain: 'marketin', items, match: isPhoto, paceMs: PACE_MS, maxNew: 500 });
   const report = await ingestOffers({
     chain: 'marketin',
     source: FEED,
@@ -89,7 +93,7 @@ async function run() {
     dryRun: DRY_RUN,
     partial: !complete,
     siteTotal: total ?? null,
-    extraWarnings: [...why, ...pages.warnings, ...soldOut.warnings],
+    extraWarnings: [...why, ...pages.warnings, ...soldOut.warnings, ...mirror.warnings],
   });
   printReport(report);
   process.exit(report.healthOk || DRY_RUN ? 0 : 1);

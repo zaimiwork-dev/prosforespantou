@@ -6,9 +6,10 @@ import * as Sentry from '@sentry/nextjs';
 import { ACTIVE_SUPERMARKETS, CATEGORIES } from '@/lib/constants';
 import { getDealCounts } from '@/actions/get-deal-counts';
 import { SITE_ORIGIN } from '@/lib/api/deal-card';
-import { ok, fail } from '@/lib/api/respond';
+import { ok, fail, rateLimited } from '@/lib/api/respond';
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (rateLimited(req, 'lists', 300)) return fail(429, 'too many requests');
   try {
     const counts = await getDealCounts();
     return ok({

@@ -19,7 +19,6 @@ import { dayOf, summarize, getTaste, useTaste, withKept } from './taste';
 import { useShoppingList } from './shopping-list';
 
 export const SKIP_AFTER_DAYS = 5;
-export const RAIL_FIRST = 6; // the row's first page (3 × 2): the cards that count as «shown»
 export const RAIL_SIZE = 12;
 export const PAGE_SIZE = 40;
 // Personal picks needed before the row moves to the top of the home.

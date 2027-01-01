@@ -71,6 +71,7 @@ export default function CatalogClient({ initial, initialStore = 'all' }) {
           supermarket: activeStore,
         });
         if (request !== requestRef.current) return;
+        if (res.failed) throw new Error('catalogue unavailable');
         if (!reset && res.products.length === 0) setStopped('end');
         setTotal(res.total);
         setOffset(currentOffset + res.products.length);

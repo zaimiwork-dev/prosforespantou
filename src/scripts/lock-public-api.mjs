@@ -15,6 +15,7 @@
 // import is never blocked for long.
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { dbSsl } from '../lib/db-ssl.ts';
 
 dotenv.config({ path: '.env.local', quiet: true });
 dotenv.config({ quiet: true });
@@ -22,7 +23,7 @@ dotenv.config({ quiet: true });
 const APPLY = process.env.APPLY === '1';
 const client = new pg.Client({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: dbSsl(),
   connectionTimeoutMillis: 20_000,
 });
 

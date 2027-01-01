@@ -7,7 +7,6 @@ import type { FeedSection, MetaResponse } from '@/lib/api';
 import { dealsLink } from '@/components/deals/deals-link';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
-import { noteInterest } from '@/lib/interest';
 import { useRecentlyViewed, type ViewedOffer } from '@/lib/recently-viewed';
 import { Radius, Space, useType, useColors, type Palette } from '@/constants/theme';
 import { ProductPhoto } from '@/components/product-photo';
@@ -54,12 +53,15 @@ export function CategoryChips({ categories, stores }: { categories: MetaResponse
       keyExtractor={(c) => c.id}
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{ paddingHorizontal: Space[4], gap: Space[2] }}
+      // The whole catalogue (owner 2026-12-11), first among the aisles.
+      ListHeaderComponent={
+        <Pressable onPress={() => router.push('/browse')} accessibilityRole="button" accessibilityLabel="Όλα τα προϊόντα, ανά κατηγορία" style={({ pressed }) => [s.chip, { backgroundColor: C.brand, borderColor: C.brand }, pressed && { opacity: 0.7 }]}>
+          <Text style={[T.text.chip, { color: '#fff' }]}>Όλα τα προϊόντα</Text>
+        </Pressable>
+      }
       renderItem={({ item: c }) => (
         <Pressable
-          onPress={() => {
-            noteInterest('filter', { category: c.id });
-            router.navigate(dealsLink({ category: c.id }));
-          }}
+          onPress={() => router.navigate(dealsLink({ category: c.id }))}
           accessibilityRole="button"
           accessibilityLabel={`${c.full}, ${countOf(c.offers, 'προσφορά', 'προσφορές')}`}
           style={({ pressed }) => [s.chip, pressed && { opacity: 0.7 }]}>

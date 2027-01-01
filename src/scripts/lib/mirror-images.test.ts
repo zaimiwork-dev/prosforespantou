@@ -183,7 +183,9 @@ describe('mirrorImages', () => {
     const result = await mirrorImages({ chain: 'test', items, match: (u: string) => u.includes('source.test'), paceMs: 0, concurrency: 1 });
 
     expect(result).toMatchObject({ attempted: 3, mirrored: 1, failed: 2 });
-    expect(uploads).toEqual([{ url: expect.stringContaining(mirrorPathFor('test', 'https://source.test/a.webp')), type: 'image/webp' }]);
+    // The photo and its small copy.
+    const stored = mirrorPathFor('test', 'https://source.test/a.webp');
+    expect(uploads).toEqual([`/${stored}`, `/s400/${stored}`].map((end) => ({ url: expect.stringContaining(`chain-images${end}`), type: 'image/webp' })));
     expect(items.map((i) => i.imageUrl.startsWith('https://source.test/'))).toEqual([false, true, true]);
   });
 });

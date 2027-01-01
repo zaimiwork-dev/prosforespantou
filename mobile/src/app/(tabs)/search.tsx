@@ -17,7 +17,6 @@ import { track } from '@/lib/analytics';
 import { isBarcode } from '@/lib/barcode';
 import { useChains, useMeta } from '@/lib/chains';
 import { useImpressionTracker } from '@/lib/impressions';
-import { noteInterest } from '@/lib/interest';
 import { noteTaste } from '@/lib/taste';
 import { dedupeCards } from '@/lib/lists';
 import { foundMore, resultsLine } from '@/lib/results-line';
@@ -230,13 +229,6 @@ export default function SearchScreen() {
           .catch(() => { if (!c.signal.aborted && current.current === q) setCatalog({ q, rows: [], total: 0 }); });
       }
       if (refine) return;
-      // The search teaches the home its department: the commonest department
-      // among the full matches, when it clearly leads (lib/interest).
-      const top = res.deals.slice(0, Math.min(res.strong ?? 10, 10));
-      const counts = new Map<string, number>();
-      for (const d of top) if (d.category && d.category !== 'Άλλο') counts.set(d.category, (counts.get(d.category) ?? 0) + 1);
-      const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (best && best[1] >= Math.max(2, Math.ceil(top.length / 2))) noteInterest('search', { category: best[0] });
       if (lastTracked.current !== q) {
         lastTracked.current = q;
         track('search', { query: q, resultCount: found.length });
@@ -304,7 +296,6 @@ export default function SearchScreen() {
   };
 
   const openAisle = (id: string) => {
-    noteInterest('filter', { category: id });
     // A page on top of the search, so Back returns here (round 7).
     router.push({ pathname: '/aisle', params: { category: id } });
   };
@@ -459,6 +450,9 @@ export default function SearchScreen() {
         keyExtractor={(d) => d.id}
         numColumns={2}
         renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} apart={apart.get(item.id)} />}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={7}
         columnWrapperStyle={{ gap: Space[3] }}
         ItemSeparatorComponent={() => <View style={{ height: Space[3] }} />}
         viewabilityConfig={impressions.viewabilityConfig}

@@ -1,6 +1,4 @@
-// Search relevance — shared by the server search action AND the client
-// suggestion dropdown so the two can't drift (they previously each had their
-// own copy of the greeklish expansion and both matched bare substrings).
+// Search relevance: one copy for the offers' search, the catalogue and the suggestions.
 //
 // Why this exists: substring LIKE + ORDER BY expiry meant searching "γάλα"
 // (milk) returned body lotions ("ΓΑΛΑκτωμα") and honey-milk soaps before any

@@ -6,7 +6,7 @@
 //
 // Works at 2-column grid width (~173 dp) and in rails: pass `width` for a rail,
 // leave it out in a grid cell (the card fills its parent).
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChainLogo, ProductPhoto } from '@/components/product-photo';
 import { router } from 'expo-router';
@@ -14,7 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 import { expiryInfo } from '@shared/expiry-label';
 import type { DealCard as Deal } from '@/lib/api';
 import { useChains } from '@/lib/chains';
-import { Fonts, Radius, Space, useType, type TypeScale, type Palette, readableOn } from '@/constants/theme';
+import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
 import { track } from '@/lib/analytics';
 import { formatPiecePrice, formatPrice, formatUnitPrice } from '@/lib/format';
 import { dietLabels } from '@/lib/diet';
@@ -27,6 +27,7 @@ import { noteRailTap } from '@/lib/for-you';
 import { Tag } from '@/components/ui/tag';
 import { showToast } from '@/components/ui/toast';
 import { useToday } from '@/components/use-coming-back';
+import { isSlogan } from '@shared/sticker';
 import { spokenCard, usualPriceOf } from '@/components/deal-card-model';
 
 const ADD_SIZE = 48;
@@ -38,12 +39,9 @@ function tagFor(deal: Deal): { text: string; tone: 'good' | 'neutral' } | null {
     // Another store may have the same lowest price: «φθηνότερο από 3 άλλα» counted it as dearer.
     return { text: `Το φθηνότερο σε ${deal.compareChains} καταστήματα`, tone: 'good' };
   }
-  // Another store asks the same or less: that first. The green «χαμηλότερη που είχε εδώ» stood
-  // on a shampoo that was the dearest of five (persona test r11, Σταύρος; 1,785 cards, 2027-01-01).
   if (deal.compareChains >= 2) return { text: `Σε ${deal.compareChains} καταστήματα`, tone: 'neutral' };
-  // Its own history at this store, not a comparison (see offer/[id] VERDICT_LABEL).
-  if (deal.verdict === 'lowest') return { text: 'Η χαμηλότερη τιμή που είχε εδώ', tone: 'good' };
-  if (deal.verdict === 'good') return { text: 'Κάτω από το συνηθισμένο', tone: 'good' };
+  // Nothing about its own past here («Η χαμηλότερη τιμή που είχε εδώ»: too many words that say
+  // little, owner 2027-01-01); the price history on its page tells it with a date.
   return null;
 }
 
@@ -82,14 +80,14 @@ export function useCardActions(
   return { open, add, added };
 }
 
-/** The badge on the photo: «−N%» when a real old price exists, else the chain's sticker, else «ΠΡΟΣΦΟΡΑ» — our own word, so never on a price the item always has there. */
+/** The badge on the photo: «−N%» when a real old price exists, else the chain's own sticker, else none: «ΠΡΟΣΦΟΡΑ» on every second card said nothing (owner 2027-01-01). */
 export function badgeOf(deal: Deal): string | null {
   return deal.percent
     ? `−${deal.percent}%`
-    : !deal.originalPrice && !deal.atUsual ? (deal.sticker ?? 'ΠΡΟΣΦΟΡΑ').toLocaleUpperCase('el') : null;
+    : !deal.originalPrice && !deal.atUsual && deal.sticker && !isSlogan(deal.sticker) ? deal.sticker.toLocaleUpperCase('el') : null;
 }
 
-export function DealCardView({
+export const DealCardView = memo(function DealCardView({
   deal,
   width,
   onPress,
@@ -215,7 +213,7 @@ export function DealCardView({
               <View style={[styles.chainDot, { backgroundColor: chain?.color ?? C.ink3 }]} />
             )}
             {/* Two lines: large text cut it to «ΑΒ Βασιλόπο…» (round 4). */}
-            <Text style={[styles.chainText, chainFit, { color: readableOn(chain?.color, C.surface, C.ink2) }]} numberOfLines={2}>
+            <Text style={[styles.chainText, chainFit]} numberOfLines={2}>
               {chainName}
             </Text>
           </View>
@@ -268,7 +266,7 @@ export function DealCardView({
         accessibilityLabel={`Προσθήκη στη λίστα: ${titleText}`}
         accessibilityState={{ selected: added }}
         style={({ pressed }) => [styles.add, added && styles.addDone, pressed && styles.pressed]}>
-        <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+        <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke={added ? '#fff' : C.brandText} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
           <Path d={added ? 'M5 12.5l4.5 4.5L19 7.5' : 'M12 5v14M5 12h14'} />
         </Svg>
       </Pressable>
@@ -293,7 +291,7 @@ export function DealCardView({
       ) : null}
     </View>
   );
-}
+});
 
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
@@ -327,9 +325,9 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     chainRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     chainDot: { width: 12, height: 12, borderRadius: 6 },
     // White tile so dark logos stay visible in dark mode.
-    chainLogoBox: { width: 30, height: 30, borderRadius: 6, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, padding: 2, alignItems: 'center', justifyContent: 'center' },
+    chainLogoBox: { width: 30, height: 30, borderRadius: 4, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
     chainLogo: { width: '100%', height: '100%' },
-    chainText: { ...T.text.bodyStrong, flexShrink: 1 },
+    chainText: { ...T.text.bodyStrong, color: C.ink2, flexShrink: 1 },
     text: { paddingHorizontal: Space[3], paddingTop: Space[2], gap: 2 },
     eyebrow: { ...T.text.caption, color: C.brandText },
     eyebrowUrgent: { color: C.accentText },
@@ -349,14 +347,14 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
       width: ADD_SIZE,
       height: ADD_SIZE,
       borderRadius: ADD_SIZE / 2,
-      backgroundColor: C.brand,
+      // A white disc: it stays readable on any product photo.
+      backgroundColor: C.surface,
       alignItems: 'center',
       justifyContent: 'center',
-      // A white ring keeps it readable on any product photo.
-      borderWidth: 2,
-      borderColor: C.surface,
+      borderWidth: 1.5,
+      borderColor: C.line2,
     },
-    addDone: { backgroundColor: C.brand2 },
+    addDone: { backgroundColor: C.brand2, borderColor: C.brand2 },
     tagRow: { paddingHorizontal: Space[2], marginTop: Space[1] },
     notes: { paddingHorizontal: Space[3], gap: 2 },
   });

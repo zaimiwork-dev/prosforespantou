@@ -253,7 +253,8 @@ async function attachShelfPrices(products: CatalogProduct[], chains?: string[]):
   return products;
 }
 
-export async function getCatalogProducts(rawInput: unknown): Promise<{ products: CatalogProduct[]; total: number; searchedAs?: string | null }> {
+// failed: the read went wrong; `total: 0` is then not «nothing found».
+export async function getCatalogProducts(rawInput: unknown): Promise<{ products: CatalogProduct[]; total: number; searchedAs?: string | null; failed?: boolean }> {
   return await Sentry.withServerActionInstrumentation('getCatalogProducts', { recordResponse: true }, async () => {
     const parsed = InputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) return { products: [], total: 0 };
@@ -431,7 +432,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error fetching catalog products:', error);
-      return { products: [], total: 0 };
+      return { products: [], total: 0, failed: true };
     }
   });
 }

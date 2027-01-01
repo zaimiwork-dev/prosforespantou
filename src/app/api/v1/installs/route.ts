@@ -7,14 +7,15 @@
 import * as Sentry from '@sentry/nextjs';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { dayRoom } from '@/lib/day-room';
 import { InstallProfile } from '@/lib/api/install-profile';
-import { fail, rateLimited, preflight } from '@/lib/api/respond';
+import { fail, rateLimited, preflight, readJson } from '@/lib/api/respond';
 
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
 export async function POST(req: Request) {
   if (rateLimited(req, 'installs', 30)) return fail(429, 'too many requests');
-  const parsed = InstallProfile.safeParse(await req.json().catch(() => null));
+  const parsed = InstallProfile.safeParse(await readJson(req));
   if (!parsed.success) return fail(400, 'invalid profile');
   const d = parsed.data;
   const now = new Date();
@@ -32,6 +33,7 @@ export async function POST(req: Request) {
     lastSeenAt: now,
   };
   try {
+    if (!await dayRoom('appInstall')) return fail(429, 'too many requests');
     await prisma.appInstall.upsert({
       where: { sessionId: d.sessionId },
       create: { sessionId: d.sessionId, ...fields },

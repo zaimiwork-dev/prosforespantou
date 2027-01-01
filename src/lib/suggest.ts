@@ -304,19 +304,21 @@ export function buildSuggestIndex(rows: Row[], labels: Record<string, string> = 
   if (terms.length > MAX_TERMS) terms.length = MAX_TERMS;
 
   const departments = deptIds.map((id, i) => ({ id, label: labels[id] ?? id, count: deptCount[i] }));
-  return { departments, terms, searches: buildSearches(searchRows), types };
+  return { departments, terms, searches: buildSearches(searchRows, (w) => acc.has(w) || STOP.has(w)), types };
 }
 
 // Past searches → one entry per normalised text (accents, case, ς folded) with
 // the sessions that made it, the nicest spelling shown. Long ones (a tapped
-// product name), numbers and anything few people searched are dropped.
-function buildSearches(rows: SearchRow[]): [string, number][] {
+// product name), numbers and anything few people searched are dropped. So is a word no
+// offer's name has: what was searched, by whom and with how many results all come from the
+// phone, and a script could have had its own text suggested to everybody.
+function buildSearches(rows: SearchRow[], known: (word: string) => boolean): [string, number][] {
   const by = new Map<string, { forms: Map<string, number>; sessions: number }>();
   for (const r of rows) {
     const raw = (r.query ?? '').trim().replace(/\s+/g, ' ');
     if (!raw || raw.length > MAX_SEARCH_LEN || raw.split(' ').length > MAX_SEARCH_WORDS || /\d/.test(raw)) continue;
     const key = normalizeSearchText(raw);
-    if (key.length < 3 || r.sessions <= 0) continue;
+    if (key.length < 3 || r.sessions <= 0 || !key.split(' ').every(known)) continue;
     const a = by.get(key) ?? { forms: new Map(), sessions: 0 };
     a.sessions += r.sessions;
     a.forms.set(raw, (a.forms.get(raw) ?? 0) + r.sessions);

@@ -16,10 +16,12 @@
 // barcode (EAN-13), so offers link to products by barcode.
 import { athensTime, athensToday } from '../lib/athens-dates.mjs';
 import { ingestOffers, printReport } from '../lib/ingest-offers.mjs';
+import { mirrorImages } from '../lib/mirror-images.mjs';
 import { loadProducts, topCategory, imageOf } from '../lib/galaxias-api.mjs';
 import { galaxiasPrice } from '../lib/galaxias-promos.mjs';
 import { shelfNames } from '../lib/galaxias-names.mjs';
 import { realPrice, unitOf } from '../lib/galaxias-units.mjs';
+import { isOnServerOf } from '../../lib/chain-images.ts';
 import { withUnitNote } from '../../lib/offer-unit.ts';
 
 const DRY_RUN = process.env.DRY_RUN === '1';
@@ -60,13 +62,16 @@ async function run() {
     });
   }
   console.log(`   ${items.length} ${FEED} offers today (${today}) from ${products.length}/${total} products${partial ? ' — PARTIAL walk' : ''}`);
+  // Our own copy of each photo, 600 new ones a run: the rest link the store's until the next one.
+  // A new photo has a new address there, so a copy never gets old.
+  const mirror = DRY_RUN ? { warnings: [] } : await mirrorImages({ chain: 'galaxias', items, match: (u) => isOnServerOf('galaxias', u), paceMs: 200, maxNew: 600 });
   const report = await ingestOffers({
     chain: 'galaxias',
     source: FEED,
     items,
     dryRun: DRY_RUN,
     partial,
-    extraWarnings: partial ? ['Γαλαξίας walk was partial (a page failed) — stale offers were not deactivated.'] : [],
+    extraWarnings: [...(partial ? ['Γαλαξίας walk was partial (a page failed) — stale offers were not deactivated.'] : []), ...mirror.warnings],
   });
   printReport(report);
   process.exit(report.healthOk || DRY_RUN ? 0 : 1);

@@ -12,6 +12,7 @@ import { byEndAt, endsSoon, loadLiveOffers, type LiveOffer } from '@/lib/live-of
 import { balanceByChain } from '@/lib/feed-sections';
 import { inDepartments } from '@/lib/shelf-department';
 import { sharedList } from '@/lib/shared-list';
+import { DEPARTMENTS } from '@/lib/categories';
 
 // The most one page can hold, here and in /api/v1/deals.
 const MAX_PAGE = 60;
@@ -199,10 +200,11 @@ export async function getPersonalPool(
 ) {
   return await Sentry.withServerActionInstrumentation('getPersonalPool', { recordResponse: false }, async () => {
     try {
-      const cats = [...new Set(categories.filter(Boolean))].sort().slice(0, 8);
+      const cats = [...new Set(categories.filter((c) => (DEPARTMENTS as readonly string[]).includes(c)))].sort().slice(0, 8);
+      if (categories.length > 0 && cats.length === 0) return { deals: [], total: 0 };
       const stores = knownStores(supermarkets);
       if (supermarkets.length > 0 && stores.length === 0) return { deals: [], total: 0 };
-      const capped = Math.min(Math.max(1, limit), 60);
+      const capped = within(limit, 1, 60);
       return await getPersonalPoolCached(cats.join('\u0000'), stores.join('\u0000'), capped);
     } catch (error) {
       Sentry.captureException(error);
@@ -300,7 +302,7 @@ const getTopDealsCached = sharedList(
 
 export async function getTopDeals(limit = 10) {
   try {
-    return await getTopDealsCached(limit);
+    return await getTopDealsCached(within(limit, 1, MAX_PAGE));
   } catch (error) {
     Sentry.captureException(error);
     return [];
@@ -338,7 +340,7 @@ const getEndingSoonCached = sharedList(
 
 export async function getEndingSoonDeals(limit = 10) {
   try {
-    return await getEndingSoonCached(limit);
+    return await getEndingSoonCached(within(limit, 1, MAX_PAGE));
   } catch (error) {
     Sentry.captureException(error);
     return [];

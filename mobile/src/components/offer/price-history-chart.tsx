@@ -18,7 +18,6 @@ import {
   UNRELIABLE_LINE,
   chartLabel,
   domainFor,
-  footnote,
   formatDay,
   headlineFor,
   payLine,
@@ -84,7 +83,6 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
   const hasSeen = m.segs.some((s) => s.kind === 'seen');
 
   const headline = headlineFor(timeline, formatPrice, now, price);
-  const note = footnote(timeline, now);
   const nowX = px(m.d.t1);
   const nowY = py(price);
 
@@ -103,9 +101,7 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
             <Text style={styles.readoutStrong}>{formatPrice(touch.price)}</Text>
             {`  ${[formatDay(touch.at, now), pickLabel(touch)].filter(Boolean).join(' · ')}`}
           </Text>
-        ) : (
-          <Text style={styles.hint}>Πάτησε και σύρε στο γράφημα</Text>
-        )}
+        ) : null}
       </View>
 
       <View
@@ -167,8 +163,8 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
       </View>
 
       <View style={styles.legend}>
-        {hasRegular ? <LegendDot color={C.ink} label="Κανονική τιμή" line /> : null}
-        {hasOffer ? <LegendDot color={C.accent} label="Σε προσφορά" line /> : null}
+        {hasRegular ? <LegendDot color={C.ink} label="Κανονική" line /> : null}
+        {hasOffer ? <LegendDot color={C.accent} label="Προσφορά" line /> : null}
         {hasSeen ? <LegendDot color={C.ink3} label={SEEN_LEGEND} /> : null}
         {hasEstimate ? (
           <View style={styles.legendItem}>
@@ -198,7 +194,6 @@ function Chart({ timeline, price }: { timeline: PriceTimeline; price: number }) 
         })}
       </View>
 
-      {note ? <Text style={styles.foot}>{note}</Text> : null}
     </View>
   );
 }
@@ -236,10 +231,9 @@ function LegendDot({ color, label, line }: { color: string; label: string; line?
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
     line: { ...T.text.body, color: C.ink2 },
-    readout: { minHeight: 44, justifyContent: 'center' },
+    readout: { minHeight: 30, justifyContent: 'center' },
     readoutText: { ...T.text.body, color: C.ink },
     readoutStrong: { fontFamily: Fonts.sans900, color: C.ink },
-    hint: { ...T.text.caption, color: C.ink3Text },
     chart: { height: HEIGHT, backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
     tick: { position: 'absolute', left: 4, ...T.text.caption, color: C.ink3Text, textAlign: 'right' },
     dates: { flexDirection: 'row', justifyContent: 'space-between', marginTop: Space[1] },
@@ -266,5 +260,4 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     sentence: { ...T.text.body, color: C.ink, marginBottom: Space[2] },
     pill: { alignSelf: 'flex-start', backgroundColor: C.goodBg, borderRadius: Radius.pill, paddingHorizontal: Space[3], paddingVertical: Space[1], marginBottom: Space[2] },
     pillText: { ...T.text.body, fontFamily: Fonts.sans700, color: C.good },
-    foot: { ...T.text.caption, color: C.ink3Text, marginTop: Space[3] },
   });

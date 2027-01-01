@@ -19,7 +19,8 @@ import { SUPERMARKETS } from '@/lib/constants';
 import { splitNote } from '@/lib/sticker';
 import { isPriceForAll } from '@/lib/offer-kinds';
 import { toDealCard } from '@/lib/api/deal-card';
-import { ok, fail } from '@/lib/api/respond';
+import { ok, fail, rateLimited } from '@/lib/api/respond';
+import { FAILED_READ } from '@/lib/failed-read';
 import { browseLabels } from '@/lib/browse-tree';
 import { properWords } from '@/lib/proper-words';
 const Id = z.string().uuid();
@@ -32,7 +33,8 @@ const Id = z.string().uuid();
 const getOffer = (id: string) =>
   prisma.discount.findUnique({ where: { id }, include: { store: true, leaflet: true, product: true } });
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  if (rateLimited(req, 'offers', 240)) return fail(429, 'too many requests');
   const { id } = await ctx.params;
   if (!Id.safeParse(id).success) return fail(400, 'invalid id');
 
@@ -64,6 +66,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       }),
       getSimilarOffers(id),
     ]);
+    // The app says «Δεν βρήκαμε το ίδιο προϊόν σε άλλο κατάστημα» under an empty list.
+    if (comparison === FAILED_READ) return fail(500, 'offer unavailable');
 
     const now = nowMs;
     const chain = SUPERMARKETS.find((s) => s.id === offer.supermarket);

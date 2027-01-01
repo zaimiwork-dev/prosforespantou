@@ -332,16 +332,18 @@ describe('suggest — a few good completions', () => {
       [
         { query: 'ξύδι μπαλσάμικο', sessions: 5 },
         { query: 'Ξύδι Μπαλσάμικο', sessions: 2 },
-        { query: 'ξυλο', sessions: 1 },
+        { query: 'ξύλινα κουτάλια', sessions: 1 },
+        { query: 'πάρε στο 901', sessions: 90 },
+        { query: 'ξύδι άθλιο', sessions: 90 },
         { query: 'ξηρος καρπος 2 κιλα', sessions: 9 },
       ],
     );
     const t = texts(suggest(idx, 'ξυ'));
-    // past searches are merged by accents/case; one session is not enough
+    // past searches are merged by accents/case; one session is not enough, and ninety
+    // invented ones do not make a text of their own a suggestion
     expect(idx.searches).toEqual([['ξύδι μπαλσάμικο', 7]]);
     expect(t).toContain('Ξύδι μπαλσάμικο');
     expect(t.indexOf('Ξύδι μπαλσάμικο')).toBeLessThan(t.indexOf('Ξύλινα'));
-    expect(t).not.toContain('ξυλο');
   });
 
   it('keeps the department row', () => {

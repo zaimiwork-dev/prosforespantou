@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { redirect } from 'next/navigation';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { dayRoom } from '@/lib/day-room';
 import { headers } from 'next/headers';
 import { sendConfirmationEmail } from '@/lib/email';
 import { mailToken } from '@/lib/mail-token';
@@ -11,7 +12,7 @@ import { mailToken } from '@/lib/mail-token';
 const schema = z.object({
   email: z.string().email().max(254),
   source: z.string().max(64).optional(),
-  preferredStores: z.array(z.string()).optional(),
+  preferredStores: z.array(z.string().regex(/^[a-z]{2,20}$/)).max(12).optional(),
   // Honeypot — hidden input. Bots auto-fill it; humans never see it.
   // Non-empty value = silent fake-success, no DB write.
   website: z.string().max(254).optional(),
@@ -45,6 +46,8 @@ export async function subscribe(input: unknown) {
         const r = await sendConfirmationEmail(existing.email, existing.confirmToken, existing.unsubToken, { newsletter: true });
         return { success: true, emailSent: r.ok };
       }
+
+      if (!existing && !await dayRoom('subscriber')) return { success: false, rateLimited: true, error: 'Πολλές προσπάθειες' };
 
       // The row changes nothing about what the person gets: anybody can type
       // their address here. `newsletter` and the return of someone who had left

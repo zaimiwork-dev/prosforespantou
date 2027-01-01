@@ -87,7 +87,7 @@ export default function ItemScreen() {
       {stale ? <StaleBanner updatedAt={updatedAt} onRetry={refresh} /> : null}
 
       <View style={styles.imagePanel}>
-        <ProductPhoto uri={item.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
+        <ProductPhoto large uri={item.imageUrl} style={styles.image} emptyStyle={styles.noImage} />
       </View>
 
       <Text style={styles.name} accessibilityRole="header">{item.name}</Text>

@@ -13,8 +13,9 @@ import { formatShortDate } from '@shared/expiry-label';
 import type { ComparisonRow, DealCard } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
+import { ChainLogo } from '@/components/product-photo';
 import { useSettings } from '@/lib/settings';
-import { behind, byBest, cheapestWord, claimsOf, SAME_PRICE, sameMeasure, scopeComparison } from './comparison-scope';
+import { behind, byBest, cheapestWord, claimsOf, sameMeasure, scopeComparison } from './comparison-scope';
 import { eachWithGift, offerUnitPrice } from '@shared/offer-unit';
 import { packAtEnd, prettySize } from '@shared/pack-info';
 import { Fonts, Radius, Space, useType, type TypeScale, type Palette } from '@/constants/theme';
@@ -54,7 +55,6 @@ const extrasOf = (deal: DealCard | null, member?: { price: number; words: string
 
 export function ComparisonSection({ current, comparison, ended }: { current: DealCard; comparison: ComparisonRow[]; ended: boolean }) {
   const T = useType();
-  const C = T.c;
   const styles = useMemo(() => makeStyles(T), [T]);
   const chains = useChains();
   const { onlyMine, myChains } = useSettings();
@@ -83,6 +83,8 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
   // Claims are about every store, the hidden ones too: «Φθηνότερο εδώ κατά 0,11 €»
   // became 0,01 € when a store the shopper had left out came in (persona test r10).
   const { lead } = claimsOf(allRows, ended);
+  // «3,75 €/κιλό» on every row says the same thing seven times when the packs are equal.
+  const samePack = allRows.every((r) => r.size !== null && r.size === allRows[0].size);
 
   if (comparison.length === 0) {
     return (
@@ -100,9 +102,10 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
   }
 
   return (
-    <View style={styles.list}>
+    <View>
       {lead >= 0.01 ? <Text style={styles.leadLine}>Φθηνότερο εδώ κατά {formatPrice(lead)}</Text> : null}
-      {rows.map((row) => {
+      <View style={styles.list}>
+      {rows.map((row, i) => {
         const chain = chains.find((c) => c.id === row.chain);
         const name = chain?.name ?? row.chain ?? '';
         // Ties share the tag: 8,32 € at two chains are both the cheapest, and
@@ -114,34 +117,35 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
         const body = (
           <>
             <View style={styles.top}>
-              <View style={[styles.dot, { backgroundColor: chain?.color ?? C.ink3 }]} />
+              {chain?.logoUrl ? <ChainLogo uri={chain.logoUrl} style={styles.logo} /> : <View style={styles.logo} />}
               <View style={styles.mid}>
                 <Text style={styles.chain}>{name}</Text>
                 {!row.title && row.size ? <Text style={styles.note}>{row.size}</Text> : null}
-                {best ? <Text style={styles.best}>{best}</Text> : null}
+                {best && !(row.kind === 'current' && lead >= 0.01) ? <Text style={styles.best}>{best}</Text> : null}
                 {row.kind === 'current' ? <Text style={styles.current}>Αυτή η προσφορά</Text> : null}
                 {row.kind === 'shelf' ? (
                   <Text style={styles.note}>
-                    Κανονική τιμή{row.checkedAt ? ` · ελέγχθηκε ${formatShortDate(row.checkedAt)}` : ''}
+                    Κανονική τιμή{row.checkedAt ? ` · ${formatShortDate(row.checkedAt)}` : ''}
                   </Text>
                 ) : null}
                 {row.extras.map((text) => <Text key={text} style={styles.extra}>{text}</Text>)}
               </View>
               <View style={styles.right}>
                 <Text style={styles.price}>{formatPrice(row.price)}</Text>
-                {row.unit ? <Text style={styles.sub}>{formatUnitPrice(row.unit)}</Text> : null}
+                {row.unit && !samePack ? <Text style={styles.sub}>{formatUnitPrice(row.unit)}</Text> : null}
                 {!best && diff > 0.004 ? <Text style={styles.diff}>+{formatPrice(diff)}</Text> : null}
               </View>
             </View>
-            {row.title ? (
+            {/* This offer's own name is the title of the page; a size only when the packs differ. */}
+            {row.title && row.kind !== 'current' ? (
               <Text style={styles.itemName}>
                 {row.title}
-                {row.size ? ` · ${row.size}` : ''}
+                {row.size && !samePack ? ` · ${row.size}` : ''}
               </Text>
             ) : null}
           </>
         );
-        const rowStyle = [styles.row, best !== null && best !== SAME_PRICE && styles.rowBest];
+        const rowStyle = [styles.row, i > 0 && styles.rowLine];
         const open =
           row.kind === 'offer'
             ? () => router.push({ pathname: '/offer/[id]', params: { id: row.key } })
@@ -163,6 +167,7 @@ export function ComparisonSection({ current, comparison, ended }: { current: Dea
           </View>
         );
       })}
+      </View>
       {hidden > 0 ? (
         <Pressable
           style={styles.similar}
@@ -195,39 +200,25 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     },
     similarText: { ...T.text.button, textAlign: 'center', color: C.brandText },
     leadLine: { ...T.text.bodyStrong, color: C.good, marginBottom: Space[2] },
-    list: { gap: Space[1] },
+    list: { backgroundColor: C.surface, borderRadius: Radius.lg, paddingHorizontal: Space[3] },
     row: {
-      minHeight: 64,
-      gap: Space[1],
-      borderRadius: Radius.md,
-      borderWidth: 1,
-      borderColor: 'transparent',
-      paddingHorizontal: Space[3],
-      paddingVertical: Space[3],
+      minHeight: 56,
+      paddingVertical: Space[2] + 2,
     },
-    // Raised: white, hairline border and a soft shadow (elevation on Android).
-    rowBest: {
-      backgroundColor: C.surface,
-      borderColor: C.line,
-      shadowColor: '#1C2A22',
-      shadowOpacity: 0.12,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 },
-      elevation: 3,
-    },
+    rowLine: { borderTopWidth: 1, borderTopColor: C.line },
     pressed: { opacity: 0.85 },
     top: { flexDirection: 'row', alignItems: 'center', gap: Space[3] },
-    dot: { width: 12, height: 12, borderRadius: 6 },
+    logo: { width: 28, height: 28, borderRadius: 4, backgroundColor: '#fff' },
     mid: { flex: 1, gap: 2 },
     chain: { ...T.text.title, fontFamily: Fonts.sans700, color: C.ink },
-    // Lined up with the store name (dot 12 + gap).
-    itemName: { ...T.text.secondary, color: C.ink2, marginLeft: 12 + Space[3] },
+    // Lined up with the store name (logo 28 + gap).
+    itemName: { ...T.text.caption, color: C.ink3Text, marginLeft: 28 + Space[3] },
     sub: { ...T.text.secondary, color: C.ink3Text, textAlign: 'right' },
     note: { ...T.text.secondary, color: C.ink3Text },
     extra: { ...T.text.secondary, color: C.ink2 },
     current: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.brandText },
     best: { ...T.text.badge, color: C.good },
     right: { alignItems: 'flex-end', flexShrink: 0 },
-    price: { ...T.text.price, color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+    price: { ...T.text.price, fontSize: Math.round(T.text.price.fontSize * 0.85), color: C.ink, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
     diff: { ...T.text.caption, fontFamily: Fonts.sans700, color: C.accentText },
   });

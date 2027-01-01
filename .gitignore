@@ -91,3 +91,13 @@ devserver.log
 
 # audit-mappings scratch outputs (written to the repo root)
 mapping-audit-*.json
+
+# keys and copies of the database, wherever a tool writes them
+credentials.json
+*.keystore
+*.jks
+*service-account*.json
+google-services.json
+GoogleService-Info.plist
+*.dump
+/*.sql

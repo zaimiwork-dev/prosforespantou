@@ -555,6 +555,9 @@ export default function DealsScreen({ asPage = false }: { asPage?: boolean } = {
         keyExtractor={(d) => d.id}
         numColumns={2}
         renderItem={({ item, index }) => <DealCardView deal={item} width={cardWidth} position={index} apart={apart.get(item.id)} />}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={7}
         columnWrapperStyle={styles.row}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}

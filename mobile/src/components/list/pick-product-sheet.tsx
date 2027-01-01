@@ -8,9 +8,9 @@
 // of what a family writes is not on offer today (testers, 2026-12-31).
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { atChain } from '@shared/list-basket';
 import { unitPrice } from '@shared/pack-info';
+import { ProductPhoto } from '@/components/product-photo';
 import { api, type DealCard, type ProductRow } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { formatPrice, formatUnitPrice } from '@/lib/format';
@@ -142,7 +142,7 @@ export function PickProductSheet({ noteId, text, onClose }: { noteId: string; te
                   accessibilityRole="button"
                   accessibilityLabel={`Διάλεξε: ${d.title}${d.maker ? `, ${d.maker}` : ''}, ${formatPrice(d.price)} ${atChain(d.chain, nameOf(d.chain))}${count > 1 ? `, ${amount} ${formatPrice(d.price * count)}` : ''}`}>
                   {d.imageUrl ? (
-                    <Image source={{ uri: d.imageUrl }} style={styles.thumb} contentFit="contain" />
+                    <ProductPhoto uri={d.imageUrl} style={styles.thumb} emptyStyle={null} />
                   ) : (
                     <View style={styles.thumb} />
                   )}

@@ -113,6 +113,3 @@ export function usePagedImpressionTracker(page: string, perPage: number, onPage?
   }));
   return tracker;
 }
-
-// For a screen going to the background: don't hold seen cards for 5 s.
-export const flushImpressions = () => queue.flush();

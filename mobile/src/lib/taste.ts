@@ -217,9 +217,6 @@ export function noteDwell(target: TasteTarget, dwellMs: number) {
 export const getTaste = () => store.get();
 export const clearTaste = () => store.clear();
 
-/** The summary for the request, as of now. */
-export const tasteSummary = (now = Date.now()) => summarize(store.get(), now);
-
 export function useTaste() {
   const items = useSyncExternalStore(store.subscribe, store.get, store.get);
   const loaded = useSyncExternalStore(store.subscribe, store.isLoaded, store.isLoaded);

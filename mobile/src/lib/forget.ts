@@ -3,11 +3,11 @@
 // r11, Μιχάλης). One tap empties it all, so one tap brings it back.
 import { clearRecentlyViewed } from './recently-viewed';
 import { clearRecentSearches } from './recent-searches';
-import { clearInterests } from './interest';
+import { clearTaste } from './taste';
 import { clearForYou } from './for-you';
 
 export async function forgetHistory(): Promise<() => Promise<void>> {
-  const back = [await clearRecentlyViewed(), await clearRecentSearches(), await clearInterests()];
+  const back = [await clearRecentlyViewed(), await clearRecentSearches(), await clearTaste()];
   // Last: it asks for «Για σένα» again, and by then nothing of the old taste is left (or, undone, all of it is back).
   const forYou = await clearForYou();
   return async () => {

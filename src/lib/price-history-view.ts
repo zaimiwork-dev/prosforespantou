@@ -6,8 +6,7 @@
 //   - which of four cases to show (nothing / one reading / not trustworthy / chart)
 //   - the lead sentence in plain Greek: «Συνήθως 2,57 €. Σε προσφορά 6 φορές
 //     από τον Σεπτέμβριο, με χαμηλότερη τιμή 1,53 €.»
-//   - time and price scales, what falls inside a range, what a finger touches
-//   - the dotted «συνήθως» line and the shaded offer periods
+//   - time and price scales, the one stepped line, what a finger touches
 //
 // Moved here from mobile/src/components/offer/price-timeline-model.ts, which
 // now re-exports it. No percentage is computed here: the one shown
@@ -74,76 +73,11 @@ export function domainFor(t: PriceTimeline, range: RangeKey, now: number): Domai
   return { t0: Math.min(t0, now - DAY), t1: now };
 }
 
-export type Step = { from: number; to: number; price: number };
-export type PromoMark = { at: number; until: number | null; price: number };
-
-/**
- * The stepped shelf line as an SVG path. A step shorter than `minPx` (a price
- * read for seconds) is widened to `minPx` so it stays visible.
- */
-export function shelfPath(steps: Step[], x: (t: number) => number, y: (p: number) => number, minPx = 4): string {
-  let d = '';
-  steps.forEach((s, i) => {
-    const x0 = x(s.from);
-    const x1 = Math.max(x(s.to), x0 + minPx);
-    const yy = y(s.price).toFixed(1);
-    d += i === 0 ? `M ${x0.toFixed(1)} ${yy} L ${x1.toFixed(1)} ${yy}` : ` L ${x0.toFixed(1)} ${yy} L ${x1.toFixed(1)} ${yy}`;
-  });
-  return d;
-}
-
-/** Shelf steps clipped to the domain; steps wholly outside are dropped. */
-export function visibleShelf(t: PriceTimeline, d: Domain): Step[] {
-  return t.shelf
-    .map((s) => ({ from: ms(s.from), to: ms(s.to), price: s.price }))
-    .filter((s) => s.to >= d.t0 && s.from <= d.t1)
-    .map((s) => ({ ...s, from: Math.max(s.from, d.t0), to: Math.min(s.to, d.t1) }));
-}
-
 // A running offer runs up to NOW. The server closes it at the moment it wrote
 // the answer; on a kept answer, hours old, the line went back up to the regular
 // price at «Σήμερα» while the offer was still on (persona test r9, Ρούλα).
 const runsUntil = (p: { until: string | null; ongoing: boolean }, now: number): number | null =>
   p.ongoing ? Math.max(now, p.until ? ms(p.until) : now) : p.until ? ms(p.until) : null;
-
-/**
- * Promos in the domain. A segment exists only when the data closes it
- * (`until`) or says it is still running (`ongoing`, drawn up to now); a promo
- * is never stretched to the next point.
- */
-export function visiblePromos(t: PriceTimeline, d: Domain): PromoMark[] {
-  return t.promos
-    .map((p) => ({
-      at: ms(p.at),
-      until: runsUntil(p, d.t1),
-      price: p.price,
-    }))
-    .filter((p) => p.at >= d.t0 && p.at <= d.t1);
-}
-
-export type Band = { from: number; to: number };
-/**
- * The offer periods to shade: only the ones whose span the data knows (closed,
- * or still running). An offer with an unknown end stays a dot — shading it to
- * the next reading would invent days it may not have run.
- */
-export function offerBands(promos: PromoMark[]): Band[] {
-  return promos
-    .filter((p): p is PromoMark & { until: number } => p.until != null && p.until > p.at)
-    .map((p) => ({ from: p.at, to: p.until }));
-}
-
-/**
- * The usual price (same number as «Κανονική τιμή» and the card's «κανονικά»),
- * drawn as a dotted reference line — unless the shelf line already says it
- * (a single flat step at that price).
- */
-export function usualLineFor(t: PriceTimeline): number | null {
-  const u = t.stats.shelfUsual ?? null;
-  if (u == null) return null;
-  if (t.shelf.length <= 1 && t.stats.shelfNow != null && Math.abs(t.stats.shelfNow - u) < EPS) return null;
-  return u;
-}
 
 export type YScale = { lo: number; hi: number; ticks: number[] };
 /** Price axis over everything visible (+ the price on screen), with 2-3 gridlines. */
@@ -300,32 +234,10 @@ export function pickPay(at: number, segs: PaySegment[]): PayPick | null {
 /** The read-out's words for a pick; null = only the price and its day. */
 export const pickLabel = (p: PayPick) =>
   p.kind === 'seen' ? null : p.kind === 'promo' ? 'Προσφορά' : p.estimate ? 'Κανονική τιμή, περίπου' : 'Κανονική τιμή';
-/** The legend's name for the dots of PRICE_SEEN. */
-/** The dashed line: the regular price in days we have no reading of. */
-export const ESTIMATE_LEGEND = 'Κανονική τιμή, περίπου';
+/** The legend's name for the dashed line: the regular price in days we have no reading of. */
+export const ESTIMATE_LEGEND = 'Περίπου';
+/** … and for the dots of PRICE_SEEN. */
 export const SEEN_LEGEND = 'Τιμή που είδαμε';
-
-// ---- Touch (the dot chart before 12-03; kept for its tests) ----------------
-
-export type Picked = { at: number; price: number; kind: 'shelf' | 'promo' };
-/**
- * What the finger at time `at` is on. A promo dot wins when it is within
- * `promoSlopMs` (a finger width in time); otherwise the shelf price in force at
- * that moment; with no shelf covering it, the nearest promo.
- */
-export function pickAt(at: number, shelf: Step[], promos: PromoMark[], promoSlopMs: number): Picked | null {
-  let bestPromo: PromoMark | null = null;
-  for (const p of promos) {
-    if (!bestPromo || Math.abs(p.at - at) < Math.abs(bestPromo.at - at)) bestPromo = p;
-  }
-  if (bestPromo && Math.abs(bestPromo.at - at) <= promoSlopMs) {
-    return { at: bestPromo.at, price: bestPromo.price, kind: 'promo' };
-  }
-  const step = shelf.find((s) => at >= s.from && at <= s.to);
-  if (step) return { at, price: step.price, kind: 'shelf' };
-  if (bestPromo) return { at: bestPromo.at, price: bestPromo.price, kind: 'promo' };
-  return null;
-}
 
 // ---- Words ----------------------------------------------------------------
 
@@ -371,7 +283,9 @@ export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.
   } else if (times >= 2 && promoSince) {
     // «από τον Νοέμβριο, με χαμηλότερη 4,79 €» dated a price of August.
     const before = low != null && ms(low.at) < ms(promoSince) - DAY;
-    parts.push(`Σε προσφορά ${times} φορές από τον ${formatMonthFrom(promoSince, now)}${before ? '' : withLow}.`);
+    // The green line above may have named the same month already.
+    const since = pill && t.since && formatMonthFrom(t.since, now) === formatMonthFrom(promoSince, now) ? '' : ` από τον ${formatMonthFrom(promoSince, now)}`;
+    parts.push(`Σε προσφορά ${times} φορές${since}${before ? '' : withLow}.`);
     if (before && seenLow) parts.push(seenLow);
   } else if (s.shelfChangePct != null && Math.abs(s.shelfChangePct) >= 1 && shelfSince) {
     const up = s.shelfChangePct > 0;
@@ -383,41 +297,6 @@ export function headlineFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.
   }
 
   return { pill, sentence: parts.length ? parts.join(' ') : null };
-}
-
-export type Fact = { id: 'lowestNow' | 'change' | 'lowest' | 'shelfNow' | 'promos'; text: string; good?: boolean };
-
-/**
- * At most three facts, each only when true. Priority (not spec order): the
- * green «lowest» pill, the shelf move, the lowest seen (skipped when the pill
- * already says it), the regular price, the promo count. (The app before the
- * lead sentence; kept for older screens and the tests that pin the rules.)
- */
-export function factsFor(t: PriceTimeline, fmt: PriceFmt, now: number = Date.now()): Fact[] {
-  const out: Fact[] = [];
-  const s = t.stats;
-  const since = t.since;
-  if (s.currentIsLowest && since) {
-    out.push({ id: 'lowestNow', good: true, text: `Η χαμηλότερη τιμή από ${formatMonthFrom(since, now)}` });
-  }
-  const shelfSince = t.shelf[0]?.from;
-  if (s.shelfChangePct != null && Math.abs(s.shelfChangePct) >= 1 && shelfSince) {
-    const up = s.shelfChangePct > 0;
-    out.push({
-      id: 'change',
-      text: `Η κανονική τιμή ${up ? 'ανέβηκε' : 'έπεσε'} ${Math.round(Math.abs(s.shelfChangePct))}% από ${formatMonthFrom(shelfSince, now)}`,
-    });
-  }
-  if (s.lowest && !s.currentIsLowest) {
-    out.push({ id: 'lowest', text: `Χαμηλότερη που έχουμε δει: ${fmt(s.lowest.price)} (${formatDay(s.lowest.at, now)})` });
-  }
-  const normal = s.shelfUsual ?? s.shelfNow;
-  if (normal != null) out.push({ id: 'shelfNow', text: `Κανονική τιμή: ${fmt(normal)}` });
-  const promoSince = t.promos[0]?.at;
-  if (s.promoCount >= 2 && promoSince) {
-    out.push({ id: 'promos', text: `Σε προσφορά ${s.promoCount} φορές από ${formatMonthFrom(promoSince, now)}` });
-  }
-  return out.slice(0, 3);
 }
 
 export const thinLine = (t: PriceTimeline, now: number = Date.now()) =>
@@ -432,20 +311,3 @@ export function chartLabel(t: PriceTimeline, fmt: PriceFmt, now: number = Date.n
   return ['Ιστορικό τιμής.', h.pill ? `${h.pill}.` : '', h.sentence ?? '', footnote(t, now) ?? ''].filter(Boolean).join(' ');
 }
 
-// The nightly «Κάτω από το συνηθισμένο» / «Η χαμηλότερη τιμή» verdict is computed
-// over the PRODUCT's history, which can mix pack sizes; the chart under it is
-// this item's own. When the two disagree the page contradicted itself (persona
-// test r3: Lidl olive oil 16,99 € «κάτω από τη συνηθισμένη τιμή» over a chart
-// saying «Συνήθως 16,55 €»). The item's own history wins; without a reliable
-// one the verdict stands.
-export function verdictAgrees(
-  verdict: 'lowest' | 'good' | null | undefined,
-  price: number,
-  t: PriceTimeline | null | undefined,
-): boolean {
-  if (!verdict) return false;
-  if (!t || !t.reliable || t.quality !== 'ok') return true;
-  const EPS = 0.005;
-  if (verdict === 'good') return t.stats.shelfUsual == null || price < t.stats.shelfUsual - EPS;
-  return t.stats.lowest == null || price <= t.stats.lowest.price + EPS;
-}

@@ -7,7 +7,7 @@
 // «Για σένα» passes `feed`: a quiet «×» to hide the card. No «why» line under
 // the card — it made those cards taller than every other row's and is the
 // «algorithm talking» the owner cut.
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChainLogo, ProductPhoto } from '@/components/product-photo';
 import Svg, { Path } from 'react-native-svg';
@@ -15,7 +15,7 @@ import type { DealCard as Deal } from '@/lib/api';
 import { useChains } from '@/lib/chains';
 import { cardName, sizeLine, titleOf } from '@/lib/tell-apart';
 import { formatPrice } from '@/lib/format';
-import { Fonts, Radius, Space, TextRoles, readableOn, useType, type Palette, type TypeScale } from '@/constants/theme';
+import { Fonts, Radius, Space, TextRoles, useType, type Palette, type TypeScale } from '@/constants/theme';
 import { badgeOf, useCardActions } from '@/components/deal-card';
 import { spokenCard } from '@/components/deal-card-model';
 import { CloseIcon } from '@/components/home/icons';
@@ -38,7 +38,7 @@ const DENSE_NAME = 14;
 
 export type CompactFeed = { onHide: () => void };
 
-export function DealCardCompact({
+export const DealCardCompact = memo(function DealCardCompact({
   deal,
   width,
   position,
@@ -91,16 +91,16 @@ export function DealCardCompact({
               <Text style={s.badgeText} numberOfLines={dense ? 2 : 1}>{badge}</Text>
             </View>
           ) : null}
-          {chain?.logoUrl ? (
-            <View style={[s.photoLogo, s.logoBox]} pointerEvents="none">
-              <ChainLogo uri={chain.logoUrl} style={s.logo} />
-            </View>
-          ) : null}
         </View>
         <View style={s.text}>
-          <Text style={[s.chain, { color: readableOn(chain?.color, C.surface, C.ink2) }]} numberOfLines={1}>
-            {chainName}
-          </Text>
+          <View style={s.store}>
+            {chain?.logoUrl ? (
+              <View style={s.logoBox}>
+                <ChainLogo uri={chain.logoUrl} style={s.logo} />
+              </View>
+            ) : null}
+            <Text style={s.chain} numberOfLines={1}>{chainName}</Text>
+          </View>
           {/* Lines kept even for a short name, so prices line up along a row. */}
           <Text style={[s.title, fitted < nameSize && { fontSize: fitted }]} numberOfLines={nameLines}>
             {shown}
@@ -123,7 +123,7 @@ export function DealCardCompact({
         accessibilityLabel={`Προσθήκη στη λίστα: ${title}`}
         accessibilityState={{ selected: added }}
         style={({ pressed }) => [s.add, added && s.addDone, pressed && s.pressed]}>
-        <Svg width={dense ? 18 : 22} height={dense ? 18 : 22} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+        <Svg width={dense ? 18 : 22} height={dense ? 18 : 22} viewBox="0 0 24 24" fill="none" stroke={added ? '#fff' : C.brandText} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
           <Path d={added ? 'M5 12.5l4.5 4.5L19 7.5' : 'M12 5v14M5 12h14'} />
         </Svg>
       </Pressable>
@@ -140,7 +140,7 @@ export function DealCardCompact({
       ) : null}
     </View>
   );
-}
+});
 
 const makeStyles = (T: TypeScale, dense: boolean, C: Palette = T.c) => {
   // Dense sizes are fixed (never below 12); normal sizes follow the text-size setting.
@@ -171,15 +171,13 @@ const makeStyles = (T: TypeScale, dense: boolean, C: Palette = T.c) => {
       lineHeight: badgeLine,
       color: '#fff',
     },
-    // Above the badge line, so a word badge («ΠΡΟΣΦΟΡΑ») keeps the full width.
-    photoLogo: { position: 'absolute', right: badgeBottom, bottom: badgeBottom + badgeLine + badgePadV * 2 + 4 },
     text: { paddingHorizontal: pad, paddingTop: pad, paddingBottom: pad, gap: dense ? 1 : 2 },
     logoBox: {
-      width: dense ? 22 : 26, height: dense ? 22 : 26, borderRadius: 5, backgroundColor: '#fff',
-      borderWidth: 1, borderColor: C.line, padding: 1, alignItems: 'center', justifyContent: 'center',
+      width: dense ? 16 : 20, height: dense ? 16 : 20, borderRadius: 3, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center',
     },
     logo: { width: '100%', height: '100%' },
-    chain: { ...T.text.caption, ...small, fontFamily: Fonts.sans700 },
+    store: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    chain: { ...T.text.caption, ...small, fontFamily: Fonts.sans600, color: C.ink2, flex: 1, minWidth: 0 },
     title: { ...T.text.secondary, ...name, color: C.ink, minHeight: name.lineHeight * nameLines },
     // minHeight: a product with no size keeps the line, so prices line up.
     size: { ...T.text.caption, ...small, color: C.ink3Text, minHeight: small?.lineHeight ?? T.text.caption.lineHeight },
@@ -189,9 +187,9 @@ const makeStyles = (T: TypeScale, dense: boolean, C: Palette = T.c) => {
     was: { ...T.text.caption, ...small, color: C.ink3Text, textDecorationLine: 'line-through' },
     add: {
       position: 'absolute', top: dense ? 4 : 6, right: dense ? 4 : 6, width: add, height: add, borderRadius: add / 2,
-      backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.surface,
+      backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: C.line2,
     },
-    addDone: { backgroundColor: C.brand2 },
+    addDone: { backgroundColor: C.brand2, borderColor: C.brand2 },
     hide: { position: 'absolute', top: 0, left: 0, width: dense ? 44 : HIT, height: dense ? 44 : HIT, alignItems: 'center', justifyContent: 'center' },
     hideDisc: {
       width: dense ? 22 : 26, height: dense ? 22 : 26, borderRadius: dense ? 11 : 13, backgroundColor: C.surface,

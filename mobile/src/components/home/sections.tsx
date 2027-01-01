@@ -7,19 +7,29 @@ import { router } from 'expo-router';
 import type { Chain } from '@/lib/api';
 import { dealsLink } from '@/components/deals/deals-link';
 import { ChainLogo } from '@/components/product-photo';
+import { BarcodeIcon } from '@/components/scan/barcode-icon';
 import { Fonts, Radius, Space, useType, useColors, type Palette, readableOn } from '@/constants/theme';
 import { countOf, formatCount } from './count';
-import { ArrowRightIcon, GearIcon, ListIcon, SearchIcon } from './icons';
+import { ArrowRightIcon, GearIcon, SearchIcon } from './icons';
 
-export function HomeHeader({ listCount }: { listCount: number }) {
+/** `total` null: not known yet, so only the name stands there. */
+export function HomeHeader({ total }: { total: number | null }) {
   const s = useS();
-  const C = useColors();
+  const T = useType();
+  const C = T.c;
   return (
     <View style={s.header}>
-      <View style={s.mark} accessible accessibilityLabel="Προσφορές Παντού">
+      <View style={s.mark} accessible={false}>
         <Text style={s.markText}>Π</Text>
       </View>
-      <View style={{ flex: 1 }} />
+      <View style={{ flex: 1 }}>
+        <Text style={[T.text.title, s.brand]} accessibilityRole="header" numberOfLines={1}>Προσφορές Παντού</Text>
+        {total ? (
+          <Text style={[T.text.caption, s.trustText]}>
+            {formatCount(total)} {total === 1 ? 'προσφορά' : 'προσφορές'} σήμερα
+          </Text>
+        ) : null}
+      </View>
       <Pressable
         onPress={() => router.push('/settings')}
         accessibilityRole="button"
@@ -28,52 +38,6 @@ export function HomeHeader({ listCount }: { listCount: number }) {
         style={({ pressed }) => [s.iconBtn, pressed && s.pressed]}>
         <GearIcon size={26} color={C.brandText} />
       </Pressable>
-      <Pressable
-        onPress={() => router.navigate('/list')}
-        accessibilityRole="button"
-        accessibilityLabel={listCount > 0 ? `Η λίστα μου, ${countOf(listCount, 'προϊόν', 'προϊόντα')}` : 'Η λίστα μου'}
-        hitSlop={4}
-        style={({ pressed }) => [s.iconBtn, pressed && s.pressed]}>
-        <ListIcon size={26} color={C.brandText} />
-        {listCount > 0 ? (
-          <View style={s.badge}>
-            <Text style={s.badgeText}>{listCount > 99 ? '99+' : listCount}</Text>
-          </View>
-        ) : null}
-      </Pressable>
-    </View>
-  );
-}
-
-/** `total` null: not known yet, so only the stores are named. */
-export function HomeHero({ total, chainCount }: { total: number | null; chainCount: number }) {
-  const s = useS();
-  const T = useType();
-  const C = T.c;
-  return (
-    <View style={s.hero}>
-      <Text style={[T.text.hero, s.heroLine]} accessibilityRole="header">
-        Όλες οι προσφορές,
-        {'\n'}
-        <Text style={[T.text.heroItalic, { color: C.brand2 }]}>σε ένα μέρος</Text>
-      </Text>
-      <View style={s.trust}>
-        {total !== null ? (
-          <Text style={[T.text.body, s.trustText]}>
-            <Text style={[T.text.bodyStrong, { color: C.ink }]}>{formatCount(total)}</Text> προσφορές
-          </Text>
-        ) : null}
-        {chainCount > 0 ? (
-          <>
-            {total !== null ? <Text style={[T.text.body, s.trustText]}>·</Text> : null}
-            <Text style={[T.text.body, s.trustText]}>
-              <Text style={[T.text.bodyStrong, { color: C.ink }]}>{chainCount}</Text> {chainCount === 1 ? 'αλυσίδα' : 'αλυσίδες'}
-            </Text>
-          </>
-        ) : null}
-        <View style={s.liveDot} />
-      </View>
-      <Text style={[T.text.body, s.trustText, { marginTop: 2 }]}>Ενημερώνεται καθημερινά</Text>
     </View>
   );
 }
@@ -86,16 +50,17 @@ export function SearchPill() {
   const C = T.c;
   const open = () => router.navigate({ pathname: '/search', params: { focus: '1' } });
   return (
-    <Pressable onPress={open} accessibilityRole="search" accessibilityLabel="Αναζήτηση προσφορών" style={s.search}>
-      <SearchIcon size={22} color={C.ink3Text} />
-      <Text style={[T.text.body, s.searchHint]} numberOfLines={1}>
-        Τι ψάχνεις;
-      </Text>
-      <View style={s.searchBtn}>
-        {/* Large text: «Τι ψάχνεις;» was cut to «Τι ψάχνε…» beside the long button (Ρούλα, round 7). */}
-        <Text style={[T.text.button, { color: '#fff' }]}>{T.body > 16 ? 'Ψάξε' : 'Αναζήτηση'}</Text>
-      </View>
-    </Pressable>
+    <View style={s.search}>
+      <Pressable onPress={open} accessibilityRole="search" accessibilityLabel="Αναζήτηση προσφορών" style={s.searchTap}>
+        <SearchIcon size={22} color={C.brandText} />
+        <Text style={[T.text.body, s.searchHint]} numberOfLines={1}>
+          Τι ψάχνεις;
+        </Text>
+      </Pressable>
+      <Pressable onPress={() => router.push('/scan')} accessibilityRole="button" accessibilityLabel="Σκανάρισμα barcode" style={s.iconBtn}>
+        <BarcodeIcon size={26} color={C.brandText} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -125,9 +90,6 @@ export function ChainStrip({ chains }: { chains: Chain[] }) {
               <Text style={[T.text.bodyStrong, { color: readableOn(c.color, C.imageBg, C.ink) }]}>{c.short}</Text>
             )}
           </View>
-          <Text style={[T.text.caption, s.chainCount]} numberOfLines={1}>
-            {formatCount(c.offers)}
-          </Text>
         </Pressable>
       )}
     />
@@ -170,28 +132,12 @@ export function HomeError({ onRetry }: { onRetry: () => void }) {
 const makeS = (C: Palette) => StyleSheet.create({
   pressed: { opacity: 0.7 },
   bleed: { marginHorizontal: -Space[4] },
-  header: { flexDirection: 'row', alignItems: 'center', gap: Space[1], minHeight: 52 },
-  mark: { width: 34, height: 34, borderRadius: 9, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: Space[3], minHeight: 56, marginTop: Space[1] },
+  mark: { width: 38, height: 38, borderRadius: 10, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
   markText: { color: '#fff', fontFamily: Fonts.sans900, fontSize: 18, lineHeight: 24 },
   iconBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  badge: {
-    position: 'absolute',
-    top: 4,
-    right: 2,
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 5,
-    borderRadius: 10,
-    backgroundColor: C.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: { color: '#fff', fontFamily: Fonts.sans700, fontSize: 12, lineHeight: 16 },
-  hero: { marginTop: Space[2] },
-  heroLine: { color: C.ink },
-  trust: { flexDirection: 'row', alignItems: 'center', gap: Space[2], marginTop: Space[2], flexWrap: 'wrap' },
+  brand: { color: C.ink, fontFamily: Fonts.sans900, letterSpacing: -0.3 },
   trustText: { color: C.ink3Text },
-  liveDot: { width: 16, height: 16, borderRadius: 8, backgroundColor: C.good, borderWidth: 3, borderColor: C.liveRing },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -200,16 +146,15 @@ const makeS = (C: Palette) => StyleSheet.create({
     borderWidth: 1,
     borderColor: C.line,
     borderRadius: Radius.pill,
-    paddingLeft: Space[4],
-    paddingRight: 6,
-    height: 64,
+    paddingRight: Space[1],
+    height: 54,
   },
+  searchTap: { flex: 1, height: 54, flexDirection: 'row', alignItems: 'center', gap: Space[2], paddingLeft: Space[4] },
   searchHint: { flex: 1, color: C.ink3Text },
-  searchBtn: { height: 52, paddingHorizontal: Space[4], borderRadius: Radius.pill, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
-  chainTile: { alignItems: 'center', gap: 6, width: 84 },
+  chainTile: { alignItems: 'center', width: 72 },
   logoBox: {
-    width: 84,
-    height: 60,
+    width: 72,
+    height: 54,
     borderRadius: Radius.md,
     backgroundColor: C.imageBg,
     borderWidth: 1,
@@ -219,7 +164,6 @@ const makeS = (C: Palette) => StyleSheet.create({
     padding: 8,
   },
   logo: { width: '100%', height: '100%' },
-  chainCount: { color: C.ink3Text },
   promo: { backgroundColor: C.promo, borderRadius: Radius.lg, padding: Space[5], overflow: 'hidden' },
   eyebrow: { color: C.gold, fontFamily: Fonts.sans700, letterSpacing: 1 },
   promoTitle: { color: C.brandInk, marginTop: Space[2] },

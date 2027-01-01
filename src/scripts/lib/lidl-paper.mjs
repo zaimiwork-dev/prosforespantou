@@ -27,6 +27,7 @@ import { isMirroredUrl } from './mirror-images.mjs';
 import { openPdf } from './pdf-page.mjs';
 import { makeR2Backend } from './r2-storage.mjs';
 import { similarShelves, standOn } from './shelves-elsewhere.mjs';
+import { storePhoto } from './store-photo.mjs';
 
 const CHAIN = 'lidl';
 
@@ -160,7 +161,7 @@ async function addPhotos(items, { leaflets, known, dryRun }) {
         if (!storage) continue;
         // The name carries the photo's own print: another picture gets another name.
         const key = `${CHAIN}/leaflet-${item.chainItemcode.replace(OWN_CODE, '')}-${crypto.createHash('sha1').update(jpg).digest('hex').slice(0, 10)}.jpg`;
-        await storage.upload(key, jpg, 'image/jpeg');
+        await storePhoto(storage, key, jpg, 'image/jpeg');
         count.uploaded++;
         item.imageUrl = storage.publicUrlFor(key);
       } catch (e) {

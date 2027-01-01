@@ -51,9 +51,10 @@ export async function GET(req: Request) {
     const { q, offset } = parsed.data;
     const chains = parsed.data.chains?.split(',');
     // scope 'all': every product, photo or not («every single item they sell»).
-    const { products, total, searchedAs } = await getCatalogProducts(q
+    const { products, total, searchedAs, failed } = await getCatalogProducts(q
       ? { search: q, mode: 'catalog', scope: 'all', limit: PAGE, offset, chains, elsewhere: true }
       : { mode: 'catalog', scope: 'all', limit: PAGE, offset, chains, browse: { cat, sub, leaf }, elsewhere: true });
+    if (failed) return fail(500, 'products unavailable'); // never «0 found» (2027-01-01)
     const rows = products.map(toProductRow).filter((r): r is ProductRow => r !== null);
     const next = offset + PAGE;
     return timed(ok({ query: q ?? '', products: rows, total, nextOffset: next < total ? next : null, ...(searchedAs ? { searchedAs } : {}) }), { db: performance.now() - t0 });

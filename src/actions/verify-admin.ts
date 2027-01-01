@@ -9,9 +9,10 @@ import * as Sentry from "@sentry/nextjs";
 export async function verifyAdminPassword(password: string) {
   return await Sentry.withServerActionInstrumentation('verifyAdminPassword', { recordResponse: false }, async () => {
     try {
-      // 1. Rate Limit Check (5 attempts per minute per IP)
+      // 1. Tries: 5 a minute and 30 a day from one address, 60 in ten minutes from everywhere.
       const clientIp = (await headers()).get('x-forwarded-for') || 'unknown';
-      if (!checkRateLimit(`login:${clientIp}`)) {
+      if (!checkRateLimit(`login:${clientIp}`) || !checkRateLimit(`login-day:${clientIp}`, 30, 86_400_000) || !checkRateLimit('login:all', 60, 600_000)) {
+        if (checkRateLimit('login:told', 1, 3_600_000)) Sentry.captureMessage('Admin sign-in: too many tries', 'warning');
         return { success: false, error: 'Πολλές προσπάθειες. Δοκιμάστε αργότερα.' };
       }
 

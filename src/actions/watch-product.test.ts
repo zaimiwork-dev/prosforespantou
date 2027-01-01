@@ -7,6 +7,7 @@ vi.mock('@/lib/prisma', () => ({ default: {
 } }));
 vi.mock('@/lib/product-watches', () => ({ saveWatch: async () => ({ ok: true }) }));
 vi.mock('@/lib/email', () => ({ sendConfirmationEmail: h.mail }));
+vi.mock('@/lib/day-room', () => ({ dayRoom: async () => true }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('@sentry/nextjs', () => ({
   withServerActionInstrumentation: (_n: string, _o: unknown, run: () => unknown) => run(),

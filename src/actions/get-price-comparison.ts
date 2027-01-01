@@ -3,6 +3,7 @@
 import prisma from '@/lib/prisma';
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
+import { FAILED_READ } from '@/lib/failed-read';
 import { sameNetSize, sameTin, tinNote } from '@/lib/pack-info';
 import { priceCondition } from '@/lib/sticker';
 import { loadRivals } from '@/lib/store-comparison';
@@ -93,7 +94,7 @@ export async function getPriceComparison(discountId: string) {
       } catch (error) {
         Sentry.captureException(error);
         console.error('Error fetching price comparison:', error);
-        return [];
+        return FAILED_READ;
       }
     }
   );

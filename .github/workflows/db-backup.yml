@@ -11,7 +11,7 @@
 #
 # Bucket `prosfores-db-backups` must stay PRIVATE (no public access, no custom
 # domain) — unlike chain-images, which is public on images.prosforespantou.gr.
-# The R2 token in secrets must have Object Read & Write on this bucket too.
+# Its key is R2_BACKUP_* (Object Read & Write on this bucket only), or R2_* when that is not set.
 #
 # Every backup is proven: the uploaded file is downloaded again and restored
 # into a throw-away Postgres on the runner («Restore test»).
@@ -48,8 +48,8 @@ jobs:
     env:
       BUCKET: prosfores-db-backups
       KEEP_DAYS: 14
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID || secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       # Newer AWS CLIs add checksums R2 may reject; only send them when required.
       AWS_REQUEST_CHECKSUM_CALCULATION: when_required
@@ -72,6 +72,7 @@ jobs:
       - name: Dump and check
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PGSSLMODE: require # never in plain text
         run: |
           set -euo pipefail
           # The secret was saved with a trailing newline (and may carry the
@@ -137,6 +138,7 @@ jobs:
       - name: Remember that there is a backup
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PGSSLMODE: require
         run: |
           set -euo pipefail
           DB_URL=$(printf '%s' "$DIRECT_URL" | tr -d '\r\n' | sed -e 's/^"//' -e 's/"$//')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conditionHelp, isSizeText, isSoldOutOnline, priceCondition, nameWithNote, splitNote, stickerText, withoutSoldOut, withSoldOut } from './sticker';
+import { conditionHelp, isSizeText, isSlogan, isSoldOutOnline, noteLeft, priceCondition, nameWithNote, splitNote, stickerText, withoutSoldOut, withSoldOut } from './sticker';
 import { netQuantity, unitPrice } from './pack-info';
 
 describe('sticker vs pack size (persona test round 2, 2026-12-03)', () => {
@@ -72,5 +72,24 @@ describe('«Επιλεγμένα καταστήματα» (persona test r9): som
     expect(conditionHelp('Σε επιλεγμένα καταστήματα')).toMatch(/^Δεν ισχύει σε όλα τα καταστήματα/);
     expect(conditionHelp('Εξαντλημένο online')).toMatch(/^Στο e-shop έχει τελειώσει/);
     expect(conditionHelp('Μόνο online')).toMatch(/^Ισχύει στο e-shop/);
+  });
+});
+
+describe('noteLeft: the page says each thing once (owner 2027-01-01)', () => {
+  it('nothing for a slogan, the badge itself or a bare condition', () => {
+    for (const [note, badge] of [['SUPER ΤΙΜΗ', '−5%'], ['1 + 1 δώρο', '1 + 1 ΔΩΡΟ'], ['-20%', '−20%'], ['Μόνο online', 'ΜΟΝΟ ONLINE'], ['Σε επιλεγμένα καταστήματα', null], ['Με ΑΒ Plus · 1+1 Δώρο', 'ΜΕ ΑΒ PLUS · 1+1 ΔΩΡΟ'], [null, null]] as const) {
+      expect(noteLeft(note, badge)).toBeNull();
+    }
+  });
+  it('keeps a limit and a deal the badge does not show', () => {
+    expect(noteLeft('Με Lidl Plus, έως 4 Kg', '−30%')).toBe('Έως 4 Kg');
+    expect(noteLeft('-20% στα 2', '−10%')).toBe('-20% στα 2');
+    expect(noteLeft('2 προϊόντα _ 68 AB Plus πόντοι', null)).toBe('2 προϊόντα: 68 AB Plus πόντοι');
+  });
+  it('knows the slogan in any letters, and only alone', () => {
+    expect(isSlogan('SUPER ΤΙΜΗ')).toBe(true);
+    expect(isSlogan('Super τιμή')).toBe(true);
+    expect(isSlogan('SUPER ΤΙΜΗ στα 2')).toBe(false);
+    expect(isSlogan(null)).toBe(false);
   });
 });

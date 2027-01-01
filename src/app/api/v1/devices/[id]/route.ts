@@ -4,7 +4,7 @@
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { ok, fail, rateLimited, preflight } from '@/lib/api/respond';
+import { ok, fail, rateLimited, preflight, readJson } from '@/lib/api/respond';
 
 const Id = z.string().uuid();
 const Body = z.object({
@@ -15,7 +15,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (rateLimited(req, 'devices', 60)) return fail(429, 'too many requests');
   const { id } = await ctx.params;
   if (!Id.safeParse(id).success) return fail(400, 'invalid id');
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const parsed = Body.safeParse(await readJson(req));
   if (!parsed.success) return fail(400, 'invalid body');
   try {
     const device = await prisma.appDevice.findUnique({ where: { id }, select: { id: true } });

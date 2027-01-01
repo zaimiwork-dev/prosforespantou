@@ -6,11 +6,12 @@
 import * as Sentry from '@sentry/nextjs';
 import { z } from 'zod';
 import { getOfferTree } from '@/actions/get-offer-tree';
-import { ok, fail, param } from '@/lib/api/respond';
+import { ok, fail, param, rateLimited } from '@/lib/api/respond';
 
 const Query = z.object({ chain: z.string().regex(/^[a-z]{2,20}(,[a-z]{2,20}){0,9}$/).optional() });
 
 export async function GET(req: Request) {
+  if (rateLimited(req, 'lists', 300)) return fail(429, 'too many requests');
   const url = new URL(req.url);
   const parsed = Query.safeParse({ chain: param(url, 'chain') });
   if (!parsed.success) return fail(400, 'invalid query');

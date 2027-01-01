@@ -22,6 +22,7 @@
 import { createHash } from 'node:crypto';
 import { resolveR2Config, makeR2Backend } from './r2-storage.mjs';
 import { shrinkImage } from './shrink-image.mjs';
+import { storePhoto } from './store-photo.mjs';
 
 export const BUCKET = 'chain-images';
 
@@ -223,7 +224,7 @@ export async function mirrorImages({
       const shrunk = await shrinkImage(bytes, contentType);
       if (shrunk.changed) result.shrunk++;
 
-      await backend.upload(path, shrunk.bytes, shrunk.contentType);
+      await storePhoto(backend, path, shrunk.bytes, shrunk.contentType);
 
       item.imageUrl = publicUrl;
       result.mirrored++;

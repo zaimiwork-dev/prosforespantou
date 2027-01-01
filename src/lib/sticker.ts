@@ -82,6 +82,25 @@ export function nameWithNote(name: string, description: string | null | undefine
   return note ? `${name} (${note.charAt(0).toLocaleLowerCase('el')}${note.slice(1)})` : name;
 }
 
+// «SUPER ΤΙΜΗ» stands on five of every six offers of My Market: a slogan. Like our own old
+// «ΠΡΟΣΦΟΡΑ» it tells a shopper nothing (owner 2027-01-01: fewer words).
+const SLOGAN = /^super\s+[τt][ιi][μm][ηήh]$/i;
+export const isSlogan = (sticker: string | null | undefined): boolean => SLOGAN.test(sticker?.trim() ?? '');
+
+/**
+ * What the store's note still has to say on a page that shows its `badge` on the photo and its
+ * condition beside the size: «Με Lidl Plus, έως 4 Kg» → «Έως 4 Kg», «1 + 1 δώρο» under the
+ * badge «1 + 1 ΔΩΡΟ» → null.
+ */
+export function noteLeft(note: string | null | undefined, badge: string | null | undefined): string | null {
+  const said = (note ?? '').trim().replace(CONDITION, '').replace(SOME, '').replace(/^[\s,·]+/, '');
+  if (!said || isSlogan(said)) return null;
+  const plain = (s: string) => s.toLocaleUpperCase('el').replace(/−/g, '-').replace(/\s+/g, '');
+  if (badge && plain(badge).includes(plain(said))) return null;
+  // ΑΒ writes «2 προϊόντα _ 68 AB Plus πόντοι». Plain toUpperCase: the Greek one drops the accent of «Έως».
+  return (said.charAt(0).toUpperCase() + said.slice(1)).replace(/\s_\s/g, ': ');
+}
+
 // The sticker to print, or null (absent, too long to be a sticker — the same
 // 24-character rule as before —, or only a size).
 export function stickerText(description: string | null | undefined): string | null {
