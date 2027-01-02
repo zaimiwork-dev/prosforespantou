@@ -13,6 +13,8 @@ import { balanceByChain } from '@/lib/feed-sections';
 import { inDepartments } from '@/lib/shelf-department';
 import { sharedList } from '@/lib/shared-list';
 import { DEPARTMENTS } from '@/lib/categories';
+import { TOO_MANY_CALLS, tooManyCalls } from '@/lib/action-limit';
+import { isBrowsePath } from '@/lib/browse-tree';
 
 // The most one page can hold, here and in /api/v1/deals.
 const MAX_PAGE = 60;
@@ -67,14 +69,13 @@ const orderByFor = (sortBy: SortBy): any => {
 export type DealPlace = { cat: string; sub?: string; leaf?: string };
 const placeKey = (p?: DealPlace) => (p ? [p.cat, p.sub ?? '', p.leaf ?? ''].join('/') : '');
 
-/** `stores`: empty = every store. */
-function dealsWhere(now: Date, stores: string[], category: string | string[], place?: DealPlace) {
+/** `stores`, `departments`: empty = every one. */
+function dealsWhere(now: Date, stores: string[], departments: string[], place?: DealPlace) {
   const where: any = activePublicDealWhere(now);
   if (place) {
     where.product = { is: { browseCat: place.cat, ...(place.sub ? { browseSub: place.sub } : {}), ...(place.leaf ? { browseLeaf: place.leaf } : {}) } };
   }
   if (stores.length > 0) where.supermarket = { in: stores };
-  const departments = Array.isArray(category) ? category.slice(0, 8) : category === 'all' ? [] : [category];
   return departments.length > 0 ? inDepartments(where, departments) : where;
 }
 
@@ -88,10 +89,10 @@ function dealsWhere(now: Date, stores: string[], category: string | string[], pl
 const MAX_UNIT_SORT_ROWS = 30000;
 const getUnitOrder = sharedList(
   'deals-unit-order:v7',
-  async (stores: string[], category: string | string[], place: string): Promise<string[]> => {
+  async (stores: string[], departments: string[], place: string): Promise<string[]> => {
     const [cat, sub, leaf] = place.split('/');
     const rows = await prisma.discount.findMany({
-      where: dealsWhere(new Date(), stores, category, cat ? { cat, sub: sub || undefined, leaf: leaf || undefined } : undefined),
+      where: dealsWhere(new Date(), stores, departments, cat ? { cat, sub: sub || undefined, leaf: leaf || undefined } : undefined),
       select: {
         id: true, productName: true, discountedPrice: true, description: true, category: true,
         product: { select: { name: true, unitInfo: true, browseCat: true, browseSub: true } },
@@ -103,7 +104,10 @@ const getUnitOrder = sharedList(
   },
 );
 
-// The browser calls these actions too, with whatever it likes.
+// The browser calls these actions too, with whatever it likes. Departments, as the stores
+// (knownStores): only ours, each once, in one order, because they are part of a list's key.
+const knownDepartments = (asked: unknown): string[] =>
+  [...new Set([asked].flat())].filter((c): c is string => (DEPARTMENTS as readonly unknown[]).includes(c)).sort().slice(0, 8);
 const within = (value: unknown, min: number, max: number) => Math.min(Math.max(Math.trunc(Number(value)) || min, min), max);
 
 export async function getActiveDeals(
@@ -118,12 +122,16 @@ export async function getActiveDeals(
   place?: DealPlace,
 ) {
   return await Sentry.withServerActionInstrumentation('getActiveDeals', { recordResponse: true }, async () => {
+    if (await tooManyCalls('list')) throw new Error(TOO_MANY_CALLS);
     try {
       const take = within(limit, 1, MAX_PAGE);
       const skip = within(offset, 0, MAX_OFFSET);
-      const asked = supermarketId !== 'all' ? [supermarketId] : preferredSMs ?? [];
+      const asked = supermarketId !== 'all' ? [supermarketId] : Array.isArray(preferredSMs) ? preferredSMs : [];
       const stores = knownStores(asked);
       if (asked.length > 0 && stores.length === 0) return { deals: [], total: 0 };
+      const departments = category === 'all' ? [] : knownDepartments(category);
+      if (category !== 'all' && departments.length === 0) return { deals: [], total: 0 };
+      if (place && !isBrowsePath(place.cat, place.sub, place.leaf)) return { deals: [], total: 0 };
 
       if (!place && category === 'all' && sortBy === 'hot' && stores.length === 0 && skip + take <= MAX_PAGE) {
         const { deals, total } = await getDefaultDeals();
@@ -131,7 +139,7 @@ export async function getActiveDeals(
       }
 
       if (sortBy === 'unit_asc') {
-        const order = await getUnitOrder(stores, category, placeKey(place));
+        const order = await getUnitOrder(stores, departments, placeKey(place));
         const ids = order.slice(skip, skip + take);
         const rows = ids.length
           ? await prisma.discount.findMany({ where: { id: { in: ids } }, select: LIST_COLUMNS })
@@ -141,7 +149,7 @@ export async function getActiveDeals(
       }
 
       const now = new Date();
-      const where = dealsWhere(now, stores, category, place);
+      const where = dealsWhere(now, stores, departments, place);
 
       const [deals, total] = await Promise.all([
         prisma.discount.findMany({
@@ -171,8 +179,8 @@ export async function getActiveDeals(
 // ranking stays per-device. Keys are sorted so {γάλα, καφές} and
 // {καφές, γάλα} are one entry.
 const getPersonalPoolCached = sharedList(
-  'deals-personal-pool:v3',
-  async (catsKey: string, storesKey: string, limit: number) => {
+  'deals-personal-pool:v4',
+  async (catsKey: string, storesKey: string) => {
     const now = new Date();
     const cats = catsKey ? catsKey.split('\u0000') : [];
     const where: any = cats.length > 0 ? inDepartments(activePublicDealWhere(now), cats) : activePublicDealWhere(now);
@@ -183,9 +191,9 @@ const getPersonalPoolCached = sharedList(
       where,
       select: LIST_COLUMNS,
       orderBy: orderByFor('hot'),
-      take: limit,
+      take: MAX_PAGE,
     });
-    return { deals: filed(deals), total: deals.length };
+    return filed(deals);
   },
 );
 
@@ -199,13 +207,15 @@ export async function getPersonalPool(
   limit = 30
 ) {
   return await Sentry.withServerActionInstrumentation('getPersonalPool', { recordResponse: false }, async () => {
+    if (!Array.isArray(categories) || !Array.isArray(supermarkets) || await tooManyCalls('pool')) return { deals: [], total: 0 };
     try {
-      const cats = [...new Set(categories.filter((c) => (DEPARTMENTS as readonly string[]).includes(c)))].sort().slice(0, 8);
+      const cats = knownDepartments(categories);
       if (categories.length > 0 && cats.length === 0) return { deals: [], total: 0 };
       const stores = knownStores(supermarkets);
       if (supermarkets.length > 0 && stores.length === 0) return { deals: [], total: 0 };
-      const capped = within(limit, 1, 60);
-      return await getPersonalPoolCached(cats.join('\u0000'), stores.join('\u0000'), capped);
+      // One list for every length asked for.
+      const deals = (await getPersonalPoolCached(cats.join('\u0000'), stores.join('\u0000'))).slice(0, within(limit, 1, MAX_PAGE));
+      return { deals, total: deals.length };
     } catch (error) {
       Sentry.captureException(error);
       console.error('Error fetching personal pool:', error);

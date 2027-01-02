@@ -14,6 +14,7 @@ import { RETIRED_SUPERMARKET_IDS } from '@/lib/constants';
 import { SHELF_LAST_SEEN_MAX_AGE_DAYS } from '@/lib/shelf-comparison';
 import { loadItemPrices } from '@/lib/list-prices';
 import { shownSize, storedSize } from '@/lib/pack-info';
+import { tooManyCalls } from '@/lib/action-limit';
 
 // Browse the FULL catalog (every Product we hold), not just offers. Current
 // offers rank first; non-offer products remain available for deeper browsing /
@@ -23,7 +24,7 @@ import { shownSize, storedSize } from '@/lib/pack-info';
 const InputSchema = z.object({
   search: z.string().max(120).optional().default(''),
   limit: z.number().int().min(1).max(48).optional().default(24),
-  offset: z.number().int().min(0).optional().default(0),
+  offset: z.number().int().min(0).max(20_000).optional().default(0),
   mode: z.enum(['catalog', 'offers']).optional().default('catalog'),
   // 'withImage' (default) hides the long tail of image-less catalog rows so the
   // grid looks like a real store; 'all' shows everything.
@@ -258,6 +259,7 @@ export async function getCatalogProducts(rawInput: unknown): Promise<{ products:
   return await Sentry.withServerActionInstrumentation('getCatalogProducts', { recordResponse: true }, async () => {
     const parsed = InputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) return { products: [], total: 0 };
+    if (await tooManyCalls('catalog')) return { products: [], total: 0, failed: true };
     const { search, limit, offset, mode, scope, category, supermarket, chains, browse, elsewhere } = parsed.data;
     const now = new Date();
 

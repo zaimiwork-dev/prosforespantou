@@ -23,7 +23,9 @@ export default async function SearchRoute({ searchParams }: { searchParams: Prom
         searchDealsFaceted(query),
         getCatalogProducts({ search: query, mode: "catalog", limit: 12 }),
       ])
-    : [{ rows: [], total: 0 } as Pick<Awaited<ReturnType<typeof searchDealsFaceted>>, "rows" | "total">, { products: [] as Awaited<ReturnType<typeof getCatalogProducts>>["products"], total: 0 }];
+    : [{ rows: [], total: 0 } as Pick<Awaited<ReturnType<typeof searchDealsFaceted>>, "rows" | "total">, { products: [], total: 0 } as Awaited<ReturnType<typeof getCatalogProducts>>];
+  // Not read is not «Δεν βρέθηκαν προϊόντα»: the error page, with its «Δοκιμή ξανά».
+  if (catalog.failed && rawDeals.length === 0) throw new Error("Catalogue unavailable");
 
   const deals = dedupeDeals(rawDeals).map((d) => ({
     ...d,

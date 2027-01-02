@@ -16,9 +16,11 @@
 // All templates render simple HTML + plain text fallback. No marketing tracking
 // pixels, no third-party loaders — keep the email lightweight and private.
 
+import { createHash } from 'node:crypto';
 import { Resend } from 'resend';
 import * as Sentry from '@sentry/nextjs';
 import { formatPrice } from './format-price.ts';
+import { watchFields, watchWords, type AskedWatch } from './watch-link.ts';
 
 const FROM = process.env.EMAIL_FROM || 'Prosfores Pantou <onboarding@resend.dev>';
 const REPLY_TO = process.env.EMAIL_REPLY_TO;
@@ -134,6 +136,49 @@ ${confirmUrl}
     // Anybody can type a stranger's address into our forms again and again: that
     // stranger gets this once a day, not once per try.
     idempotencyKey: `confirm${opts.newsletter ? '-newsletter' : ''}-${confirmToken}`,
+  });
+}
+
+/** The daily offers form, typed with an address that is on the list: the form says the same to everybody, the answer is in the inbox. */
+export async function sendAlreadyOnListEmail(to: string, unsubToken: string) {
+  const unsubUrl = newsletterUnsubUrl(unsubToken);
+  return await send({
+    to,
+    subject: 'Είσαι ήδη στη λίστα μας',
+    html: wrap(
+      '<p style="margin:0">Παίρνεις ήδη κάθε πρωί τις προσφορές της ημέρας. Δεν χρειάζεται να κάνεις κάτι.</p>',
+      `<a href="${unsubUrl}" style="color:#6c757d">Δεν θέλω άλλο αυτό το email</a>`,
+    ),
+    text: `Παίρνεις ήδη κάθε πρωί τις προσφορές της ημέρας. Δεν χρειάζεται να κάνεις κάτι.\n\nΔεν θέλω άλλο αυτό το email: ${unsubUrl}`,
+    idempotencyKey: `on-list-${unsubToken}`,
+  });
+}
+
+// «Ειδοποίησέ με» with an email: anybody can type any address, so nothing is kept until its
+// owner clicks here, also when the address is one we know (actions/watch-product).
+export async function sendWatchConfirmEmail(m: { to: string; confirmToken: string; unsubToken: string; productName: string; watch: AskedWatch }) {
+  const url = `${BASE_URL}/subscribe/confirm?${new URLSearchParams({ token: m.confirmToken, ...watchFields(m.watch) })}`;
+  const unsubUrl = `${BASE_URL}/subscribe/unsubscribe?token=${encodeURIComponent(m.unsubToken)}`;
+  const words = watchWords(m.watch);
+  const body = `
+    <p style="margin:0 0 6px;font-size:13px;color:#6c757d">Να σε ειδοποιούμε για:</p>
+    <p style="margin:0 0 6px;font-size:18px;font-weight:800">${escapeHtml(m.productName)}</p>
+    <p style="margin:0 0 24px">${escapeHtml(words)}</p>
+    <p style="margin:0;text-align:center">
+      <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 26px;background:#0F5132;color:#fff;text-decoration:none;border-radius:10px;font-weight:800;font-size:14px">
+        Ενεργοποίηση
+      </a>
+    </p>
+  `;
+  const footer = `Αν δεν το ζήτησες εσύ, αγνόησε αυτό το email: δεν θα γίνει τίποτα.<br>
+    <a href="${unsubUrl}" style="color:#6c757d">Κανένα email από εμάς</a>`;
+  return await send({
+    to: m.to,
+    subject: `Επιβεβαίωσε την ειδοποίηση: ${m.productName}`,
+    html: wrap(body, footer),
+    text: `Να σε ειδοποιούμε για: ${m.productName}\n${words}\n\nΕνεργοποίηση: ${url}\n\nΑν δεν το ζήτησες εσύ, αγνόησε αυτό το email: δεν θα γίνει τίποτα.\n\nΚανένα email από εμάς: ${unsubUrl}`,
+    // The same question asked again the same day is the same email.
+    idempotencyKey: `watch-${createHash('sha256').update(`${url} ${m.productName}`).digest('hex').slice(0, 40)}`,
   });
 }
 

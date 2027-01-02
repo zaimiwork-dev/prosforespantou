@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ db: {} as Record<string, unknown> }));
+// Hundreds of cases from one address: the limit has its own test (action-limit.test).
+vi.mock('@/lib/action-limit', () => ({ tooManyCalls: async () => false }));
 vi.mock('@sentry/nextjs', () => ({ withServerActionInstrumentation: (_n: string, _o: unknown, run: () => unknown) => run(), captureException: (e: unknown) => { throw e; } }));
 vi.mock('@/lib/prisma', () => ({ default: new Proxy({}, { get: (_t, k) => h.db[k as string] }) }));
 

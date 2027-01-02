@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { FAILED_READ } from '@/lib/failed-read';
 import { sameNetSize, sameTin, tinNote } from '@/lib/pack-info';
 import { priceCondition } from '@/lib/sticker';
+import { tooManyCalls } from '@/lib/action-limit';
 import { loadRivals } from '@/lib/store-comparison';
 
 const InputSchema = z.string().uuid();
@@ -20,6 +21,7 @@ export async function getPriceComparison(discountId: string) {
     { recordResponse: true },
     async () => {
       if (!InputSchema.safeParse(discountId).success) return [];
+      if (await tooManyCalls('offer', ':comparison')) return FAILED_READ;
       try {
         const source = await prisma.discount.findUnique({
           where: { id: discountId },

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildSupermarketCategoryTree,
   supermarketBrowsePath,
-  supermarketBrowsePathMatches,
 } from './supermarket-category-browser';
 
 describe('supermarketBrowsePath', () => {
@@ -55,10 +54,9 @@ describe('buildSupermarketCategoryTree', () => {
       .toEqual([['beer', 1], ['wine', 1]]);
   });
 
-  it('matches either a whole group or a selected leaf', () => {
+  it('puts a wine under its group and its leaf', () => {
     const wine = { category: 'Κάβα', productName: 'Κρασί Merlot' };
-    expect(supermarketBrowsePathMatches(wine, { topKey: 'drinks', groupKey: 'alcohol' })).toBe(true);
-    expect(supermarketBrowsePathMatches(wine, { topKey: 'drinks', groupKey: 'alcohol', leafKey: 'beer' })).toBe(false);
+    expect(supermarketBrowsePath(wine)).toEqual({ topKey: 'drinks', groupKey: 'alcohol', leafKey: 'wine' });
   });
 });
 

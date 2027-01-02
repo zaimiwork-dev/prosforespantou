@@ -2318,10 +2318,13 @@ html[data-text-size="large"] .ck { --ck-zoom: 1.18; }
 .watch-target input, .watch-email { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); color: var(--ink); }
 .watch-target input { width: 120px; }
 .watch-email { width: 100%; margin-top: 6px; box-sizing: border-box; }
+.watch-to { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin-top: 6px; font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
+.watch-to b, .watch-done b { display: inline-block; max-width: 100%; }
+.watch-to button { font: inherit; font-size: 15px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--brand); text-decoration: underline; cursor: pointer; }
 .watch-error { margin: 8px 0 0; color: #B42318; font-size: 14px; }
 .watch-done { margin: 0; font-size: 15px; color: var(--ink); line-height: 1.45; }
-.watch-actions { display: flex; gap: 10px; margin-top: 12px; }
-.watch-actions .btn { flex: 1; min-height: 44px; }
+.watch-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.watch-actions .btn { flex: 1; min-height: 44px; justify-content: center; }
 .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 
 /* Points offers (AB Plus, 2026-11-23): the price is the regular one. */

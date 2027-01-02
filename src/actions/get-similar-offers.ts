@@ -9,21 +9,23 @@ import { nameSimilarity } from '@/lib/offer-similarity';
 import { dedupeDeals } from '@/lib/dedupe-deals';
 import { activePublicDealWhere } from '@/lib/public-deal-filters';
 import { dietTier, isLactoseFree, wantsPlantDrinks } from '@/lib/similar-diet';
+import { tooManyCalls } from '@/lib/action-limit';
 import { SAME_SHELF, similarPool, type SimilarCandidate } from '@/lib/similar-pool';
 
 const InputSchema = z.string().uuid();
+const SHOWN = 8;
 
 // "Παρόμοιες προσφορές" under the offer detail: other active offers from the
 // same department, ranked by how alike their names are to this offer (same
 // brand/type floats first) and whether they stand on the same shelf.
 // Same-product rows are excluded — those belong to ΣΥΓΚΡΙΣΗ ΤΙΜΗΣ above.
-export async function getSimilarOffers(discountId: string, limit = 8) {
+export async function getSimilarOffers(discountId: string) {
   return await Sentry.withServerActionInstrumentation(
     'getSimilarOffers',
     { recordResponse: false },
     async () => {
       const parsed = InputSchema.safeParse(discountId);
-      if (!parsed.success) return [];
+      if (!parsed.success || await tooManyCalls('offer', ':similar')) return [];
 
       try {
         const source = await prisma.discount.findUnique({
@@ -56,11 +58,11 @@ export async function getSimilarOffers(discountId: string, limit = 8) {
             .sort((x, y) => (x.tier - y.tier) || (y.sim - x.sim) || y.hotScore - x.hotScore)
         );
         // A few more than shown: an offer may have ended since the list was built.
-        const ids = ranked.slice(0, limit + 4).map((c) => c.id);
+        const ids = ranked.slice(0, SHOWN + 4).map((c) => c.id);
 
         const rows = await prisma.discount.findMany({ where: activePublicDealWhere(new Date(), { id: { in: ids } }), select: CARD_COLUMNS });
         const byId = new Map(rows.map((r) => [r.id, r]));
-        return ids.flatMap((id) => byId.get(id) ?? []).slice(0, limit).map((d) => ({
+        return ids.flatMap((id) => byId.get(id) ?? []).slice(0, SHOWN).map((d) => ({
           ...d,
           validFrom: d.validFrom.toISOString(),
           validUntil: d.validUntil.toISOString(),

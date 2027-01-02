@@ -7,6 +7,7 @@ export function Footer() {
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
   const [status, setStatus] = useState('');
+  const [limit, setLimit] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -14,10 +15,11 @@ export function Footer() {
     // No signal: the button must not stay on «...».
     const res = await subscribe({ email, source: 'homepage_footer', website }).catch(() => ({ success: false }));
     if (res.success) {
-      setStatus(res.alreadyConfirmed ? 'already' : 'success');
+      setStatus('success');
       setEmail('');
     } else if (res.rateLimited) {
       setStatus('rate_limited');
+      setLimit(res.error);
     } else {
       setStatus('error');
     }
@@ -69,15 +71,10 @@ export function Footer() {
 
         {status === 'success' && (
           <p style={{ color: '#2d6a4f', fontSize: 12, marginTop: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Icon.Check size={14} /> Σου στείλαμε email. Πάτησε τον σύνδεσμο μέσα για να ξεκινήσει.
+            <Icon.Check size={14} /> Σου στείλαμε email. Άνοιξέ το για να ολοκληρωθεί η εγγραφή.
           </p>
         )}
-        {status === 'already' && (
-          <p style={{ color: '#2d6a4f', fontSize: 12, marginTop: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Icon.Check size={14} /> Είσαι ήδη στη λίστα.
-          </p>
-        )}
-        {status === 'rate_limited' && <p style={{ color: '#e63946', fontSize: 12, marginTop: 12, fontWeight: 700 }}>Πολλές προσπάθειες. Δοκίμασε σε λίγο.</p>}
+        {status === 'rate_limited' && <p style={{ color: '#e63946', fontSize: 12, marginTop: 12, fontWeight: 700 }}>{limit}</p>}
         {status === 'error' && <p style={{ color: '#e63946', fontSize: 12, marginTop: 12, fontWeight: 700 }}>Κάτι πήγε στραβά. Δοκίμασε ξανά.</p>}
 
         <nav style={{ marginTop: 40, display: 'flex', gap: 18, flexWrap: 'wrap', justifyContent: 'center', fontSize: 13 }}>

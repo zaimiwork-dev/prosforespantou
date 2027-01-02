@@ -9,6 +9,7 @@ vi.mock('next/cache', () => ({
     return JSON.parse(cache.get(key)!);
   },
 }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('@sentry/nextjs', () => ({
   withServerActionInstrumentation: (_name: string, _options: unknown, run: () => unknown) => run(),
   captureException: (e: unknown) => { throw e; },
@@ -61,6 +62,39 @@ describe('the offers list', () => {
     expect(await getPersonalPool([], ['nostore'])).toEqual({ deals: [], total: 0 });
     expect(db.asked).toHaveLength(0);
     expect(cache.size).toBe(0);
+  });
+
+  it('an invented department, place or page writes nothing to the cache', async () => {
+    for (const made of ['x1', 'x2', '__proto__']) {
+      expect(await getActiveDeals(24, 0, 'all', made)).toEqual({ deals: [], total: 0 });
+      expect((await getPersonalPool([made], ['ab'])).deals).toEqual([]);
+      await getBlendedDeals({ stores: ['ab'], category: made }).catch(() => null);
+    }
+    expect(cache.size).toBe(0);
+    await getBlendedDeals({ stores: ['ab'] });
+    const first = cache.size;
+    for (const offset of [24, 48, 72, 9_999]) await getBlendedDeals({ stores: ['ab'], offset });
+    expect(cache.size).toBe(first);
+    for (const broken of [5, null, 'ab', {}]) await getPersonalPool(broken as never, broken as never);
+  });
+
+  it('the pool of one person is one entry, however many rows are asked', async () => {
+    const sizes = [];
+    for (const limit of [5, 10, 48, 60]) sizes.push((await getPersonalPool([], ['ab'], limit)).deals.length);
+    expect(sizes).toEqual([5, 10, 48, 60]);
+    expect(cache.size).toBe(1);
+  });
+
+  it('a store is read once for its categories, and each page reads only its own cards', async () => {
+    const ask = { supermarket: 'ab', topKey: 'food', groupKey: 'pantry' };
+    const first = await browseSupermarketDeals(ask);
+    expect([first.deals.length, first.total, first.next]).toEqual([48, 90, 48]);
+    await browseSupermarketDeals({ ...ask, offset: 48 });
+    await browseSupermarketDeals({ ...ask, groupKey: 'toString' });
+    await browseSupermarketDeals({ ...ask, groupKey: 'invented' });
+    expect(db.asked).toHaveLength(3);
+    expect(db.asked[1].where.id).toEqual({ in: Array.from({ length: 48 }, (_, i) => `offer-${i}`) });
+    expect([...cache.keys()].filter((key) => key.includes('store-shelves'))).toHaveLength(1);
   });
 
   it('the same stores in another order, or with an invented one, share the «ανά κιλό» order', async () => {

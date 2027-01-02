@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const sentry = vi.hoisted(() => vi.fn());
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('@sentry/nextjs', () => ({ withServerActionInstrumentation: (_n: string, _o: unknown, run: () => unknown) => run(), captureException: sentry }));
 const db = vi.hoisted(() => ({ offer: vi.fn(async (..._args: unknown[]) => null) }));
 vi.mock('@/lib/prisma', () => ({ default: { discount: { findUnique: db.offer } } }));

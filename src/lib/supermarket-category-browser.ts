@@ -269,20 +269,3 @@ export function buildSupermarketCategoryTree(deals: BrowseDeal[]): SupermarketBr
   sortNodes(result, 'top');
   return result;
 }
-
-export function supermarketBrowsePathMatches(deal: BrowseDeal, selected: SupermarketBrowsePath): boolean {
-  const actual = supermarketBrowsePath(deal);
-  return actual.topKey === selected.topKey
-    && actual.groupKey === selected.groupKey
-    && (!selected.leafKey || actual.leafKey === selected.leafKey);
-}
-
-export function supermarketBrowseCandidateCategories(topKey: string): string[] {
-  if (topKey === 'food') return [...FOOD_CATEGORIES, 'Πρωινό & Ροφήματα'];
-  if (topKey === 'drinks') return ['Κάβα', 'Πρωινό & Ροφήματα'];
-  if (topKey === 'personal') return ['Προσωπική Φροντίδα'];
-  if (topKey === 'home') return ['Είδη Καθαρισμού & Σπιτιού'];
-  if (topKey === 'baby') return ['Βρεφικά Είδη'];
-  if (topKey === 'pets') return ['Είδη Κατοικιδίων'];
-  return ['Άλλο'];
-}

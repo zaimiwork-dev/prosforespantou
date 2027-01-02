@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('@sentry/nextjs', () => ({
   withServerActionInstrumentation: (_name: string, _options: unknown, run: () => unknown) => run(),
   captureException: (e: unknown) => { throw e; },

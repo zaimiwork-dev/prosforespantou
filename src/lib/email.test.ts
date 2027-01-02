@@ -4,7 +4,7 @@ const h = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock('resend', () => ({ Resend: class { emails = { send: h.send }; } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
-import { sendConfirmationEmail, sendWatchAlertEmail } from './email';
+import { sendConfirmationEmail, sendWatchAlertEmail, sendWatchConfirmEmail } from './email';
 
 beforeEach(() => {
   vi.stubEnv('RESEND_API_KEY', 'test');
@@ -22,6 +22,28 @@ describe('sendConfirmationEmail', () => {
     expect(a2).toEqual(a1);
     expect(a3).toEqual(a1);
     expect(new Set([a1, c, daily].map((x) => x[1].idempotencyKey)).size).toBe(3);
+  });
+});
+
+describe('sendWatchConfirmEmail', () => {
+  const ask = { to: 'a@b.gr', confirmToken: 'c', unsubToken: 'u', productName: '<img src=x>', watch: { chain: 'ab', code: '1&2', onOffer: true, onDrop: false, targetPrice: 1.99 } };
+
+  it('names the product as text, and its link carries the whole question', async () => {
+    await sendWatchConfirmEmail(ask);
+    const { html, text } = h.send.mock.calls[0][0];
+    expect(html).not.toContain('<img');
+    expect(html).toContain('όταν φτάσει 1,99\u00a0€');
+    const link = new URL(text.match(/https?:\S+confirm\S+/)[0]);
+    expect(Object.fromEntries(link.searchParams)).toEqual({ token: 'c', chain: 'ab', code: '1&2', when: 'offer', price: '1.99' });
+  });
+
+  it('the same question is one email a day, another product is another email', async () => {
+    await sendWatchConfirmEmail(ask);
+    await sendWatchConfirmEmail(ask);
+    await sendWatchConfirmEmail({ ...ask, watch: { ...ask.watch, code: '3' } });
+    const [a, again, other] = h.send.mock.calls;
+    expect(again).toEqual(a);
+    expect(other[1].idempotencyKey).not.toBe(a[1].idempotencyKey);
   });
 });
 

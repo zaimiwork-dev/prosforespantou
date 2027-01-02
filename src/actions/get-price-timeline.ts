@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { buildPriceTimeline, selectTimelineSnapshots, type PriceTimeline } from '@/lib/price-timeline';
 import { loadFreshShelfChains } from '@/lib/feed-freshness';
 import { isPriceForAll } from '@/lib/offer-kinds';
+import { tooManyCalls } from '@/lib/action-limit';
 
 
 // How far back to read. Snapshots go back to April 2026 (~220 days today);
@@ -103,7 +104,7 @@ export async function getOfferPriceTimeline(discountId: string): Promise<PriceTi
     async () => {
       try {
         const parsed = discountIdSchema.safeParse(discountId);
-        if (!parsed.success) return EMPTY;
+        if (!parsed.success || await tooManyCalls('offer', ':timeline')) return EMPTY;
         const d = await prisma.discount.findUnique({
           where: { id: parsed.data },
           select: { productId: true, supermarket: true, chainItemcode: true, discountedPrice: true, originalPrice: true, validFrom: true, validUntil: true, isActive: true, offerType: true },

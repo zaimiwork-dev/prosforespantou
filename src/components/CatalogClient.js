@@ -32,7 +32,7 @@ export default function CatalogClient({ initial, initialStore = 'all' }) {
   // No more pages without a tap: the last request failed, or came back empty
   // although `total` (counted up to six hours ago) says there is more. Without
   // this the scroll observer asked again at once, for ever.
-  const [stopped, setStopped] = useState(null); // null | 'failed' | 'end'
+  const [stopped, setStopped] = useState(initial.failed ? 'failed' : null); // null | 'failed' | 'end'
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const sentinelRef = useRef(null);

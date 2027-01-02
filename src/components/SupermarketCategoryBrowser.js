@@ -6,7 +6,7 @@ import { DealGrid } from './DealGrid';
 import { Icon } from './Icons';
 
 const PAGE_SIZE = 48;
-const EMPTY_PAGE = { key: null, deals: [], total: 0 };
+const EMPTY_PAGE = { key: null, deals: [], total: 0, next: 0, failed: false };
 
 function CategoryCard({ node, onClick }) {
   return (
@@ -32,6 +32,7 @@ export function SupermarketCategoryBrowser({ tree, supermarket, onAdd, onSelect 
   const [leafKey, setLeafKey] = useState(null);
   const [page, setPage] = useState(EMPTY_PAGE);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const top = useMemo(() => tree.find((node) => node.key === topKey) || null, [tree, topKey]);
   const group = useMemo(
@@ -49,7 +50,7 @@ export function SupermarketCategoryBrowser({ tree, supermarket, onAdd, onSelect 
   // One page of results, tagged with the category it belongs to: a late answer
   // for a category the shopper has left is never shown or appended.
   const selectionKey = isFinalSelection ? [supermarket, topKey, groupKey, leafKey].join('|') : null;
-  const { deals, total } = page.key === selectionKey ? page : EMPTY_PAGE;
+  const { deals, total, next, failed } = page.key === selectionKey ? page : EMPTY_PAGE;
   const loading = isFinalSelection && page.key !== selectionKey;
 
   useEffect(() => {
@@ -57,21 +58,24 @@ export function SupermarketCategoryBrowser({ tree, supermarket, onAdd, onSelect 
     let cancelled = false;
     browseSupermarketDeals({ supermarket, topKey, groupKey, leafKey: leafKey || null, offset: 0, limit: PAGE_SIZE })
       .then((result) => {
-        if (!cancelled) setPage({ key: selectionKey, deals: result.deals || [], total: result.total || 0 });
+        if (!cancelled) setPage({ key: selectionKey, deals: result.deals, total: result.total, next: result.next ?? 0, failed: Boolean(result.failed) });
       })
-      .catch(() => { if (!cancelled) setPage({ ...EMPTY_PAGE, key: selectionKey }); });
+      .catch(() => { if (!cancelled) setPage({ ...EMPTY_PAGE, key: selectionKey, failed: true }); });
     return () => { cancelled = true; };
-  }, [groupKey, leafKey, selectionKey, supermarket, topKey]);
+  }, [attempt, groupKey, leafKey, selectionKey, supermarket, topKey]);
 
   const loadMore = async () => {
     setLoadingMore(true);
     try {
       const result = await browseSupermarketDeals({
-        supermarket, topKey, groupKey, leafKey: leafKey || null, offset: deals.length, limit: PAGE_SIZE,
+        supermarket, topKey, groupKey, leafKey: leafKey || null, offset: next, limit: PAGE_SIZE,
       });
-      setPage((current) => current.key === selectionKey
-        ? { key: selectionKey, deals: [...current.deals, ...(result.deals || [])], total: result.total || 0 }
+      // Not read: what is on screen stays, with its «more» button.
+      if (!result.failed) setPage((current) => current.key === selectionKey
+        ? { ...current, deals: [...current.deals, ...result.deals], total: result.total, next: result.next ?? current.next }
         : current);
+    } catch {
+      // No signal: the same.
     } finally {
       setLoadingMore(false);
     }
@@ -157,19 +161,20 @@ export function SupermarketCategoryBrowser({ tree, supermarket, onAdd, onSelect 
               <span>Ενεργές προσφορές</span>
               <h2>{currentLabel}</h2>
             </div>
-            <strong>{total.toLocaleString('el-GR')}</strong>
+            {!failed && <strong>{total.toLocaleString('el-GR')}</strong>}
           </div>
           <DealGrid
             deals={deals}
             loading={loading}
             loadingMore={loadingMore}
-            hasMore={deals.length < total}
+            hasMore={next < total}
             totalCount={total}
             onLoadMore={loadMore}
             onAdd={onAdd}
             onSelect={onSelect}
-            emptyTitle={`Δεν βρέθηκαν ενεργές προσφορές στην κατηγορία «${currentLabel}»`}
-            emptyText="Δοκίμασε μια άλλη κατηγορία ή επέστρεψε αργότερα."
+            emptyTitle={failed ? 'Κάτι πήγε στραβά' : `Δεν βρέθηκαν ενεργές προσφορές στην κατηγορία «${currentLabel}»`}
+            emptyText={failed ? 'Οι προσφορές δεν φορτώθηκαν.' : 'Δοκίμασε μια άλλη κατηγορία ή επέστρεψε αργότερα.'}
+            onRetry={failed ? () => { setPage(EMPTY_PAGE); setAttempt((n) => n + 1); } : undefined}
           />
         </>
       )}

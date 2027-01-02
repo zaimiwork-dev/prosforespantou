@@ -27,7 +27,7 @@ const VISIT_ID = process.env.NEXT_PUBLIC_VISIT_ID === '1';
 export default function CookiesPage() {
   const cell = { border: '1px solid #eee', padding: '8px 10px', textAlign: 'left', verticalAlign: 'top', fontSize: 13.5 };
   return (
-    <LegalLayout title="Πολιτική Cookies" updated="2027-01-01">
+    <LegalLayout title="Πολιτική Cookies" updated="2027-01-02">
       <p>
         Η εφαρμογή <strong>Προσφορές Παντού</strong> χρησιμοποιεί έναν μικρό αριθμό
         cookies και τεχνολογιών τοπικής αποθήκευσης (localStorage) στη συσκευή σου.
@@ -116,6 +116,7 @@ export default function CookiesPage() {
             </tr>
           )}
           <tr><td style={cell}>Προτιμήσεις (αγαπημένα, καταστήματα, ενδιαφέροντα, onboarding)</td><td style={cell}>Θυμάται τις επιλογές σου ώστε να βλέπεις πιο σχετικές προσφορές.{PROFILE_SYNC ? '' : ' Μένουν στη συσκευή σου.'}</td><td style={cell}>Προτιμήσεων</td></tr>
+          <tr><td style={cell}><code>pp-alerts</code>, <code>pp-alerts-to</code></td><td style={cell}>Θυμούνται το email σου για το «Ειδοποίησέ με», ώστε να μην το ξαναγράφεις. Μόνο αν πατήσεις «Ενεργοποίηση και να με θυμάστε». Σβήνουν σε 6 μήνες, ή μόλις πατήσεις «Άλλο email».</td><td style={cell}>Προτιμήσεων</td></tr>
           {PROFILE_SYNC && (
             <tr><td style={cell}><code>pp-profile-id</code></td><td style={cell}>Τυχαίος κωδικός για το αντίγραφο των προτιμήσεών σου στον διακομιστή μας. Δημιουργείται μόνο αν πεις «Ναι»· διαγράφεται μαζί με το αντίγραφο αν αλλάξεις γνώμη.</td><td style={cell}>Στατιστικά / εξατομίκευση</td></tr>
           )}
