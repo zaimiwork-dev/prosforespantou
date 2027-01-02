@@ -8,12 +8,11 @@
 // are free; opening it takes 30 ms.
 //
 // The storage is public and the file holds the barcodes we collected, so it is
-// encrypted. The key comes from CRON_SECRET, which the site and the jobs share.
+// encrypted (lib/sealed-file).
 //
 // Server-only. No '@/' imports: the job loads this file with plain node.
-import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { normalizeSearchText } from './search-rank.ts';
+import { seal, unseal } from './sealed-file.ts';
 
 export type IndexRow = { id: string; name: string; brand: string; updated: number; img: boolean; sm: string | null; chains: string[]; barcode: string };
 
@@ -51,7 +50,7 @@ type Columns = {
   updated: number[]; img: number[]; sm: number[]; chains: number[][];
 };
 
-const keyOf = (secret: string) => createHash('sha256').update(`search-index:${secret}`).digest();
+const USE = 'search-index';
 const oneLine = (s: string) => s.replace(/\n/g, ' ');
 
 export function sealIndex(rows: IndexRow[], secret: string, at: number = Date.now()): Buffer {
@@ -77,19 +76,12 @@ export function sealIndex(rows: IndexRow[], secret: string, at: number = Date.no
     set: rows.map((r) => setOf(r.chains)),
     chains,
   };
-  const packed = brotliCompressSync(JSON.stringify(columns), { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', keyOf(secret), iv);
-  const body = Buffer.concat([cipher.update(packed), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]);
+  return seal(JSON.stringify(columns), secret, USE);
 }
 
 /** Throws when the file is damaged or was sealed with another secret. */
 export function openIndex(file: Buffer, secret: string): { at: number; rows: IndexRow[] } {
-  const decipher = createDecipheriv('aes-256-gcm', keyOf(secret), file.subarray(0, 12), { authTagLength: 16 });
-  decipher.setAuthTag(file.subarray(12, 28));
-  const packed = Buffer.concat([decipher.update(file.subarray(28)), decipher.final()]);
-  const c = JSON.parse(brotliDecompressSync(packed).toString('utf8')) as Columns & { set: number[] };
+  const c = JSON.parse(unseal(file, secret, USE)) as Columns & { set: number[] };
   const names = c.names.split('\n');
   const brands = c.brands.split('\n');
   const barcodes = c.barcodes.split('\n');

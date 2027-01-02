@@ -1518,6 +1518,8 @@ jobs:
         run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('comparison counts'))"
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          # The offer files of the site's lists (src/scripts/lib/offer-files.mjs).
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Build the search file (names of all products)
         # Every web server reads it before its first search; without it the
         # search waits for the database (src/lib/search-index-file.ts).
@@ -1585,6 +1587,8 @@ jobs:
         run: node -e "import('./src/scripts/lib/revalidate-site.mjs').then((m) => m.revalidateSite('retried imports'))"
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          # The offer files of the site's lists (src/scripts/lib/offer-files.mjs).
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Build the search file (names of all products)
         # Every web server reads it before its first search; without it the
         # search waits for the database (src/lib/search-index-file.ts).

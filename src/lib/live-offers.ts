@@ -1,9 +1,15 @@
 // Every live public offer, reduced to what the shared home lists need: the feed
-// rails, «Τα πιο δημοφιλή», «Τα βασικά», «Για σένα». One read (~18,000 rows,
-// 4.5 MB, ~120 ms in the database) for all of them: until 2026-12-22 each list
-// read the offers again, 60 queries for one opening of the app's home.
+// rails, «Τα πιο δημοφιλή», «Τα βασικά», «Για σένα». One read for all of them:
+// until 2026-12-22 each list read the offers again, 60 queries for one opening
+// of the app's home.
+//
+// They come from one small file per store in our storage, each used only while the
+// database says that it holds exactly today's offers (lib/offer-file, 2027-01-02:
+// 1.3 MB from the storage instead of 5.5 MB from the database).
 //
 // Server-only (database).
+import * as Sentry from '@sentry/nextjs';
+import { offerFile, openOffers, readOffers, readPrints } from '@/lib/offer-file';
 import prisma from '@/lib/prisma';
 import { departmentOf } from '@/lib/shelf-department';
 import { greekDay, shopsClosed } from '@/lib/shop-days';
@@ -37,20 +43,45 @@ export type LiveOffer = {
   brand: string | null;
 };
 
-// Same rows as activePublicDealWhere (lib/public-deal-filters).
+const FILE_WAIT_MS = 3_000;
+const REST_MS = 60_000;
+/** After a storage that does not answer: no store waits for it again before this moment. */
+let restUntil = 0;
+
+/** A store's offers from its file; null = ask the database. */
+async function fromFile(store: string, print: string): Promise<LiveOffer[] | null> {
+  const secret = process.env.CRON_SECRET;
+  const path = offerFile(store);
+  if (!secret || !path || Date.now() < restUntil) return null;
+  const base = (process.env.OFFER_FILES_URL || process.env.R2_PUBLIC_URL || 'https://images.prosforespantou.gr').trim().replace(/\/+$/, '');
+  let file: Buffer;
+  try {
+    // A new address every minute: the storage's own cache cannot hold on to the file before this one.
+    const res = await fetch(`${base}/${path}?t=${Math.floor(Date.now() / 60_000)}`, { cache: 'no-store', signal: AbortSignal.timeout(FILE_WAIT_MS) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    file = Buffer.from(await res.arrayBuffer());
+  } catch (error) {
+    restUntil = Date.now() + REST_MS;
+    console.error(`[live-offers] no file for ${store}, reading the database:`, error);
+    return null;
+  }
+  try {
+    return openOffers(store, print, file, secret);
+  } catch (error) {
+    console.error(`[live-offers] the file of ${store} does not open, reading the database:`, error);
+    Sentry.captureException(error);
+    return null;
+  }
+}
+
 const read = async (): Promise<LiveOffer[]> => {
-  const rows = await prisma.$queryRaw<LiveOffer[]>`
-  SELECT d.id::text AS id, d.product_id::text AS "productId", d.supermarket, d.product_name AS "productName", d.category,
-    d.discounted_price AS "discountedPrice", d.original_price AS "originalPrice", d.discount_percent AS "discountPercent",
-    d.baseline_price AS "baselinePrice", d.implied_percent AS "impliedPercent", d.hot_score AS "hotScore",
-    d.comparison_count AS "comparisonCount", d.is_cheapest_in_cluster AS "isCheapestInCluster",
-    d.dates_from_source AS "datesFromSource", d.description,
-    (extract(epoch FROM d.valid_until) * 1000)::float8 AS "validUntil",
-    (extract(epoch FROM d.created_at) * 1000)::float8 AS "createdAt",
-    p.brand, p.browse_cat AS "browseCat", p.browse_sub AS "browseSub", p.browse_leaf AS "browseLeaf"
-  FROM discounts d LEFT JOIN products p ON p.id = d.product_id
-  WHERE d.is_active AND d.valid_until > now()
-    AND (d.supermarket <> 'mymarket' OR d.original_price IS NOT NULL OR d.description IS NOT NULL)`;
+  const now = Date.now();
+  const stores = await Promise.all([...await readPrints(prisma)].map(async ([store, print]) => ({ store, rows: await fromFile(store, print) })));
+  const rest = stores.filter((s) => !s.rows).map((s) => s.store);
+  const all = [...stores.flatMap((s) => s.rows ?? []), ...(rest.length > 0 ? await readOffers(prisma, rest) : [])];
+  // Always in the same order, so that equal offers do not change places from one build to the next.
+  const rows = all.filter((r) => r.validUntil > now).sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const r of rows) r.category = departmentOf(r.browseCat, r.browseSub, r.category);
   return rows;
 };

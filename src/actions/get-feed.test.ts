@@ -25,11 +25,15 @@ vi.mock('@/lib/prisma', () => ({
     $queryRaw: async (sql: TemplateStringsArray) => {
       const text = sql.join('?');
       db.asked.push(text.replace(/\s+/g, ' ').trim().slice(0, 60));
-      if (/FROM discounts d LEFT JOIN products/.test(text)) return db.offers.map((o) => ({ ...o }));
       if (/count\(distinct "sessionId"\)/.test(text)) return [{ sessions: 0 }];
       if (/ as maker/.test(text)) return db.offers.map((o) => ({ maker: String(o.brand).toUpperCase().replace(/[^A-ZΑ-Ω0-9]/g, ''), n: 8 }));
       if (/from chain_product_mappings/.test(text)) return [...new Set(db.offers.map((o) => o.productId))].map((id) => ({ id, n: 8 }));
       return [];
+    },
+    // The live offers (lib/offer-file): which stores have any, then theirs.
+    $queryRawUnsafe: async (sql: string) => {
+      db.asked.push('offers');
+      return /AS print/.test(sql) ? [{ store: 'all', print: '1:1' }] : db.offers.map((o) => ({ ...o }));
     },
     discount: {
       findMany: async ({ where }: { where: unknown }) => {

@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock('@/lib/prisma', () => ({ default: { $queryRaw: db.read } }));
+vi.mock('@/lib/prisma', () => ({ default: { $queryRawUnsafe: db.read } }));
+vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 
-import { byEndAt, byHot, endsSoon, loadLiveOffers, READ_SHARE_MS } from './live-offers';
+import { byEndAt, byHot, endsSoon, loadLiveOffers, READ_SHARE_MS, type LiveOffer } from './live-offers';
+import { printOf, sealOffers } from './offer-file';
 
 describe('live offers', () => {
   it('hottest first, then ending first, then always the same order', () => {
@@ -47,5 +49,82 @@ describe('live offers', () => {
     void loadLiveOffers(); // nothing is kept once the read has ended
     expect(db.read).toHaveBeenCalledTimes(3);
     vi.useRealTimers();
+  });
+});
+
+describe('live offers from the files', () => {
+  const NOW = Date.parse('2027-01-02T10:00:00Z');
+  const offer = (id: string, supermarket: string, price: number, more: Partial<LiveOffer> = {}): LiveOffer => ({
+    id, productId: null, supermarket, productName: id, category: 'Τυριά', browseCat: null, browseSub: null, browseLeaf: null, discountedPrice: price,
+    originalPrice: null, discountPercent: null, baselinePrice: null, impliedPercent: null, hotScore: 1, comparisonCount: 0, isCheapestInCluster: false,
+    datesFromSource: true, validUntil: NOW + 86_400_000, createdAt: 1, description: null, brand: null, ...more,
+  });
+  /** What the database holds, and what the storage answers for each store. */
+  let offers: LiveOffer[]; let prints: Record<string, string>; let storage: Record<string, () => Response | Promise<Response>>;
+  let asked: string[];
+  const fileOf = (store: string, mark: string, row: LiveOffer, key = 'key') => () => new Response(new Uint8Array(sealOffers(store, [{ ...row, mark }], key)));
+  const fromDatabase = () => db.read.mock.calls.filter(([sql]) => !/AS print/.test(sql)).map(([, stores]) => stores);
+  const prices = async () => Object.fromEntries((await loadLiveOffers()).map((o) => [o.id, o.discountedPrice]));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    vi.stubEnv('CRON_SECRET', 'key');
+    vi.stubEnv('OFFER_FILES_URL', 'https://files.test');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    offers = [offer('a1', 'ab', 1), offer('l1', 'lidl', 2)];
+    prints = { ab: printOf(['5']), lidl: printOf(['6']) };
+    storage = { ab: fileOf('ab', '5', offers[0]), lidl: fileOf('lidl', '6', offers[1]) };
+    asked = [];
+    db.read.mockReset().mockImplementation(async (sql: string, stores?: string[]) => (/AS print/.test(sql)
+      ? Object.entries(prints).map(([store, print]) => ({ store, print })) : offers.filter((o) => stores!.includes(o.supermarket!)).map((o) => ({ ...o }))));
+    vi.stubGlobal('fetch', async (url: string) => { const store = /v1\/(\w+)\.bin/.exec(url)![1]; asked.push(store); return storage[store](); });
+  });
+  // The minute without the storage must not reach the next test.
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetModules(); });
+  const fresh = async () => { vi.resetModules(); const m = await import('./live-offers'); return Object.fromEntries((await m.loadLiveOffers()).map((o) => [o.id, o.discountedPrice])); };
+
+  it('reads no offer from the database while the files hold the same', async () => {
+    expect(await prices()).toEqual({ a1: 1, l1: 2 });
+    expect(fromDatabase()).toEqual([]);
+  });
+
+  it('a price that changed after the file was written is never shown old; only that store is read', async () => {
+    offers[0] = offer('a1', 'ab', 0.79);
+    prints.ab = '1:999';
+    vi.setSystemTime(NOW + 5_000);
+    expect(await prices()).toEqual({ a1: 0.79, l1: 2 });
+    expect(fromDatabase()).toEqual([['ab']]);
+  });
+
+  it('an offer whose last day has passed is not shown, though its file still holds it', async () => {
+    storage.ab = fileOf('ab', '5', offer('a1', 'ab', 1, { validUntil: NOW - 1 }));
+    expect(await fresh()).toEqual({ l1: 2 });
+  });
+
+  it('no file, a file that is not ours, no key: the database answers', async () => {
+    storage.ab = () => new Response('', { status: 404 });
+    storage.lidl = fileOf('lidl', '6', offer('l1', 'lidl', 0.01), 'somebody else');
+    expect(await fresh()).toEqual({ a1: 1, l1: 2 });
+    expect(fromDatabase()).toEqual([['ab', 'lidl']]);
+    vi.stubEnv('CRON_SECRET', '');
+    asked = [];
+    expect(await fresh()).toEqual({ a1: 1, l1: 2 });
+    expect(asked).toEqual([]);
+  });
+
+  it('a storage that is down costs one try, then a minute of rest', async () => {
+    storage.ab = storage.lidl = () => Promise.reject(new Error('down'));
+    vi.resetModules();
+    const m = await import('./live-offers');
+    for (const later of [0, 10_000, 70_000]) {
+      vi.setSystemTime(NOW + later);
+      expect((await m.loadLiveOffers()).map((o) => o.id)).toEqual(['a1', 'l1']);
+    }
+    expect(asked).toEqual(['ab', 'lidl', 'ab', 'lidl']);
+  });
+
+  it('a database that does not answer is an error, never an empty list', async () => {
+    db.read.mockRejectedValue(new Error('no connection'));
+    await expect(fresh()).rejects.toThrow('no connection');
   });
 });

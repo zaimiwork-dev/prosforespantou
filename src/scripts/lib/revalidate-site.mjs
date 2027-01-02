@@ -9,6 +9,23 @@ import { isQuietHour } from '../../lib/quiet-hours.ts';
 
 const SITE = process.env.SITE_URL || 'https://prosforespantou.gr';
 
+// The files the lists are built from (offer-files.mjs). The refresh does not wait longer than
+// this for them: without a fresh file the site reads the database.
+const FILES_WAIT_MS = 90_000;
+async function saveFiles(secret) {
+  if (!process.env.DATABASE_URL) return;
+  const { makeR2Backend } = await import('./r2-storage.mjs');
+  const storage = makeR2Backend();
+  if (!storage) return;
+  const t0 = Date.now();
+  const { default: db } = await import('../../lib/prisma.ts');
+  const { saveOfferFiles } = await import('./offer-files.mjs');
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('took too long')), FILES_WAIT_MS); });
+  const { written, read } = await Promise.race([saveOfferFiles({ db, storage, secret }), late]).finally(() => clearTimeout(timer));
+  console.log(`   ↻ offer files: ${written.length ? `${written.join(', ')}, ${read} offers read` : 'all current'} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Build the main lists now, so that no shopper waits for them. The site answers
@@ -55,6 +72,7 @@ export async function revalidateSite(label = '') {
     console.log('   ↻ site cache: CRON_SECRET not set, not refreshed');
     return false;
   }
+  await saveFiles(secret).catch((e) => console.log(`   ↻ offer files not written (non-fatal): ${e.message}`));
   try {
     const res = await fetch(`${SITE}/api/revalidate`, {
       method: 'POST',
