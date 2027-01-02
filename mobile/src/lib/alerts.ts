@@ -173,6 +173,14 @@ export async function refreshWatches(): Promise<void> {
   void syncPushToken().catch(() => {});
 }
 
+// Every card of a page has a heart that needs the list: they ask once between them
+// (2027-01-02: 36 cards asked 36 times, and a tap on a bell waited behind them).
+let first: Promise<void> | null = null;
+export function loadWatches(): Promise<void> {
+  first ??= refreshWatches().catch(() => {}).finally(() => { first = null; });
+  return first;
+}
+
 const storesKey = (chains: string[]) => [...new Set(chains)].sort().join(',');
 
 // A «Μόνο στα καταστήματά μου» watch follows the shopper's stores: when they

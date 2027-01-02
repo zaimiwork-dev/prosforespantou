@@ -15,7 +15,7 @@ import { useApi } from '@/lib/use-api';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
 import { addToList, amountOf, changeQuantity, isByKilo, useShoppingList } from '@/lib/shopping-list';
-import { FollowHeart } from '@/components/watch-sheet';
+import { AlertBell, KeepHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
 import { ShareOfferButton } from '@/components/share-offer';
 import { recordView } from '@/lib/recently-viewed';
@@ -250,7 +250,7 @@ function OfferContent({ data, banner }: { data: OfferResponse; banner: ReactNode
   );
 }
 
-// Only two buttons (owner 2026-12-03): ♡ = favourite + alerts (FollowHeart),
+// ♡ keeps it for later, the bell tells when it gets cheaper (owner 2027-01-02),
 // and «Στη λίστα». Each further tap on «Στη λίστα» adds one more; the amount
 // is changed on the Λίστα tab.
 function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
@@ -259,16 +259,11 @@ function ListActions({ offer }: { offer: OfferResponse['offer'] }) {
   const styles = useMemo(() => makeStyles(T), [T]);
   const { items } = useShoppingList();
   const onList = items.some((i) => i.id === offer.id);
+  const target = { offerId: offer.id, chain: offer.chain, code: offer.itemCode ?? null, name: offer.title || offer.name, productId: offer.productId, category: offer.category };
   return (
     <View style={styles.actions}>
-      <FollowHeart
-        offerId={offer.id}
-        chain={offer.chain}
-        itemCode={offer.itemCode ?? null}
-        name={offer.title || offer.name}
-        productId={offer.productId}
-        category={offer.category}
-      />
+      <KeepHeart {...target} />
+      <AlertBell {...target} />
       <Pressable
         style={[styles.listBtn, onList && styles.listBtnOn]}
         onPress={() => {

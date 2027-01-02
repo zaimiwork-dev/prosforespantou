@@ -109,6 +109,15 @@ describe('the list of watches', () => {
     disk.rows.set(WATCHES, JSON.stringify([watch('coffee')]));
   });
 
+  it('is asked for once, however many hearts are on the screen', async () => {
+    disk.rows.set(DEVICE, 'phone-1');
+    const m = await start();
+    await settle(Promise.all(Array.from({ length: 36 }, () => m.loadWatches())));
+    expect(sent('GET', '/watches')).toHaveLength(1);
+    await settle(m.loadWatches());
+    expect(sent('GET', '/watches')).toHaveLength(2);
+  });
+
   it('survives a 404 page that is not the server speaking', async () => {
     answer = () => html(404);
     const m = await start();

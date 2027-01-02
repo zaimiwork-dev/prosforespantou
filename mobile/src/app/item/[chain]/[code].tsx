@@ -19,7 +19,7 @@ import { useChains } from '@/lib/chains';
 import { useSettings } from '@/lib/settings';
 import { SAME_PRICE, sameEverywhere, scopeComparison } from '@/components/offer/comparison-scope';
 import { formatPrice } from '@/lib/format';
-import { FollowHeart } from '@/components/watch-sheet';
+import { AlertBell, KeepHeart } from '@/components/watch-sheet';
 import { ReportLink } from '@/components/report-sheet';
 import { addNote, addShelfToList, addToList, isNote, removeFromList, useShoppingList } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
@@ -118,7 +118,7 @@ export default function ItemScreen() {
         </View>
       ) : null}
       {(own ?? best)?.kind === 'offer' ? <Text style={styles.offerTag}>Σε προσφορά</Text> : null}
-      {!onOffer ? <Text style={styles.note}>Δεν είναι σε προσφορά. Με την καρδιά σε ειδοποιούμε μόλις μπει.</Text> : null}
+      {!onOffer ? <Text style={styles.note}>Δεν είναι σε προσφορά. Με το καμπανάκι σε ειδοποιούμε μόλις μπει.</Text> : null}
 
       <ItemActions chain={item.chain} code={item.code} name={item.name} own={own} imageUrl={item.imageUrl} productId={item.productId} />
 
@@ -147,7 +147,7 @@ export default function ItemScreen() {
   );
 }
 
-// ♡ and «Στη λίστα», as on the offer page. The line carries this store's price
+// ♡, the bell and «Στη λίστα», as on the offer page. The line carries this store's price
 // (its offer, else its regular price) so the total counts it; only without any
 // price does it become a written line (round 5: «it landed with no price»).
 function ItemActions({ chain, code, name, own, imageUrl, productId }: {
@@ -162,7 +162,8 @@ function ItemActions({ chain, code, name, own, imageUrl, productId }: {
   const line = items.find((i) => (priced && i.id === priced) || (isNote(i) && i.name.toLocaleLowerCase('el') === key));
   return (
     <View style={styles.actions}>
-      <FollowHeart chain={chain} itemCode={code} name={name} productId={productId} />
+      <KeepHeart chain={chain} code={code} name={name} productId={productId} />
+      <AlertBell chain={chain} code={code} name={name} productId={productId} />
       <Pressable
         style={[styles.listBtn, line && styles.listBtnOn]}
         onPress={() => {

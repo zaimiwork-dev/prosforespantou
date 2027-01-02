@@ -10,7 +10,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useChains } from '@/lib/chains';
 import { formatPrice } from '@/lib/format';
-import { removeFavourite, useFavourites } from '@/lib/favourites';
 import {
   addNote,
   amountOf,
@@ -33,10 +32,9 @@ import {
 } from '@/lib/shopping-list';
 import { ListBasketCard } from '@/components/list-basket-card';
 import { ProductPhoto } from '@/components/product-photo';
-import { WatchesView } from '@/components/watches-view';
+import { KeptView, useKeptItems } from '@/components/watches-view';
 import { GearIcon } from '@/components/home/icons';
 import { useToday } from '@/components/use-coming-back';
-import { useWatches } from '@/lib/alerts';
 import { useListPrices } from '@/lib/list-prices';
 import { useNoteGuesses } from '@/lib/note-guesses';
 import { useSettings } from '@/lib/settings';
@@ -51,8 +49,8 @@ const remove = (item: ListItem) =>
     showToast({ message: `Αφαιρέθηκε: ${item.name}`, actionLabel: 'Αναίρεση', onAction: () => void putBack(item, index) }),
   );
 
-// Two segments (owner 2026-12-03): «Αγαπημένα» = the followed products
-// (heart = favourite + alerts, components/watches-view).
+// Two segments (owner 2026-12-03): «Αγαπημένα» = what has a heart or a bell
+// (components/watches-view).
 type Tab = 'list' | 'favourites';
 
 export default function ListScreen() {
@@ -61,9 +59,7 @@ export default function ListScreen() {
   const styles = useMemo(() => makeStyles(T), [T]);
   const [tab, setTab] = useState<Tab>('list');
   const { items, loaded } = useShoppingList();
-  const { favourites } = useFavourites();
-  const { watches } = useWatches();
-  const favCount = watches.length + favourites.length;
+  const favCount = useKeptItems().items.length;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -90,7 +86,7 @@ export default function ListScreen() {
       ) : tab === 'list' ? (
         <ShoppingListView items={items} />
       ) : (
-        <WatchesView legacy={<LegacyFavourites />} legacyCount={favourites.length} />
+        <KeptView />
       )}
     </SafeAreaView>
   );
@@ -524,49 +520,6 @@ function StepButton({ label, onPress, minus = false }: { label: string; onPress:
   );
 }
 
-// Hearts saved on the phone before 2026-12-03 (no alert behind them): kept
-// under the followed products until removed.
-function LegacyFavourites() {
-  const T = useType();
-  const C = T.c;
-  const styles = useMemo(() => makeStyles(T), [T]);
-  const { favourites } = useFavourites();
-  const chains = useChains();
-
-  if (favourites.length === 0) return null;
-
-  return (
-    <View>
-      <Text style={styles.multi}>Παλιότερα αγαπημένα. Άνοιξέ τα και πάτησε την καρδιά για να σε ειδοποιούμε.</Text>
-      {favourites.map((f) => (
-        <View key={f.key} style={styles.favRow}>
-          {/* Opens a search, not the saved offer: the offer seen when saving may
-              have ended, the search shows what is on offer today in every chain. */}
-          <Pressable
-            style={styles.favMain}
-            onPress={() => router.navigate({ pathname: '/search', params: { q: f.name, t: String(Date.now()) } })}
-            accessibilityRole="button"
-            accessibilityLabel={`Αναζήτηση: ${f.name}`}>
-            <Text style={styles.itemName} numberOfLines={3}>
-              {f.name}
-            </Text>
-            {f.chain ? <Text style={styles.favChain}>{chains.find((c) => c.id === f.chain)?.name ?? f.chain}</Text> : null}
-          </Pressable>
-          <Pressable
-            onPress={() => removeFavourite(f.key)}
-            accessibilityRole="button"
-            accessibilityLabel={`Αφαίρεση από τα αγαπημένα: ${f.name}`}
-            style={styles.favRemove}>
-            <Svg width={26} height={26} viewBox="0 0 24 24" fill={C.accent} stroke={C.accent} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-              <Path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z" />
-            </Svg>
-          </Pressable>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 const makeStyles = (T: TypeScale, C: Palette = T.c) =>
   StyleSheet.create({
     emptyContent: { flexGrow: 1, justifyContent: 'center', padding: Space[6], gap: Space[3] },
@@ -598,7 +551,6 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     emptyText: { ...T.text.body, color: C.ink2, textAlign: 'center', marginTop: Space[2] },
     primary: { marginTop: Space[5], minHeight: 52, justifyContent: 'center', alignItems: 'center', backgroundColor: C.brand, borderRadius: Radius.pill, paddingHorizontal: Space[6] },
     primaryText: { ...T.text.button, color: '#fff' },
-    multi: { ...T.text.secondary, color: C.ink3Text, marginBottom: Space[3] },
     group: { marginBottom: Space[4] },
     groupHead: { flexDirection: 'row', alignItems: 'center', gap: Space[2], paddingHorizontal: Space[1], paddingBottom: Space[2] },
     groupDot: { width: 12, height: 12, borderRadius: 6 },
@@ -644,8 +596,4 @@ const makeStyles = (T: TypeScale, C: Palette = T.c) =>
     footBtnText: { ...T.text.button, color: '#fff', textAlign: 'center' },
     deleteBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.pill, borderWidth: 2, borderColor: C.brandText, backgroundColor: C.surface, paddingHorizontal: Space[3], marginBottom: Space[4] },
     deleteBtnText: { ...T.text.button, color: C.brandText, textAlign: 'center' },
-    favRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface, borderRadius: Radius.md, borderWidth: 1, borderColor: C.line, marginBottom: Space[3] },
-    favMain: { flex: 1, minHeight: 56, justifyContent: 'center', padding: Space[3] },
-    favChain: { ...T.text.secondary, color: C.ink3Text, marginTop: 2 },
-    favRemove: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   });

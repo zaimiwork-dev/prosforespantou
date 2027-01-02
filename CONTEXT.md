@@ -1,6 +1,6 @@
 # Where the project stands
 
-Last rewritten: 2027-01-01. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
+Last rewritten: 2027-01-02. Keep this under two pages: **replace** what changed, do not stack dated blocks. How a thing works is written at the top of its file. Old code comments that point here («CONTEXT.md T6 P3», «Home order») mean `git show 1ca2fa4:CONTEXT.md`.
 
 ## Now
 
@@ -70,12 +70,13 @@ Smaller things, when they fit:
 - Home: rows stay for ever, one «Για σένα», no taglines, nothing that says what we know about the shopper; small cards with main facts only, 3 across (2 with large text). Product page stays Skroutz-like.
 - Comparison only between the same product: size, flavour and free-from claims must agree.
 - Statistics: collect what the law allows, ask clearly, declare all of it in `/aporrito` and in the Play form. No pre-ticked consent. The website asks after the first offer a visitor opens (`src/lib/ask-moment.js`), yes and no the same size; only a yes sends the events with an id, the device and where the visit came from (`src/lib/visit-sync.js`, rows with platform `web` in `app_installs`). `Λεπτομέρειες`, `/cookies` and `/aporrito` say the same: change them together. Nothing is deleted automatically.
-- No login. Lists and favourites live on the phone. App test builds come from GitHub (`build-android.yml`).
+- No login. Lists and favourites live on the phone. In the app **the heart keeps a product for later, the bell tells when it goes on offer or gets cheaper** (owner, 2027-01-02; `watch-sheet.tsx`): a product with a bell is always in Αγαπημένα too, small cards have only the heart. App test builds come from GitHub (`build-android.yml`).
 
 ## Known limits, so nobody rediscovers them
 
 - Free plans have monthly limits: Vercel counts reads (1,000,000) and writes (200,000) of ready-made lists in 8 KB pieces, Supabase 5 GB of data read. Only the two «Usage» pages show the real numbers.
 - **The tightest one: Vercel gives 4 hours of computing («Fluid Active CPU») in any 30 days; above it the site and the app's data can be paused and stay paused.** 3 h 21 m were used on 2027-01-01 with almost no shoppers: our own tests on the live site, AI robots on the offer pages (`src/app/robots.js`), the home page built every 5 minutes (now hourly and after every import). A page on a server that is awake costs 0.05–0.1 s, one that wakes it 1–3 s. Try things on a local copy.
+- The website's two email forms (the daily offers, «Ειδοποίησέ με») send at most 60 emails a day together and 3 to one address (`form-mail.ts`): the daily email, the alerts and the alarm leave from the same account. An alert asked on the website is saved only when its email is clicked (`watch-link.ts`); who chooses «να με θυμάστε» there types nothing and gets no such email in that browser for six months (`alert-memory.ts`, owner 2027-01-02: this instead of a login). Raise the 60 together with the email plan, before the marketing starts.
 - After a quiet spell the server needs a few seconds to wake; a timer inside the database could prevent it (`ensure-keep-awake.mjs`, never switched on: measure its computing time first).
 - The robots.txt of My Market and of ΑΒ ask automated visitors not to use their search, My Market's also not to sort or filter its lists, Bazaar's not to sort its lists or change their length; nothing of ours does. Product and list pages are allowed.
 - My Market's list of offers leaves some out, which its department pages show with the same card and regular price (12-27: 5,544 in the list, 5,860 in the departments). So the importer reads the departments too, every time (`lib/mymarket-departments.mjs`), and ends offers only when it read them whole. On Monday nights some new offers stand in the list with the sign still blank (138 on 12-28): they count as read and are not shown.

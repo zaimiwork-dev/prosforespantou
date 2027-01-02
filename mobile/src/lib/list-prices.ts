@@ -11,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // `extraIds`: offers that are not on the list but priced with it in the same
 // request (the guesses for typed lines, lib/note-guesses).
-export function useListPrices(items: ListItem[], extraIds: string[] = []): Record<string, ItemPrices> {
+export function useListPrices(items: Pick<ListItem, 'id'>[], extraIds: string[] = []): Record<string, ItemPrices> {
   const [prices, setPrices] = useState<Record<string, ItemPrices>>({});
   // Sorted, so the same list asks the same (edge-cached) URL.
   // One id of another shape made the server refuse the whole request, and so

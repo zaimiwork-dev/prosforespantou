@@ -17,7 +17,7 @@ import { listTarget, openTarget, pctOf, trailingSize, unitOf } from '@/lib/produ
 import { cardName, sizeLine } from '@/lib/tell-apart';
 import { addNote, addShelfToList, addToList, amountOf, changeQuantity, isByKilo, type ListItem } from '@/lib/shopping-list';
 import { tap } from '@/lib/haptics';
-import { FollowHeart } from '@/components/watch-sheet';
+import { KeepHeart } from '@/components/watch-sheet';
 import { showToast } from '@/components/ui/toast';
 import { Fonts, Radius, Space, TextRoles, useType, type Palette, type TypeScale } from '@/constants/theme';
 
@@ -130,12 +130,12 @@ export const ProductCard = memo(function ProductCard({ p, width, inList, showUni
         </View>
       </Pressable>
       <View style={s.heart}>
-        <FollowHeart
+        <KeepHeart
           compact={dense ? 'dense' : 'card'}
           chain={item?.chain ?? null}
-          itemCode={item?.code ?? null}
+          code={item?.code ?? null}
           offerId={item ? undefined : (target && 'offerId' in target ? target.offerId : undefined)}
-          also={p.prices.map((x) => ({ chain: x.chain, code: x.code }))}
+          also={p.prices.map((x) => ({ chain: x.chain, code: x.code, offerId: x.offerId }))}
           name={p.name}
           productId={p.id}
         />
